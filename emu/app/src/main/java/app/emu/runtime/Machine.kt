@@ -55,6 +55,7 @@ class Machine(val ipa: IpaContents) {
     private var appDelegate = 0
     private var uiApp = 0
     private val guestOrder = mutableListOf<Int>()
+    private val singletons = HashMap<Int, Int>()
     private var touchX = 0f
     private var touchY = 0f
     private var touchPhase = 0
@@ -916,7 +917,7 @@ class Machine(val ipa: IpaContents) {
                         !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
                     }
                 } ?: "waiting for a frame"
-                "17 · Running ${ipa.displayName} — $hint"
+                "18 · Running ${ipa.displayName} — $hint"
             }
         }
     }
@@ -947,6 +948,18 @@ class Machine(val ipa: IpaContents) {
             if (stret) cpu.r[1] = cls else cpu.r[0] = cls
             ensureInit(cls)
             finish(lookupClass(cls, name) ?: lookupClass(Ids.NSObject, name), cls, name, stret)
+            return
+        }
+        if (superKind == 0 && (name == "instance" || name == "sharedInstance")) {
+            val cls = realizeClass(self)
+            if (stret) cpu.r[1] = cls else cpu.r[0] = cls
+            val imp = lookupClass(cls, name)
+            if (imp != null) {
+                finish(imp, cls, name, stret)
+                return
+            }
+            cpu.r[0] = singleton(cls)
+            cpu.returnToCaller()
             return
         }
         val direct = if (superStart != null) {
@@ -981,6 +994,7 @@ class Machine(val ipa: IpaContents) {
                         appear(cpu.r[2])
                         cpu.r[0] = self
                     }
+                    sel == "instance" || sel == "sharedInstance" -> cpu.r[0] = singleton(realizeClass(self))
                     isAdClass(cls) -> {
                         cpu.r[0] = if (sel.startsWith("is") || sel.startsWith("can") || sel.startsWith("has")) 0 else self
                     }
@@ -1133,7 +1147,8 @@ class Machine(val ipa: IpaContents) {
             if (!guest.containsKey(addr)) {
                 val name = image.objcClassNames.getOrNull(i) ?: continue
                 if (!isClassName(name)) continue
-                guest[addr] = GuestClass(name, addr, Ids.NSObject, 256, scrapeMethods(addr), mutableMapOf())
+                val classMethods = classMethodsOf(mem.read32(addr))
+                guest[addr] = GuestClass(name, addr, Ids.NSObject, 256, scrapeMethods(addr), classMethods)
                 classByName.putIfAbsent(name, addr)
             }
         }
@@ -1178,28 +1193,20 @@ class Machine(val ipa: IpaContents) {
         val g = GuestClass(ro.name, cls, superPtr, ro.size, methods, mutableMapOf())
         guest[cls] = g
         if (ro.name != "Object") classByName.putIfAbsent(ro.name, cls)
-        val meta = findRo(isa)
-        if (meta != null) g.classMethods.putAll(readMethods(meta.methods))
+        g.classMethods.putAll(classMethodsOf(isa))
     }
 
     private fun adoptFragile(cls: Int) {
         val name = mem.readCString(mem.read32(cls + 8))
-        val size = mem.read32(cls + 20)
-        if (!isClassName(name) || size !in 4..65536) return
-        val methods = mutableMapOf<String, Int>()
-        val lists = mem.read32(cls + 28)
-        if (plausibleMethodList(lists)) methods.putAll(readMethods(lists))
-        else if (lists != 0) {
-            for (i in 0 until 16) {
-                val ml = mem.read32(lists + i * 4)
-                if (ml == 0) break
-                if (plausibleMethodList(ml)) methods.putAll(readMethods(ml))
-            }
-        }
-        if (methods.isEmpty()) return
+        if (!isClassName(name)) return
+        val sizeRaw = mem.read32(cls + 20)
+        val size = if (sizeRaw in 4..65536) sizeRaw else 256
+        val methods = readMethodLists(mem.read32(cls + 28))
+        if (methods.isEmpty()) methods.putAll(scrapeMethods(cls))
         var superPtr = mem.read32(cls + 4)
         if (superPtr == 0 || (!guest.containsKey(superPtr) && !isHostClass(superPtr))) superPtr = Ids.NSObject
-        guest[cls] = GuestClass(name, cls, superPtr, size, methods, mutableMapOf())
+        val g = GuestClass(name, cls, superPtr, size, methods, classMethodsOf(mem.read32(cls)))
+        guest[cls] = g
         classByName.putIfAbsent(name, cls)
     }
 
@@ -1221,8 +1228,9 @@ class Machine(val ipa: IpaContents) {
             val name = mem.readCString(mem.read32(ro + nameOff))
             if (!isClassName(name)) continue
             val methods = mem.read32(ro + nameOff + 4)
-            if (methods != 0 && !plausibleMethodList(methods)) continue
-            return Ro(name, size, methods)
+            val methodsOk = methods == 0 || plausibleMethodList(methods)
+            if (!methodsOk && nameOff != 16) continue
+            return Ro(name, size, if (methodsOk) methods else 0)
         }
         return null
     }
@@ -1284,8 +1292,11 @@ class Machine(val ipa: IpaContents) {
             parseClass(inner)
             if (guest.containsKey(inner)) return inner
         }
+        val guessed = mem.readCString(mem.read32(ptr + 8)).takeIf { isClassName(it) } ?: "Object"
         val methods = scrapeMethods(ptr)
-        guest[ptr] = GuestClass("Object", ptr, Ids.NSObject, 256, methods, mutableMapOf())
+        val classMethods = classMethodsOf(mem.read32(ptr))
+        guest[ptr] = GuestClass(guessed, ptr, Ids.NSObject, 256, methods, classMethods)
+        if (guessed != "Object") classByName.putIfAbsent(guessed, ptr)
         return ptr
     }
 
@@ -1313,6 +1324,42 @@ class Machine(val ipa: IpaContents) {
         classByName[name] = id
         superOf[id] = Ids.NSObject
         return id
+    }
+
+    private fun readMethodLists(lists: Int): MutableMap<String, Int> {
+        val methods = mutableMapOf<String, Int>()
+        if (plausibleMethodList(lists)) methods.putAll(readMethods(lists))
+        else if (lists != 0) {
+            for (i in 0 until 32) {
+                val ml = mem.read32(lists + i * 4)
+                if (ml == 0) break
+                if (plausibleMethodList(ml)) methods.putAll(readMethods(ml))
+            }
+        }
+        return methods
+    }
+
+    private fun classMethodsOf(meta: Int): MutableMap<String, Int> {
+        val out = mutableMapOf<String, Int>()
+        if (meta == 0 || meta == 0xFFFFFFFF.toInt()) return out
+        findRo(meta)?.let { out.putAll(readMethods(it.methods)) }
+        out.putAll(readMethodLists(mem.read32(meta + 28)))
+        if (out.isEmpty()) out.putAll(scrapeMethods(meta))
+        return out
+    }
+
+    private fun rememberInstance(isa: Int, obj: Int) {
+        if (isa != 0 && obj != 0) singletons[isa] = obj
+    }
+
+    private fun singleton(cls: Int): Int {
+        singletons[cls]?.let { return it }
+        val realized = if (guest.containsKey(cls) || isHostClass(cls)) cls else realizeClass(cls)
+        singletons[realized]?.let { return it }
+        return guestOrder.lastOrNull { obj ->
+            val isa = if (isHostObj(obj)) objs[obj] ?: 0 else mem.read32(obj)
+            isa == cls || isa == realized
+        } ?: 0
     }
 
     private fun readMethods(list: Int): MutableMap<String, Int> {
@@ -1464,6 +1511,7 @@ class Machine(val ipa: IpaContents) {
         val p = 0xE2000000.toInt() or (nextObj shl 4)
         nextObj++
         objs[p] = cls
+        rememberInstance(cls, p)
         if (cls == Ids.UIWindow) {
             val v = view(p)
             v.w = width.toFloat()
@@ -1479,6 +1527,7 @@ class Machine(val ipa: IpaContents) {
         for (i in 0 until n step 4) mem.write32(p + i, 0)
         mem.write32(p, isa)
         guestOrder.add(p)
+        rememberInstance(isa, p)
         return p
     }
 
@@ -1522,7 +1571,7 @@ class Machine(val ipa: IpaContents) {
         var view = 0
         val inst = bindSel(cls, "instance", true)
         if (inst != 0) view = callGuest(inst, cls.addr, sel("instance"), 0, 0, 1_000_000, noteCap = false)
-        if (view == 0) view = guestOrder.lastOrNull { !isHostObj(it) && mem.read32(it) == cls.addr } ?: 0
+        if (view == 0) view = singleton(cls.addr)
         if (view == 0 || cpu.halt != null) return
         if (links.none { it.active }) {
             val start = bindSel(cls, "start", false)

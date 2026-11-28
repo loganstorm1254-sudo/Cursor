@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music12"
+BEACON_BUILD = "2026-11-28-music13"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -6110,20 +6110,118 @@ def _ydl_extract_with_fallbacks(target: str, need_stream: bool = True) -> dict:
 
 def _cookies_help_text() -> str:
     return (
-        "Tip: use a **song name** (`*music never gonna give you up`) — "
-        "no cookies needed. YouTube links need cookies on this VPS."
+        "For full YouTube tracks on this VPS: attach a cookies.txt with "
+        "`*ytcookies` (owner). Otherwise Beacon picks the best full-length "
+        "SoundCloud / Piped result it can find."
     )
 
 
+_BAD_TITLE_BITS = (
+    "preview",
+    "snippet",
+    "nightcore",
+    "slowed",
+    "sped up",
+    "speed up",
+    "8d audio",
+    "8d ",
+    "bootleg",
+    "karaoke",
+    "instrumental",
+    "piano only",
+    "1 hour",
+    "10 hour",
+    "lofi remix",
+    "cover by",
+)
+
+
+def _track_score(title: str, duration, query: str) -> float:
+    """Prefer real song lengths; demote previews/remixes/hour-loops."""
+    title_l = (title or "").lower()
+    q = (query or "").lower()
+    try:
+        dur = float(duration or 0)
+    except Exception:
+        dur = 0.0
+    score = 0.0
+
+    # Typical single: ~2.5–5.5 minutes
+    if 150 <= dur <= 360:
+        score += 80
+    elif 120 <= dur < 150 or 360 < dur <= 480:
+        score += 45
+    elif 90 <= dur < 120:
+        score += 10
+    elif 0 < dur < 60:
+        score -= 120  # almost always a preview clip
+    elif dur > 900:
+        score -= 50  # long mix / 1hr upload
+
+    allow_remix = any(x in q for x in ("remix", "nightcore", "slowed", "cover", "bootleg"))
+    if not allow_remix:
+        for bit in _BAD_TITLE_BITS:
+            if bit in title_l:
+                score -= 35
+
+    for word in q.split():
+        if len(word) > 2 and word in title_l:
+            score += 6
+
+    # Light preference for "official" / artist uploads
+    if "official" in title_l:
+        score += 15
+    if "audio" in title_l and "official" in title_l:
+        score += 10
+    return score
+
+
+def _piped_search_candidates(query: str, limit: int = 10) -> list:
+    """Return ranked Piped video candidates: {id,title,duration}."""
+    errors = []
+    q = urllib.parse.quote(query)
+    for base in _PIPED_APIS:
+        try:
+            data = _http_json(f"{base.rstrip('/')}/search?q={q}&filter=videos")
+            items = data.get("items") or []
+            out = []
+            for item in items:
+                if item.get("type") and item.get("type") not in ("stream", "video"):
+                    continue
+                vid = _extract_youtube_id(item.get("url") or "")
+                if not vid:
+                    continue
+                out.append(
+                    {
+                        "id": vid,
+                        "title": item.get("title") or "",
+                        "duration": item.get("duration"),
+                        "webpage_url": f"https://www.youtube.com/watch?v={vid}",
+                    }
+                )
+                if len(out) >= limit:
+                    break
+            if out:
+                out.sort(
+                    key=lambda c: _track_score(c["title"], c.get("duration"), query),
+                    reverse=True,
+                )
+                return out
+            raise RuntimeError("no video results")
+        except Exception as e:
+            errors.append(f"{base}: {e}")
+            continue
+    raise RuntimeError("Piped search failed: " + " | ".join(errors[-3:]))
+
+
 def _soundcloud_resolve(query: str) -> dict:
-    """Search SoundCloud; skip DRM tracks until one plays. Works on VPS IPs."""
+    """Search SoundCloud; rank full-length tracks, skip DRM/previews."""
     if yt_dlp is None:
         raise RuntimeError("yt-dlp not installed")
     query = (query or "").strip()
     if not query:
         raise ValueError("empty query")
 
-    # Direct SoundCloud URL
     if "soundcloud.com/" in query.lower():
         target = query
         with yt_dlp.YoutubeDL(_ydl_base_opts()) as ydl:
@@ -6142,43 +6240,65 @@ def _soundcloud_resolve(query: str) -> dict:
 
     opts = _ydl_base_opts()
     opts["ignoreerrors"] = True
+    opts["extract_flat"] = "in_playlist"
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"scsearch10:{query}", download=False)
+        info = ydl.extract_info(f"scsearch20:{query}", download=False)
         entries = [e for e in (info.get("entries") or []) if e]
         if not entries:
             raise RuntimeError("No SoundCloud results.")
+
+        ranked = sorted(
+            entries,
+            key=lambda e: _track_score(e.get("title"), e.get("duration"), query),
+            reverse=True,
+        )
         errors = []
-        for entry in entries:
-            page = entry.get("webpage_url") or entry.get("url")
-            if not page:
-                continue
-            try:
-                full = ydl.extract_info(page, download=False)
-                if not full or not full.get("url"):
-                    raise RuntimeError("no stream url")
-                return {
-                    "title": full.get("title") or entry.get("title") or "Unknown",
-                    "webpage_url": full.get("webpage_url") or page,
-                    "duration": full.get("duration") or entry.get("duration"),
-                    "thumbnail": full.get("thumbnail") or entry.get("thumbnail"),
-                    "uploader": full.get("uploader")
-                    or full.get("uploader_id")
-                    or entry.get("uploader")
-                    or "",
-                    "stream_url": full.get("url"),
-                    "_source": "soundcloud:search",
-                }
-            except Exception as e:
-                errors.append(str(e)[:80])
-                continue
+        full_opts = _ydl_base_opts()
+        full_opts["ignoreerrors"] = True
+        with yt_dlp.YoutubeDL(full_opts) as ydl2:
+            for entry in ranked[:12]:
+                page = entry.get("webpage_url") or entry.get("url")
+                if not page:
+                    continue
+                # Skip obvious preview lengths early
+                try:
+                    if entry.get("duration") is not None and float(entry["duration"]) < 70:
+                        continue
+                except Exception:
+                    pass
+                try:
+                    full = ydl2.extract_info(page, download=False)
+                    if not full or not full.get("url"):
+                        raise RuntimeError("no stream url")
+                    dur = full.get("duration") or entry.get("duration")
+                    try:
+                        if dur is not None and float(dur) < 70:
+                            continue
+                    except Exception:
+                        pass
+                    return {
+                        "title": full.get("title") or entry.get("title") or "Unknown",
+                        "webpage_url": full.get("webpage_url") or page,
+                        "duration": dur,
+                        "thumbnail": full.get("thumbnail") or entry.get("thumbnail"),
+                        "uploader": full.get("uploader")
+                        or full.get("uploader_id")
+                        or entry.get("uploader")
+                        or "",
+                        "stream_url": full.get("url"),
+                        "_source": "soundcloud:search",
+                    }
+                except Exception as e:
+                    errors.append(str(e)[:80])
+                    continue
         raise RuntimeError(
-            "SoundCloud results were DRM-blocked. Try another song name. "
+            "No full-length SoundCloud track found (DRM/previews only). "
             + (" | ".join(errors[:2]) if errors else "")
         )
 
 
 def _resolve_track_sync(query: str) -> dict:
-    """Resolve song. SoundCloud first (no cookies). YouTube optional."""
+    """Resolve a full-length track. Prefer Piped/YouTube, then ranked SoundCloud."""
     query = (query or "").strip()
     if not query:
         raise ValueError("empty query")
@@ -6190,38 +6310,92 @@ def _resolve_track_sync(query: str) -> dict:
     is_sc = "soundcloud.com/" in query.lower()
     video_id = _extract_youtube_id(query) if is_yt else None
     errors = []
+    cookies = _youtube_cookies_path()
 
-    # 1) SoundCloud — works on Contabo without cookies (song names + SC links)
-    if not is_yt or is_sc:
+    # Direct SoundCloud link
+    if is_sc:
+        return _soundcloud_resolve(query)
+
+    # 1) YouTube via cookies (most reliable full songs when present)
+    if cookies:
         try:
-            return _soundcloud_resolve(query if not is_yt else query)
+            target = (
+                f"https://www.youtube.com/watch?v={video_id}"
+                if video_id
+                else (query if is_yt else f"ytsearch5:{query}")
+            )
+            if target.startswith("ytsearch"):
+                # Rank ytsearch hits by duration/title before committing
+                with yt_dlp.YoutubeDL({**_ydl_base_opts(), "extract_flat": "in_playlist"}) as ydl:
+                    info = ydl.extract_info(target, download=False)
+                    entries = [e for e in (info.get("entries") or []) if e]
+                    entries.sort(
+                        key=lambda e: _track_score(e.get("title"), e.get("duration"), query),
+                        reverse=True,
+                    )
+                    last = None
+                    for e in entries[:6]:
+                        page = e.get("webpage_url") or e.get("url")
+                        if not page:
+                            continue
+                        try:
+                            return _ydl_extract_with_fallbacks(page, need_stream=True)
+                        except Exception as ex:
+                            last = ex
+                    if last:
+                        raise last
+            return _ydl_extract_with_fallbacks(
+                f"https://www.youtube.com/watch?v={video_id}" if video_id else query,
+                need_stream=True,
+            )
+        except Exception as e:
+            errors.append(f"yt-dlp+cookies: {e}")
+
+    # 2) Piped YouTube — full videos when the API is up
+    if not is_sc:
+        try:
+            if video_id:
+                candidates = [
+                    {
+                        "id": video_id,
+                        "title": query,
+                        "duration": None,
+                        "webpage_url": f"https://www.youtube.com/watch?v={video_id}",
+                    }
+                ]
+            else:
+                candidates = _piped_search_candidates(query)
+            last = None
+            for c in candidates[:8]:
+                try:
+                    meta = _piped_streams(c["id"])
+                    # Prefer full-length
+                    try:
+                        if meta.get("duration") and float(meta["duration"]) < 70:
+                            continue
+                    except Exception:
+                        pass
+                    return meta
+                except Exception as e:
+                    last = e
+                    continue
+            raise RuntimeError(str(last) if last else "no candidates")
+        except Exception as e:
+            errors.append(f"piped: {e}")
+
+    # 3) Ranked SoundCloud (skip 30s previews / DRM)
+    if not is_yt:
+        try:
+            return _soundcloud_resolve(query)
         except Exception as e:
             errors.append(f"soundcloud: {e}")
-            if is_sc:
-                raise RuntimeError(f"SoundCloud failed: {e}") from e
 
-    # 2) Piped YouTube (sometimes works)
-    try:
-        candidates = [video_id] if video_id else _piped_search_video_ids(query)
-        last = None
-        for vid in candidates:
-            if not vid:
-                continue
-            try:
-                return _piped_streams(vid)
-            except Exception as e:
-                last = e
-                continue
-        raise RuntimeError(str(last) if last else "no candidates")
-    except Exception as e:
-        errors.append(f"piped: {e}")
-
-    # 3) yt-dlp YouTube (cookies help a lot on VPS)
+    # 4) Last-ditch yt-dlp YouTube without cookies
     try:
         target = (
             f"https://www.youtube.com/watch?v={video_id}"
             if video_id
-            else (query if _looks_like_url(query) else f"ytsearch1:{query}")
+            else (query if is_yt else f"ytsearch1:{query}")
         )
         return _ydl_extract_with_fallbacks(target, need_stream=True)
     except Exception as e:
@@ -6230,10 +6404,11 @@ def _resolve_track_sync(query: str) -> dict:
     if is_yt:
         raise RuntimeError(
             "That YouTube link is blocked on this VPS.\n"
-            "Easier: `*music song name` (uses SoundCloud, no setup)."
+            "Owner can drop cookies with `*ytcookies` + attach file, "
+            "or use `*music song name`."
         )
     raise RuntimeError(
-        "Couldn't find a playable track. Try another song name.\n"
+        "Couldn't find a full-length playable track. Try a more specific song name.\n"
         + _cookies_help_text()
     )
 
@@ -6458,8 +6633,8 @@ def _make_audio_source(file_path: str):
     return discord.PCMVolumeTransformer(source, volume=2.0)
 
 
-def _download_track_file(webpage_url: str, guild_id: int) -> str:
-    """Download audio to disk with yt-dlp so ffmpeg reads a real local file."""
+def _download_track_file(webpage_url: str, guild_id: int, expect_duration=None) -> str:
+    """Download full audio to disk with yt-dlp so ffmpeg reads a real local file."""
     if yt_dlp is None:
         raise RuntimeError("yt-dlp not installed")
     os.makedirs(MUSIC_TMP_DIR, exist_ok=True)
@@ -6471,7 +6646,8 @@ def _download_track_file(webpage_url: str, guild_id: int) -> str:
         "no_warnings": True,
         "noplaylist": True,
         "outtmpl": outtmpl,
-        "retries": 3,
+        "retries": 5,
+        "fragment_retries": 5,
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",
@@ -6496,17 +6672,40 @@ def _download_track_file(webpage_url: str, guild_id: int) -> str:
         for name in os.listdir(MUSIC_TMP_DIR):
             if name.startswith(stamp):
                 candidates.append(os.path.join(MUSIC_TMP_DIR, name))
-        for path in candidates:
-            if _is_real_audio_file(path):
-                return path
-        raise RuntimeError(
-            "Download did not produce a real audio file "
-            f"(got {[p for p in candidates if os.path.isfile(p)]})."
-        )
+        path = None
+        for cand in candidates:
+            if _is_real_audio_file(cand):
+                path = cand
+                break
+        if not path:
+            raise RuntimeError(
+                "Download did not produce a real audio file "
+                f"(got {[p for p in candidates if os.path.isfile(p)]})."
+            )
+
+        # Reject truncated downloads: ~192kbps => ~24000 bytes/sec; allow slack
+        try:
+            dur = float(expect_duration or info.get("duration") or 0)
+        except Exception:
+            dur = 0.0
+        size = os.path.getsize(path)
+        if dur >= 90:
+            min_bytes = int(dur * 10000)  # ~80kbps floor
+            if size < min_bytes:
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    f"Download truncated ({size} bytes for {int(dur)}s). Trying another source."
+                )
+        return path
 
 
-async def download_track_file(webpage_url: str, guild_id: int) -> str:
-    return await asyncio.to_thread(_download_track_file, webpage_url, guild_id)
+async def download_track_file(webpage_url: str, guild_id: int, expect_duration=None) -> str:
+    return await asyncio.to_thread(
+        _download_track_file, webpage_url, guild_id, expect_duration
+    )
 
 
 async def ensure_voice_for_music(guild, author):
@@ -6691,17 +6890,52 @@ async def music_play_current(guild_id: int):
     try:
         # Download to a real file first — streaming CDN URLs often show
         # green "speaking" with silence on Contabo/VPS networks.
-        local_file = await download_track_file(track["webpage_url"], guild_id)
+        local_file = await download_track_file(
+            track["webpage_url"], guild_id, expect_duration=track.get("duration")
+        )
         player.temp_file = local_file
         track["local_file"] = local_file
     except Exception as e:
-        if ch:
-            try:
-                await ch.send(f"❌ Couldn't download **{track.get('title', 'track')}**: `{e}`")
-            except Exception:
-                pass
-        await music_play_current(guild_id)
-        return
+        # Truncated / DRM preview — try one alternate full-length source
+        alt_err = None
+        try:
+            title = track.get("title") or ""
+            if title and "soundcloud.com" not in (track.get("webpage_url") or ""):
+                if ch:
+                    try:
+                        await ch.send("⚠️ Incomplete download — trying another full track…")
+                    except Exception:
+                        pass
+                alt = await asyncio.to_thread(_soundcloud_resolve, title)
+                local_file = await download_track_file(
+                    alt["webpage_url"], guild_id, expect_duration=alt.get("duration")
+                )
+                track.update(
+                    {
+                        "title": alt.get("title") or track.get("title"),
+                        "webpage_url": alt["webpage_url"],
+                        "duration": alt.get("duration"),
+                        "thumbnail": alt.get("thumbnail"),
+                        "uploader": alt.get("uploader"),
+                        "stream_url": alt.get("stream_url"),
+                    }
+                )
+                player.temp_file = local_file
+                track["local_file"] = local_file
+            else:
+                raise
+        except Exception as e2:
+            alt_err = e2
+            if ch:
+                try:
+                    await ch.send(
+                        f"❌ Couldn't download **{track.get('title', 'track')}**: `{e}`"
+                        + (f" / alt `{alt_err}`" if alt_err else "")
+                    )
+                except Exception:
+                    pass
+            await music_play_current(guild_id)
+            return
 
     def _after(error):
         async def _continue():
@@ -6921,11 +7155,38 @@ async def music_cmd(ctx, *, query: str = None):
     await do_music_play(ctx.guild, ctx.author, ctx.channel, query, ctx.send)
 
 
-@bot.command(name="musicsetup", aliases=["ytcookies", "musiccookies"])
+@bot.command(name="musicsetup", aliases=["musiccookies"])
 async def music_setup_cmd(ctx):
+    cookies = _youtube_cookies_path()
     await ctx.send(
-        "**Easiest:** `*music never gonna give you up` — uses SoundCloud, no cookies.\n"
-        "YouTube links are optional and often blocked on this VPS."
+        "**Play:** `*music song name` — picks full-length Piped/SoundCloud tracks.\n"
+        f"**YouTube cookies:** {'loaded ✅' if cookies else 'not set'}\n"
+        "Owner can attach `cookies.txt` with `*ytcookies` for most reliable full YouTube songs."
+    )
+
+
+@bot.command(name="ytcookies")
+async def yt_cookies_cmd(ctx):
+    """Owner: attach a Netscape cookies.txt to unlock full YouTube downloads."""
+    if not is_bot_owner(ctx.author.id):
+        return await ctx.send("❌ Only the bot owner can set YouTube cookies.")
+    if not ctx.message.attachments:
+        return await ctx.send(
+            "Attach a Netscape `cookies.txt` (from **Get cookies.txt LOCALLY** "
+            "on youtube.com) with this command.\n"
+            "Example: `*ytcookies` + drag the file onto Discord."
+        )
+    att = ctx.message.attachments[0]
+    if att.size > 2_000_000:
+        return await ctx.send("❌ Cookies file too large.")
+    dest = os.path.join(BASE_DIR, "youtube_cookies.txt")
+    try:
+        await att.save(dest)
+    except Exception as e:
+        return await ctx.send(f"❌ Save failed: `{e}`")
+    await ctx.send(
+        f"✅ Saved YouTube cookies (`{dest}`).\n"
+        "Full YouTube tracks are preferred now. Try `*music never gonna give you up`."
     )
 
 

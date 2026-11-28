@@ -29,6 +29,7 @@ object MachO {
     private const val LC_LOAD_DYLIB = 0xC
     private const val LC_LOAD_WEAK_DYLIB = 0x18
     private const val LC_ENCRYPTION_INFO = 0x21
+    private const val LC_ENCRYPTION_INFO_64 = 0x2C
     private const val LC_DYLD_INFO = 0x22
     private const val LC_DYLD_INFO_ONLY = 0x80000022.toInt()
     private const val LC_MAIN = 0x80000028.toInt()
@@ -91,7 +92,7 @@ object MachO {
                     val count = u32(file, off + 12)
                     if (entry == 0 && count >= 16) entry = u32(file, off + 16 + 15 * 4)
                 }
-                LC_ENCRYPTION_INFO -> if (u32(file, off + 16) != 0) encrypted = true
+                LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64 -> if (u32(file, off + 16) != 0) encrypted = true
                 LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB -> {
                     val nameOff = u32(file, off + 8)
                     dylibs.add(cstr(file, off + nameOff, 200))

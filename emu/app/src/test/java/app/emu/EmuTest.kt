@@ -6,6 +6,7 @@ import app.emu.ipa.IpaZip
 import app.emu.ipa.Plist
 import app.emu.ipa.Png
 import app.emu.ipa.asPlistDict
+import app.emu.runtime.Gles
 import app.emu.runtime.Machine
 import app.emu.runtime.SampleIpa
 import org.junit.Assert.assertEquals
@@ -97,6 +98,61 @@ class EmuTest {
         machine.tick()
         val flapped = yellowTop(machine)
         assertTrue("a tap should lift the bird ($fallen -> $flapped)", flapped < fallen)
+    }
+
+    @Test
+    fun fairPlayIpaExplainsTheBlackScreen() {
+        val macho = ByteArray(64)
+        le(macho, 0, 0xFEEDFACE.toInt())
+        le(macho, 4, 12)
+        le(macho, 16, 1)
+        le(macho, 20, 20)
+        le(macho, 28, 0x21)
+        le(macho, 32, 20)
+        le(macho, 44, 1)
+        val plist = """
+            <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>Bird</string>
+            <key>CFBundleDisplayName</key><string>Flappy Bird</string>
+            <key>CFBundleIdentifier</key><string>com.gears.flappy</string>
+            </dict></plist>
+        """.trimIndent().toByteArray()
+        val machine = Machine(IpaZip.read(IpaZip.write(mapOf(
+            "Payload/Bird.app/Info.plist" to plist,
+            "Payload/Bird.app/Bird" to macho
+        ))))
+        machine.boot()
+        assertTrue(machine.status.contains("FairPlay"))
+        assertTrue(machine.pixels.all { (it and 0xFFFFFF) == 0 })
+    }
+
+    @Test
+    fun glesTriangleReplacesTheClear() {
+        val gles = Gles(32, 32)
+        gles.clearColor(0f, 0.2f, 1f, 1f)
+        gles.clear(Gles.GL_COLOR_BUFFER_BIT)
+        val mem = Memory()
+        val xy = floatArrayOf(-1f, -1f, 1f, -1f, 0f, 1f)
+        val bytes = ByteArray(xy.size * 4)
+        for (i in xy.indices) {
+            val bits = java.lang.Float.floatToRawIntBits(xy[i])
+            bytes[i * 4] = bits.toByte()
+            bytes[i * 4 + 1] = (bits ushr 8).toByte()
+            bytes[i * 4 + 2] = (bits ushr 16).toByte()
+            bytes[i * 4 + 3] = (bits ushr 24).toByte()
+        }
+        mem.writeBytes(0x1000, bytes)
+        gles.attribPointer(0, 2, Gles.GL_FLOAT, false, 0, 0x1000)
+        gles.drawArrays(Gles.GL_TRIANGLES, 0, 3, mem)
+        val center = gles.pixels[16 * 32 + 16]
+        assertTrue("center should be the triangle, was ${center.toUInt().toString(16)}", (center and 0xFFFFFF) > 0xF0F0F0)
+    }
+
+    private fun le(file: ByteArray, offset: Int, value: Int) {
+        file[offset] = value.toByte()
+        file[offset + 1] = (value ushr 8).toByte()
+        file[offset + 2] = (value ushr 16).toByte()
+        file[offset + 3] = (value ushr 24).toByte()
     }
 
     private fun yellowTop(machine: Machine): Int {

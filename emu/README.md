@@ -16,7 +16,7 @@ emu is a 32-bit early-iOS runtime:
 
 Emu Bird is a real armv7 IPA. Its gravity, pipes, and tap-to-flap are guest code calling that UIKit. It is an original sample, not somebody else's game.
 
-An App Store IPA is FairPlay-encrypted. emu does not decrypt those, so a store download of an old game will not start. OpenGL, SpriteKit, and cocos2d titles can boot, but their GL scene is not drawn.
+An App Store IPA is FairPlay-encrypted. emu does not decrypt those. The iPod screen says so, instead of sitting there black. Flappy Bird 1.0 is one of those store IPAs, and the game itself draws with OpenGL (cocos2d). A decrypted copy can show simple sprite batches. If nothing is drawn, the screen says why. Emu Bird is the title that plays immediately.
 
 Best results: an **unencrypted 32-bit** IPA that draws with UIKit, the kind of build early iPhone OS and iPod touch apps used.
 

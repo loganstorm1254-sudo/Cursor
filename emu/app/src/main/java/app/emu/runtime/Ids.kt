@@ -27,6 +27,8 @@ object Ids {
     const val NSUserDefaults = 0xE1000180.toInt()
     const val NSSet = 0xE1000190.toInt()
     const val NSData = 0xE10001A0.toInt()
+    const val EAGLContext = 0xE10001B0.toInt()
+    const val CAEAGLLayer = 0xE10001C0.toInt()
 }
 
 object Hook {

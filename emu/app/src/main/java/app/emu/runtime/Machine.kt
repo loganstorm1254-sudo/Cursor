@@ -17,6 +17,7 @@ class Machine(val ipa: IpaContents) {
     val width = 320
     val height = 480
     val pixels = IntArray(width * height) { 0xFF000000.toInt() }
+    val gles = Gles(width, height)
     val log = StringBuilder()
 
     var status = ""
@@ -39,6 +40,9 @@ class Machine(val ipa: IpaContents) {
     private val prefs = HashMap<String, String>()
     private val selCache = HashMap<String, Int>()
     private val missed = HashSet<String>()
+    private val files = HashMap<Int, GuestFile>()
+    private val blobs = HashMap<Int, ByteArray>()
+    private var nextFile = 1
     private val dynNames = HashMap<String, Int>()
     private val dynId = HashMap<Int, String>()
     private var nextObj = 1
@@ -75,6 +79,8 @@ class Machine(val ipa: IpaContents) {
         Ids.NSUserDefaults to Ids.NSObject,
         Ids.NSSet to Ids.NSObject,
         Ids.NSData to Ids.NSObject,
+        Ids.EAGLContext to Ids.NSObject,
+        Ids.CAEAGLLayer to Ids.CALayer,
         Ids.NSObject to 0
     )
 
@@ -104,7 +110,9 @@ class Machine(val ipa: IpaContents) {
         "CALayer" to Ids.CALayer,
         "NSUserDefaults" to Ids.NSUserDefaults,
         "NSSet" to Ids.NSSet,
-        "NSData" to Ids.NSData
+        "NSData" to Ids.NSData,
+        "EAGLContext" to Ids.EAGLContext,
+        "CAEAGLLayer" to Ids.CAEAGLLayer
     )
 
     private val instanceMethods = HashMap<Int, MutableMap<String, () -> Unit>>()
@@ -132,13 +140,15 @@ class Machine(val ipa: IpaContents) {
         frameworks = image.dylibs.map { it.substringAfterLast("/") }
         encrypted = image.encrypted
         if (image.encrypted) {
-            status = "This IPA is FairPlay-encrypted. emu does not decrypt App Store apps. " +
-                "Early iPhone and iPod titles need an unencrypted 32-bit build."
+            status = "FairPlay encrypted. emu does not decrypt App Store IPAs, so this screen stays black. Emu Bird in the library does play."
             return
         }
         if (image.arch == "arm64" || image.entry == 0) {
             status = "This IPA is not a 32-bit ARM app. emu runs early iPhone and iPod touch binaries."
             return
+        }
+        if (frameworks.any { it.contains("OpenGLES") || it.contains("GLKit") || it.contains("OpenGL") }) {
+            usedOpenGL = true
         }
         parseObjC(image)
         cpu.r[13] = 0x70000000
@@ -147,9 +157,11 @@ class Machine(val ipa: IpaContents) {
         cpu.run(2_000_000)
         running = cpu.halt == null
         render()
+        gles.copyTo(pixels)
+        val blank = pixels.all { (it and 0xFFFFFF) == 0 }
         status = when {
             cpu.halt != null -> cpu.halt!!
-            usedOpenGL -> "Running ${ipa.displayName}. This IPA draws with OpenGL, which emu does not rasterize, so the GL scene stays blank."
+            usedOpenGL && blank -> "This game draws with OpenGL and nothing reached the screen. App Store copies are also FairPlay-encrypted. Emu Bird in the library plays."
             else -> "Running ${ipa.displayName}"
         }
     }
@@ -170,6 +182,7 @@ class Machine(val ipa: IpaContents) {
             status = cpu.halt!!
         }
         render()
+        gles.copyTo(pixels)
     }
 
     fun touchDown(x: Int, y: Int) {
@@ -249,8 +262,8 @@ class Machine(val ipa: IpaContents) {
             }
             Hook.SEL_REG, Hook.SEL_NAME -> cpu.returnToCaller()
             else -> {
-                cpu.r[0] = 0
-                cpu.returnToCaller()
+                if (!dispatchDyn(id)) cpu.r[0] = 0
+                if (cpu.halt == null && (cpu.pc ushr 24) == 0xF0) cpu.returnToCaller()
             }
         }
     }
@@ -266,6 +279,78 @@ class Machine(val ipa: IpaContents) {
             cpu.r[0] = p
         }
         cpu.returnToCaller()
+    }
+
+    private fun dispatchDyn(id: Int): Boolean {
+        val name = (dynId[id] ?: return false).removePrefix("_")
+        val sp = cpu.r[13]
+        when (name) {
+            "fopen" -> cpu.r[0] = fopen(mem.readCString(cpu.r[0]))
+            "fread" -> cpu.r[0] = fread(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "fclose" -> { files.remove(cpu.r[0]); cpu.r[0] = 0 }
+            "ftell" -> cpu.r[0] = files[cpu.r[0]]?.pos ?: -1
+            "fseek" -> cpu.r[0] = fseek(cpu.r[0], cpu.r[1], cpu.r[2])
+            "glClearColor" -> { gles.clearColor(cpu.getS(0), cpu.getS(1), cpu.getS(2), cpu.getS(3)); usedOpenGL = true }
+            "glClear" -> { gles.clear(cpu.r[0]); usedOpenGL = true }
+            "glGenTextures" -> { gles.genTextures(cpu.r[0], mem, cpu.r[1]); usedOpenGL = true }
+            "glBindTexture" -> { gles.bindTexture(cpu.r[1]); usedOpenGL = true }
+            "glTexImage2D" -> { gles.texImage(cpu.r[3], mem.read32(sp), mem, mem.read32(sp + 16)); usedOpenGL = true }
+            "glGenBuffers" -> gles.genBuffers(cpu.r[0], mem, cpu.r[1])
+            "glBindBuffer" -> gles.bindBuffer(cpu.r[0], cpu.r[1])
+            "glBufferData" -> gles.bufferData(cpu.r[0], mem, cpu.r[2], cpu.r[1])
+            "glEnableVertexAttribArray" -> gles.enableAttrib(cpu.r[0])
+            "glVertexAttribPointer" -> gles.attribPointer(
+                cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3] != 0, mem.read32(sp), mem.read32(sp + 4)
+            )
+            "glUniformMatrix4fv" -> gles.uniformMatrix(mem, cpu.r[3])
+            "glDrawArrays" -> { gles.drawArrays(cpu.r[0], cpu.r[1], cpu.r[2], mem); usedOpenGL = true }
+            "glDrawElements" -> { gles.drawElements(cpu.r[0], cpu.r[1], mem, cpu.r[3]); usedOpenGL = true }
+            "glGetError" -> cpu.r[0] = 0
+            "glCheckFramebufferStatus", "glCheckFramebufferStatusOES" -> cpu.r[0] = Gles.GL_FRAMEBUFFER_COMPLETE
+            "glGetString" -> cpu.r[0] = glCString
+            "glGetIntegerv" -> mem.write32(cpu.r[1], 2048)
+            else -> {
+                if (name.startsWith("gl") || name.contains("EAGL") || name.contains("GLES")) usedOpenGL = true
+                else return false
+            }
+        }
+        return true
+    }
+
+    private fun fopen(path: String): Int {
+        val bytes = ipaFile(path) ?: return 0
+        val id = 0xE3000000.toInt() or (nextFile++ shl 4)
+        files[id] = GuestFile(bytes, 0)
+        return id
+    }
+
+    private fun fread(dst: Int, size: Int, count: Int, file: Int): Int {
+        val f = files[file] ?: return 0
+        val want = size.coerceAtLeast(0) * count.coerceAtLeast(0)
+        val n = want.coerceAtMost((f.data.size - f.pos).coerceAtLeast(0))
+        for (i in 0 until n) mem.write8(dst + i, f.data[f.pos + i].toInt() and 0xFF)
+        f.pos += n
+        return if (size <= 0) 0 else n / size
+    }
+
+    private fun fseek(file: Int, offset: Int, whence: Int): Int {
+        val f = files[file] ?: return -1
+        val base = when (whence) {
+            1 -> f.pos
+            2 -> f.data.size
+            else -> 0
+        }
+        f.pos = (base + offset).coerceIn(0, f.data.size)
+        return 0
+    }
+
+    private fun ipaFile(path: String): ByteArray? {
+        val trimmed = path.removePrefix("file://")
+        ipa.files[trimmed]?.let { return it }
+        val name = trimmed.substringAfterLast("/")
+        return ipa.files.entries.firstOrNull {
+            it.key == trimmed || it.key.endsWith("/$trimmed") || it.key.endsWith("/$name")
+        }?.value
     }
 
     private fun uiApplicationMain() {
@@ -709,6 +794,32 @@ class Machine(val ipa: IpaContents) {
         on(Ids.NSUserDefaults, "boolForKey:") { cpu.r[0] = if (prefs[readString(cpu.r[2])] == "1") 1 else 0 }
         on(Ids.NSUserDefaults, "integerForKey:") { cpu.r[0] = prefs[readString(cpu.r[2])]?.toIntOrNull() ?: 0 }
         on(Ids.NSUserDefaults, "synchronize") { cpu.r[0] = 1 }
+
+        onClass(Ids.NSData, "dataWithContentsOfFile:") {
+            val bytes = ipaFile(readString(cpu.r[2]))
+            if (bytes == null) cpu.r[0] = 0
+            else cpu.r[0] = allocHost(Ids.NSData).also { blobs[it] = bytes }
+        }
+        on(Ids.NSData, "length") { cpu.r[0] = blobs[cpu.r[0]]?.size ?: 0 }
+        on(Ids.NSData, "bytes") {
+            val bytes = blobs[cpu.r[0]]
+            if (bytes == null) cpu.r[0] = 0
+            else {
+                val p = heap
+                heap += bytes.size + 4
+                mem.writeBytes(p, bytes)
+                cpu.r[0] = p
+            }
+        }
+        onClass(Ids.CALayer, "layer") { cpu.r[0] = allocHost(Ids.CALayer) }
+        onClass(Ids.CAEAGLLayer, "layer") { cpu.r[0] = allocHost(Ids.CAEAGLLayer) }
+        onClass(Ids.EAGLContext, "setCurrentContext:") { cpu.r[0] = 1 }
+        on(Ids.EAGLContext, "initWithAPI:") { }
+        on(Ids.EAGLContext, "renderbufferStorage:fromDrawable:") { cpu.r[0] = 1 }
+        on(Ids.EAGLContext, "presentRenderbuffer:") {
+            gles.copyTo(pixels)
+            cpu.r[0] = 1
+        }
     }
 
     private fun applyFrame(self: Int, sp: Int) {
@@ -889,6 +1000,18 @@ class Machine(val ipa: IpaContents) {
     private class RasterRef(val w: Int, val h: Int, val pixels: IntArray)
     private class Link(val target: Int, val sel: String, var active: Boolean, val obj: Int)
     private class Timer(val target: Int, val sel: String, var left: Int, val every: Int, val repeats: Boolean)
+    private val glCString: Int
+        get() {
+            if (glStringAddr == 0) {
+                glStringAddr = selHeap
+                selHeap += 32
+                mem.writeCString(glStringAddr, "emu GLES")
+            }
+            return glStringAddr
+        }
+    private var glStringAddr = 0
+
+    private class GuestFile(val data: ByteArray, var pos: Int)
     private class GuestImp(val addr: Int) : Imp
     private class HostImp(val fn: () -> Unit) : Imp
     private interface Imp

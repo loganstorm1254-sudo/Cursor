@@ -30,7 +30,7 @@ class PlayerActivity : AppCompatActivity() {
             val m = machine
             if (ticking && m != null) {
                 m.tick()
-                screen?.present(m.pixels)
+                screen?.present(m)
                 if (!m.running) {
                     statusView?.text = m.status
                     ticking = false
@@ -65,8 +65,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         val status = TextView(this).apply {
             text = "Starting…"
-            setTextColor(0xFF8E8E93.toInt())
-            textSize = 13f
+            setTextColor(0xFFF5F5F7.toInt())
+            textSize = 15f
             setPadding(0, dp(4), 0, dp(10))
         }
         statusView = status
@@ -85,23 +85,25 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         thread(name = "emu-boot") {
-            val bytes = file.readBytes()
-            val ipa = try {
-                IpaZip.read(bytes)
-            } catch (e: Exception) {
-                handler.post { status.text = "Could not open IPA: ${e.message}" }
-                return@thread
-            }
-            handler.post { title.text = ipa.displayName }
-            val session = Machine(ipa)
-            session.boot()
-            handler.post {
-                machine = session
-                status.text = session.status
-                device.present(session.pixels)
-                if (session.running) {
-                    ticking = true
-                    handler.post(frame)
+            try {
+                val bytes = file.readBytes()
+                val ipa = IpaZip.read(bytes)
+                handler.post { title.text = ipa.displayName }
+                val session = Machine(ipa)
+                session.boot()
+                handler.post {
+                    machine = session
+                    status.text = session.status
+                    device.present(session)
+                    if (session.running) {
+                        ticking = true
+                        handler.post(frame)
+                    }
+                }
+            } catch (e: Throwable) {
+                handler.post {
+                    status.text = "Could not start: ${e.message ?: e.javaClass.simpleName}"
+                    device.showNotice(status.text.toString())
                 }
             }
         }
@@ -126,9 +128,42 @@ class PlayerActivity : AppCompatActivity() {
         }
         private val screenRect = RectF()
 
-        fun present(pixels: IntArray) {
-            bmp.setPixels(pixels, 0, 320, 0, 0, 320, 480)
+        fun present(session: Machine) {
+            bmp.setPixels(session.pixels, 0, 320, 0, 0, 320, 480)
+            val blank = session.pixels.all { (it and 0xFFFFFF) == 0 }
+            if (blank || !session.running) drawNotice(session.status)
             invalidate()
+        }
+
+        fun showNotice(text: String) {
+            drawNotice(text)
+            invalidate()
+        }
+
+        private fun drawNotice(text: String) {
+            if (text.isBlank()) return
+            val canvas = Canvas(bmp)
+            val shade = Paint().apply { color = 0xF0000000.toInt() }
+            canvas.drawRect(10f, 36f, 310f, 444f, shade)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFF5F5F7.toInt()
+                textSize = 16f
+            }
+            var y = 64f
+            val line = StringBuilder()
+            for (word in text.split(' ')) {
+                val next = if (line.isEmpty()) word else "$line $word"
+                if (paint.measureText(next) > 280f && line.isNotEmpty()) {
+                    canvas.drawText(line.toString(), 22f, y, paint)
+                    y += 22f
+                    line.clear()
+                    line.append(word)
+                } else {
+                    line.clear()
+                    line.append(next)
+                }
+            }
+            if (line.isNotEmpty() && y < 430f) canvas.drawText(line.toString(), 22f, y, paint)
         }
 
         override fun onDraw(canvas: Canvas) {

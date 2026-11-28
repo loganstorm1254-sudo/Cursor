@@ -47,6 +47,7 @@ object MachO {
         var off = 28
         var entry = 0
         var entryIsOffset = false
+        var entryThumb = true
         var encrypted = false
         val dylibs = mutableListOf<String>()
         val sections = mutableListOf<MachSection>()
@@ -90,7 +91,11 @@ object MachO {
                 }
                 LC_UNIXTHREAD -> {
                     val count = u32(file, off + 12)
-                    if (entry == 0 && count >= 16) entry = u32(file, off + 16 + 15 * 4)
+                    if (entry == 0 && count >= 16) {
+                        entry = u32(file, off + 16 + 15 * 4)
+                        val cpsr = if (count >= 17) u32(file, off + 16 + 16 * 4) else 0x20
+                        entryThumb = (entry and 1) != 0 || (cpsr and 0x20) != 0
+                    }
                 }
                 LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64 -> if (u32(file, off + 16) != 0) encrypted = true
                 LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB -> {
@@ -115,7 +120,11 @@ object MachO {
         }
         if (!encrypted && bindSize > 0) applyBind(file, bindOff, bindSize, segments, mem, resolve)
         if (!encrypted && lazySize > 0) applyBind(file, lazyOff, lazySize, segments, mem, resolve)
-        val thumbEntry = if (entry == 0) 0 else entry or 1
+        val thumbEntry = when {
+            entry == 0 -> 0
+            entryThumb -> entry or 1
+            else -> entry and 1.inv()
+        }
         return MachImage(thumbEntry, encrypted, arch, dylibs, sections, base)
     }
 

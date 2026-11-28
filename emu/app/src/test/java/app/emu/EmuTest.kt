@@ -3,6 +3,7 @@ package app.emu
 import app.emu.cpu.ArmCpu
 import app.emu.cpu.Memory
 import app.emu.ipa.IpaZip
+import app.emu.ipa.MachO
 import app.emu.ipa.Plist
 import app.emu.ipa.Png
 import app.emu.ipa.asPlistDict
@@ -66,6 +67,40 @@ class EmuTest {
 
         val load = runArm(word(0xe59f0000.toInt(), 0xe12fff1e.toInt(), 0x11223344))
         assertEquals(0x11223344, load.r[0])
+    }
+
+    @Test
+    fun armMovwExtendAndDivide() {
+        val wide = runArm(word(0xe3010000.toInt(), 0xe3400002.toInt(), 0xe12fff1e.toInt()))
+        assertNull(wide.halt)
+        assertEquals(0x00021000, wide.r[0])
+
+        val uxtb = armWith(word(0xe6ef1072.toInt(), 0xe12fff1e.toInt()), r2 = 0xABCDE1F2.toInt())
+        assertEquals(0xF2, uxtb.r[1])
+        val sxtb = armWith(word(0xe6af1072.toInt(), 0xe12fff1e.toInt()), r2 = 0xF2)
+        assertEquals(-14, sxtb.r[1])
+        val added = armWith(word(0xe6a01072.toInt(), 0xe12fff1e.toInt()), r0 = 5, r2 = 0x180)
+        assertEquals(5 + (-128), added.r[1])
+
+        val rev = armWith(word(0xe6bf1f32.toInt(), 0xe12fff1e.toInt()), r2 = 0x12345678)
+        assertEquals(0x78563412, rev.r[1])
+        val field = armWith(word(0xe7a71252.toInt(), 0xe12fff1e.toInt()), r2 = 0xAB0)
+        assertEquals(0xFFFFFFAB.toInt(), field.r[1])
+        val cleared = armWith(word(0xe7cb121f.toInt(), 0xe12fff1e.toInt()), r1 = -1)
+        assertEquals(0xFFFFF00F.toInt(), cleared.r[1])
+
+        val div = armWith(word(0xe711f312.toInt(), 0xe12fff1e.toInt()), r2 = -7, r3 = 2)
+        assertNull(div.halt)
+        assertEquals(-3, div.r[1])
+    }
+
+    @Test
+    fun armEntryUsesCpsrThumbBit() {
+        val mem = Memory()
+        val arm = MachO.load(threadState(pc = 0x2000, cpsr = 0), mem) { 0 }
+        val thumb = MachO.load(threadState(pc = 0x2000, cpsr = 0x20), Memory()) { 0 }
+        assertEquals(0x2000, arm.entry)
+        assertEquals(0x2001, thumb.entry)
     }
 
     @Test
@@ -222,6 +257,61 @@ class EmuTest {
 
     private fun runArm(code: ByteArray, r0: Int = 0, s0: Float = 0f, s1: Float = 0f): ArmCpu =
         run(code, r0, s0, s1, thumb = false)
+
+    private fun armWith(
+        code: ByteArray,
+        r0: Int = 0,
+        r1: Int = 0,
+        r2: Int = 0,
+        r3: Int = 0
+    ): ArmCpu {
+        val mem = Memory()
+        val cpu = ArmCpu(mem)
+        mem.writeBytes(0x1000, code)
+        cpu.pc = 0x1000
+        cpu.thumb = false
+        cpu.lr = ArmCpu.SENTINEL
+        cpu.r[0] = r0
+        cpu.r[1] = r1
+        cpu.r[2] = r2
+        cpu.r[3] = r3
+        cpu.r[13] = 0x70000000
+        cpu.run(100)
+        return cpu
+    }
+
+    private fun threadState(pc: Int, cpsr: Int): ByteArray {
+        val file = ByteArray(28 + 56 + 84)
+        fun put(at: Int, value: Int) {
+            file[at] = value.toByte()
+            file[at + 1] = (value ushr 8).toByte()
+            file[at + 2] = (value ushr 16).toByte()
+            file[at + 3] = (value ushr 24).toByte()
+        }
+        put(0, 0xFEEDFACE.toInt())
+        put(4, 12)
+        put(16, 2)
+        put(20, 56 + 84)
+        put(28, 1)
+        put(32, 56)
+        file[28 + 8] = '_'.code.toByte()
+        file[29 + 8] = '_'.code.toByte()
+        file[30 + 8] = 'T'.code.toByte()
+        file[31 + 8] = 'E'.code.toByte()
+        file[32 + 8] = 'X'.code.toByte()
+        file[33 + 8] = 'T'.code.toByte()
+        put(28 + 24, 0x1000)
+        put(28 + 28, file.size)
+        put(28 + 36, file.size)
+        val thread = 28 + 56
+        put(thread, 5)
+        put(thread + 4, 84)
+        put(thread + 8, 1)
+        put(thread + 12, 17)
+        put(thread + 16 + 15 * 4, pc)
+        put(thread + 16 + 16 * 4, cpsr)
+        return file
+    }
 
     private fun run(code: ByteArray, r0: Int = 0, s0: Float = 0f, s1: Float = 0f, thumb: Boolean = true): ArmCpu {
         val mem = Memory()

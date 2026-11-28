@@ -986,7 +986,7 @@ class ArmCpu(val mem: Memory) {
         if (!condPass(cond)) return
         when ((op ushr 25) and 7) {
             0, 1 -> execArmDataFamily(op, insn)
-            2, 3 -> execArmMem(op, insn)
+            2, 3 -> if ((op and (1 shl 25)) != 0 && (op and 0x10) != 0) execArmMedia(op, insn) else execArmMem(op, insn)
             4 -> execArmBlock(op, insn)
             5 -> execArmBranch(op, insn, false)
             else -> if (!execVfp((op ushr 16) and 0xFFFF, op and 0xFFFF, insn)) {
@@ -1021,7 +1021,7 @@ class ArmCpu(val mem: Memory) {
             r[(op ushr 12) and 0xF] = if (rm == 0) 32 else Integer.numberOfLeadingZeros(rm)
             return
         }
-        if ((op and (1 shl 25)) == 0 && (op and 0x0FC000F0) == 0x00000090) {
+        if ((op and 0x0F0000F0) == 0x00000090) {
             execArmMul(op)
             return
         }
@@ -1112,6 +1112,12 @@ class ArmCpu(val mem: Memory) {
         val set = (op and (1 shl 20)) != 0
         val rn = (op ushr 16) and 0xF
         val rd = (op ushr 12) and 0xF
+        if (immediate && !set && (opcode == 8 || opcode == 10)) {
+            val imm16 = (((op ushr 16) and 0xF) shl 12) or (op and 0xFFF)
+            if (opcode == 8) r[rd] = imm16
+            else r[rd] = (r[rd] and 0xFFFF) or (imm16 shl 16)
+            return
+        }
         if (opcode in 8..11 && !set) return
         val (shifter, _) = armOperand(op, insn, immediate, set && opcode !in 2..7)
         val lhs = armReg(rn, insn)
@@ -1153,6 +1159,76 @@ class ArmCpu(val mem: Memory) {
         val byReg = (op and 0x10) != 0
         val amount = if (byReg) r[(op ushr 8) and 0xF] and 0xFF else (op ushr 7) and 0x1F
         return armShift(rm, kind, amount, byReg, setCarry) to true
+    }
+
+    private fun execArmMedia(op: Int, insn: Int) {
+        val rd = (op ushr 12) and 0xF
+        val rm = op and 0xF
+        if (((op ushr 23) and 0x1F) == 0x0D && (op and (1 shl 21)) != 0 && ((op ushr 4) and 0x3F) == 0x07) {
+            val rn = (op ushr 16) and 0xF
+            val rotated = r[rm].rotateRight(((op ushr 10) and 3) * 8)
+            val half = (op and (1 shl 20)) != 0
+            val unsigned = (op and (1 shl 22)) != 0
+            val piece = if (!half) {
+                if (unsigned) rotated and 0xFF else rotated.toByte().toInt()
+            } else if (unsigned) rotated and 0xFFFF else rotated.toShort().toInt()
+            val base = if (rn == 15) 0 else r[rn]
+            r[rd] = base + piece
+            return
+        }
+        when (op and 0x0FFF0FF0) {
+            0x06BF0F30 -> {
+                r[rd] = Integer.reverseBytes(r[rm])
+                return
+            }
+            0x06BF0FB0 -> {
+                val v = r[rm]
+                r[rd] = ((v and 0x00FF00FF) shl 8) or ((v ushr 8) and 0x00FF00FF)
+                return
+            }
+            0x06FF0FB0 -> {
+                val v = r[rm]
+                r[rd] = (((v and 0xFF) shl 8) or ((v ushr 8) and 0xFF)).toShort().toInt()
+                return
+            }
+        }
+        if ((op and 0x0FE00070) == 0x07E00050 || (op and 0x0FE00070) == 0x07A00050) {
+            val lsb = (op ushr 7) and 0x1F
+            val width = ((op ushr 16) and 0x1F) + 1
+            val value = r[rm] ushr lsb
+            val bits = if (width >= 32) value else value and ((1 shl width) - 1)
+            val sign = (op and 0x0FE00070) == 0x07A00050 && width < 32 && ((bits ushr (width - 1)) and 1) != 0
+            r[rd] = if (sign) bits or (-1 shl width) else bits
+            return
+        }
+        if ((op and 0x0FE00070) == 0x07C00010) {
+            val msb = (op ushr 16) and 0x1F
+            val lsb = (op ushr 7) and 0x1F
+            val srcReg = op and 0xF
+            if (msb < lsb) {
+                halt = "Unknown ARM %08x at %s".format(op, insn.hex4())
+                return
+            }
+            val width = msb - lsb + 1
+            val mask = if (width >= 32) -1 else (1 shl width) - 1
+            val src = if (srcReg == 15) 0 else r[srcReg]
+            r[rd] = (r[rd] and (mask shl lsb).inv()) or ((src and mask) shl lsb)
+            return
+        }
+        if ((op and 0x0FF000F0) == 0x07100010 || (op and 0x0FF000F0) == 0x07300010) {
+            val dest = (op ushr 16) and 0xF
+            val divisor = r[(op ushr 8) and 0xF]
+            val dividend = r[op and 0xF]
+            val unsigned = (op and 0x0FF000F0) == 0x07300010
+            r[dest] = when {
+                divisor == 0 -> 0
+                unsigned -> ((dividend.toLong() and 0xFFFFFFFFL) / (divisor.toLong() and 0xFFFFFFFFL)).toInt()
+                dividend == Int.MIN_VALUE && divisor == -1 -> Int.MIN_VALUE
+                else -> dividend / divisor
+            }
+            return
+        }
+        halt = "Unknown ARM %08x at %s".format(op, insn.hex4())
     }
 
     private fun execArmMem(op: Int, insn: Int) {

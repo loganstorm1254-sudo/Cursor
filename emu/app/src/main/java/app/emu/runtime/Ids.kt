@@ -30,6 +30,9 @@ object Ids {
     const val EAGLContext = 0xE10001B0.toInt()
     const val CAEAGLLayer = 0xE10001C0.toInt()
     const val UITouch = 0xE10001D0.toInt()
+    const val UIViewController = 0xE10001E0.toInt()
+    const val UINavigationController = 0xE10001F0.toInt()
+    const val NSNotificationCenter = 0xE1000200.toInt()
 }
 
 object Hook {

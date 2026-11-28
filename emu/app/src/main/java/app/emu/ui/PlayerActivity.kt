@@ -31,8 +31,8 @@ class PlayerActivity : AppCompatActivity() {
             if (ticking && m != null) {
                 m.tick()
                 screen?.present(m)
+                statusView?.text = m.status
                 if (!m.running) {
-                    statusView?.text = m.status
                     ticking = false
                     return
                 }
@@ -130,7 +130,8 @@ class PlayerActivity : AppCompatActivity() {
 
         fun present(session: Machine) {
             bmp.setPixels(session.pixels, 0, 320, 0, 0, 320, 480)
-            if (!session.running) drawNotice(session.status)
+            val black = session.pixels.all { (it and 0xFFFFFF) == 0 }
+            if (!session.running || (black && session.gles.batches == 0)) drawNotice(session.status)
             invalidate()
         }
 

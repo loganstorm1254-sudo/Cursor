@@ -9,6 +9,7 @@ import app.emu.cpu.Memory
 class Gles(val width: Int, val height: Int) {
     val pixels = IntArray(width * height) { 0xFF000000.toInt() }
     var drew = false
+    var batches = 0
 
     private var clearR = 0f
     private var clearG = 0f
@@ -308,6 +309,7 @@ class Gles(val width: Int, val height: Int) {
 
     fun drawArrays(mode: Int, first: Int, count: Int, mem: Memory) {
         if (count < 3) return
+        batches++
         prepareMvp()
         val verts = (0 until count).map { fetch(it + first, mem) }
         emit(mode, verts)
@@ -315,6 +317,7 @@ class Gles(val width: Int, val height: Int) {
 
     fun drawElements(mode: Int, count: Int, type: Int, mem: Memory, indices: Int) {
         if (count < 3) return
+        batches++
         prepareMvp()
         val verts = (0 until count).map { i ->
             val index = readIndex(mem, indices, i, type)

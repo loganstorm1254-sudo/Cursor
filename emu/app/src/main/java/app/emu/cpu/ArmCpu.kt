@@ -64,13 +64,13 @@ class ArmCpu(val mem: Memory) {
         halt = s.halt
     }
 
-    fun run(max: Int = 1_000_000) {
+    fun run(max: Int = 1_000_000, haltOnCap: Boolean = true) {
         var steps = 0
         while (steps < max && halt == null && pc != SENTINEL) {
             step()
             steps++
         }
-        if (steps >= max && halt == null && pc != SENTINEL) {
+        if (haltOnCap && steps >= max && halt == null && pc != SENTINEL) {
             halt = "Stopped after $max instructions at ${pc.hex4()}"
         }
     }

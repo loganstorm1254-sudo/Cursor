@@ -60,6 +60,12 @@ class Machine(val ipa: IpaContents) {
     private var touchObj = 0
     private var touchView = 0
     private var nextGlName = 1
+    private var noteCenter = 0
+    private val observers = mutableListOf<Observer>()
+    private val roots = HashMap<Int, Int>()
+    private val appeared = HashSet<Int>()
+    private val contexts = HashMap<Int, BitmapContext>()
+    private var nextCtx = 1
     private val shaderOk = HashSet<Int>()
     private val programOk = HashSet<Int>()
 
@@ -92,6 +98,9 @@ class Machine(val ipa: IpaContents) {
         Ids.EAGLContext to Ids.NSObject,
         Ids.CAEAGLLayer to Ids.CALayer,
         Ids.UITouch to Ids.NSObject,
+        Ids.UIViewController to Ids.UIResponder,
+        Ids.UINavigationController to Ids.UIViewController,
+        Ids.NSNotificationCenter to Ids.NSObject,
         Ids.NSObject to 0
     )
 
@@ -124,7 +133,10 @@ class Machine(val ipa: IpaContents) {
         "NSData" to Ids.NSData,
         "EAGLContext" to Ids.EAGLContext,
         "CAEAGLLayer" to Ids.CAEAGLLayer,
-        "UITouch" to Ids.UITouch
+        "UITouch" to Ids.UITouch,
+        "UIViewController" to Ids.UIViewController,
+        "UINavigationController" to Ids.UINavigationController,
+        "NSNotificationCenter" to Ids.NSNotificationCenter
     )
 
     private val instanceMethods = HashMap<Int, MutableMap<String, () -> Unit>>()
@@ -168,15 +180,15 @@ class Machine(val ipa: IpaContents) {
         cpu.r[13] = 0x70000000
         cpu.lr = ArmCpu.SENTINEL
         cpu.branchTo(image.entry)
-        cpu.run(2_000_000)
+        cpu.run(8_000_000, haltOnCap = false)
         running = cpu.halt == null
-        render()
-        gles.copyTo(pixels)
-        status = if (cpu.halt != null) cpu.halt!! else "Running ${ipa.displayName}"
+        presentFrame()
+        refreshStatus()
     }
 
     fun tick() {
         if (!running) return
+        if (cpu.pc != ArmCpu.SENTINEL && cpu.halt == null) cpu.run(1_000_000, haltOnCap = false)
         val due = timers.toList()
         for (t in due) {
             t.left--
@@ -186,12 +198,10 @@ class Machine(val ipa: IpaContents) {
             }
         }
         for (link in links) if (link.active) invoke(link.target, link.sel)
-        if (cpu.halt != null) {
-            running = false
-            status = cpu.halt!!
-        }
-        render()
-        gles.copyTo(pixels)
+        if (gles.batches == 0) kickAnimation()
+        if (cpu.halt != null) running = false
+        presentFrame()
+        refreshStatus()
     }
 
     fun touchDown(x: Int, y: Int) = deliverTouch(x, y, "touchesBegan:withEvent:", 0)
@@ -218,12 +228,13 @@ class Machine(val ipa: IpaContents) {
         if (imp is GuestImp) callGuest(imp.addr, target, sel(name), touchSet, 0)
     }
 
-    private fun invoke(target: Int, name: String) {
+    private fun invoke(target: Int, name: String, arg: Int = 0) {
         when (val imp = lookup(target, name)) {
-            is GuestImp -> callGuest(imp.addr, target, sel(name), 0, 0)
+            is GuestImp -> callGuest(imp.addr, target, sel(name), arg, 0)
             is HostImp -> {
                 cpu.r[0] = target
                 cpu.r[1] = sel(name)
+                cpu.r[2] = arg
                 imp.fn()
             }
             null -> Unit
@@ -327,8 +338,12 @@ class Machine(val ipa: IpaContents) {
             "fclose" -> { files.remove(cpu.r[0]); cpu.r[0] = 0 }
             "ftell" -> cpu.r[0] = files[cpu.r[0]]?.pos ?: -1
             "fseek" -> cpu.r[0] = fseek(cpu.r[0], cpu.r[1], cpu.r[2])
+            "NSClassFromString" -> cpu.r[0] = findClass(readString(cpu.r[0])) ?: 0
+            "NSSelectorFromString" -> cpu.r[0] = sel(readString(cpu.r[0]))
+            "uncompress" -> cpu.r[0] = uncompress(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
             else -> {
-                if (name.startsWith("gl") || name.contains("EAGL") || name.contains("GLES")) {
+                if (name.startsWith("CG")) dispatchCg(name, sp)
+                else if (name.startsWith("gl") || name.contains("EAGL") || name.contains("GLES")) {
                     dispatchGl(name, sp)
                     usedOpenGL = true
                 } else return false
@@ -487,6 +502,88 @@ class Machine(val ipa: IpaContents) {
         lists[touchSet] = mutableListOf(touchObj)
     }
 
+    private fun dispatchCg(name: String, sp: Int) {
+        when (name) {
+            "CGImageGetWidth" -> cpu.r[0] = images[cpu.r[0]]?.w ?: 0
+            "CGImageGetHeight" -> cpu.r[0] = images[cpu.r[0]]?.h ?: 0
+            "CGImageGetBitsPerComponent" -> cpu.r[0] = 8
+            "CGImageGetBitsPerPixel" -> cpu.r[0] = 32
+            "CGImageGetBytesPerRow" -> cpu.r[0] = (images[cpu.r[0]]?.w ?: 0) * 4
+            "CGImageGetColorSpace" -> cpu.r[0] = 1
+            "CGImageGetBitmapInfo", "CGImageGetAlphaInfo" -> cpu.r[0] = 1
+            "CGColorSpaceCreateDeviceRGB" -> cpu.r[0] = 1
+            "CGColorSpaceRelease", "CGImageRelease", "CGDataProviderRelease" -> cpu.r[0] = 0
+            "CGBitmapContextCreate" -> {
+                val ctx = nextCtx++
+                contexts[ctx] = BitmapContext(cpu.r[0], cpu.r[1], cpu.r[2], mem.read32(sp).coerceAtLeast(cpu.r[1] * 4))
+                cpu.r[0] = ctx
+            }
+            "CGBitmapContextGetData" -> cpu.r[0] = contexts[cpu.r[0]]?.data ?: 0
+            "CGContextRelease" -> contexts.remove(cpu.r[0])
+            "CGContextClearRect" -> clearContext(contexts[cpu.r[0]])
+            "CGContextTranslateCTM" -> contexts[cpu.r[0]]?.let { it.transY = Float.fromBits(cpu.r[2]) }
+            "CGContextScaleCTM" -> contexts[cpu.r[0]]?.let { it.scaleY = Float.fromBits(cpu.r[2]) }
+            "CGContextDrawImage" -> {
+                val image = images[mem.read32(sp + 16)]
+                    ?: images[mem.read32(sp + 4)]
+                    ?: images[mem.read32(sp)]
+                drawContextImage(contexts[cpu.r[0]], image)
+            }
+            else -> if (name.startsWith("CGContextSet") || name.startsWith("CGContextSave") || name.startsWith("CGContextRestore")) {
+                cpu.r[0] = 0
+            }
+        }
+    }
+
+    private fun clearContext(ctx: BitmapContext?) {
+        if (ctx == null || ctx.data == 0) return
+        val n = ctx.stride * ctx.h.coerceAtLeast(0)
+        for (i in 0 until n.coerceAtMost(8_000_000)) mem.write8(ctx.data + i, 0)
+    }
+
+    private fun drawContextImage(ctx: BitmapContext?, image: RasterRef?) {
+        if (ctx == null || image == null || ctx.data == 0 || ctx.w <= 0 || ctx.h <= 0) return
+        val flip = ctx.scaleY < 0f
+        for (y in 0 until image.h.coerceAtMost(ctx.h)) {
+            val dy = if (flip) ctx.h - 1 - y else y
+            if (dy !in 0 until ctx.h) continue
+            for (x in 0 until image.w.coerceAtMost(ctx.w)) {
+                val c = image.pixels[y * image.w + x]
+                val a = (c ushr 24) and 0xFF
+                val scale = a / 255f
+                val r = (((c ushr 16) and 0xFF) * scale).toInt()
+                val g = (((c ushr 8) and 0xFF) * scale).toInt()
+                val b = ((c and 0xFF) * scale).toInt()
+                val p = ctx.data + dy * ctx.stride + x * 4
+                mem.write8(p, r)
+                mem.write8(p + 1, g)
+                mem.write8(p + 2, b)
+                mem.write8(p + 3, a)
+            }
+        }
+    }
+
+    private fun uncompress(dest: Int, destLenPtr: Int, source: Int, sourceLen: Int): Int {
+        if (dest == 0 || source == 0 || sourceLen <= 0 || destLenPtr == 0) return -3
+        val cap = mem.read32(destLenPtr).coerceIn(0, 8_000_000)
+        if (cap == 0) return -3
+        val input = mem.readBytes(source, sourceLen.coerceAtMost(8_000_000))
+        return try {
+            val inflater = java.util.zip.Inflater()
+            inflater.setInput(input)
+            val out = ByteArray(cap)
+            val n = inflater.inflate(out)
+            inflater.end()
+            if (n <= 0) -3 else {
+                mem.writeBytes(dest, out.copyOf(n))
+                mem.write32(destLenPtr, n)
+                0
+            }
+        } catch (_: Exception) {
+            -3
+        }
+    }
+
     private fun fopen(path: String): Int {
         val bytes = ipaFile(path) ?: return 0
         val id = 0xE3000000.toInt() or (nextFile++ shl 4)
@@ -527,16 +624,72 @@ class Machine(val ipa: IpaContents) {
         val name = readString(cpu.r[3]).ifEmpty { "AppDelegate" }
         val cls = guest.values.firstOrNull { it.name == name }
             ?: guest.values.firstOrNull { it.methods.containsKey("application:didFinishLaunchingWithOptions:") }
+            ?: guest.values.firstOrNull { it.methods.containsKey("applicationDidFinishLaunching:") }
         if (cls != null) {
             val obj = allocGuest(cls.addr, cls.instanceSize)
             appDelegate = obj
-            val imp = cls.methods["application:didFinishLaunchingWithOptions:"]
-            if (imp != null) callGuest(imp, obj, sel("application:didFinishLaunchingWithOptions:"), uiApp, 0)
+            val launch = cls.methods["application:didFinishLaunchingWithOptions:"]
+                ?: cls.methods["applicationDidFinishLaunching:"]
+            val launchName = if (cls.methods.containsKey("application:didFinishLaunchingWithOptions:")) {
+                "application:didFinishLaunchingWithOptions:"
+            } else {
+                "applicationDidFinishLaunching:"
+            }
+            if (launch != null) callGuest(launch, obj, sel(launchName), uiApp, 0, 12_000_000)
+            postActive()
+            val active = cls.methods["applicationDidBecomeActive:"]
+            if (active != null && cpu.halt == null) callGuest(active, obj, sel("applicationDidBecomeActive:"), uiApp, 0, 4_000_000)
+            kickAnimation()
         } else {
             note("No UIApplication delegate named $name")
         }
         cpu.r[0] = 0
-        if (cpu.halt != null) cpu.pc = ArmCpu.SENTINEL else cpu.returnToCaller()
+        cpu.pc = ArmCpu.SENTINEL
+    }
+
+    private fun postActive() {
+        val pending = observers.filter {
+            it.sel.contains("BecomeActive") || it.sel == "startAnimation" || it.sel == "resume"
+        }
+        for (o in pending) invoke(o.target, o.sel)
+    }
+
+    private var kicked = false
+
+    private fun kickAnimation() {
+        if (kicked || links.any { it.active } || cpu.halt != null) return
+        val obj = guestOrder.lastOrNull { o ->
+            val g = guest[mem.read32(o)] ?: return@lastOrNull false
+            g.methods.containsKey("startAnimation") && g.name.contains("Director")
+        } ?: guestOrder.lastOrNull { o ->
+            guest[mem.read32(o)]?.methods?.containsKey("startAnimation") == true
+        } ?: return
+        kicked = true
+        note("starting animation")
+        invoke(obj, "startAnimation")
+    }
+
+    private fun appear(vc: Int) {
+        if (vc == 0 || !appeared.add(vc) || cpu.halt != null) return
+        invoke(vc, "viewDidLoad")
+        invoke(vc, "viewWillAppear:", 1)
+        invoke(vc, "viewDidAppear:", 1)
+    }
+
+    private fun refreshStatus() {
+        status = when {
+            cpu.halt != null -> cpu.halt!!
+            gles.batches > 0 -> "Running ${ipa.displayName}"
+            else -> {
+                val hint = log.lineSequence().lastOrNull { it.isNotBlank() } ?: "the director has not drawn a frame"
+                "Running ${ipa.displayName} — $hint"
+            }
+        }
+    }
+
+    private fun presentFrame() {
+        render()
+        gles.copyTo(pixels)
     }
 
     private fun msgSend(stret: Boolean) {
@@ -565,7 +718,7 @@ class Machine(val ipa: IpaContents) {
         }
     }
 
-    private fun callGuest(imp: Int, a0: Int, a1: Int, a2: Int, a3: Int): Int {
+    private fun callGuest(imp: Int, a0: Int, a1: Int, a2: Int, a3: Int, budget: Int = 4_000_000): Int {
         val snap = cpu.snap()
         cpu.r[0] = a0
         cpu.r[1] = a1
@@ -574,11 +727,13 @@ class Machine(val ipa: IpaContents) {
         cpu.lr = ArmCpu.SENTINEL
         cpu.halt = null
         cpu.branchTo(imp)
-        cpu.run(500_000)
+        cpu.run(budget)
         val ret = cpu.r[0]
         val why = cpu.halt
+        val capped = why?.startsWith("Stopped after") == true
         cpu.restore(snap)
-        if (why != null) cpu.halt = why
+        if (why != null && !capped) cpu.halt = why
+        else if (capped) note(why)
         return ret
     }
 
@@ -849,7 +1004,32 @@ class Machine(val ipa: IpaContents) {
         on(Ids.UIView, "setTag:") { }
         on(Ids.UIView, "layoutSubviews") { }
         on(Ids.UIView, "layer") { cpu.r[0] = allocHost(Ids.CALayer) }
-        on(Ids.UIWindow, "makeKeyAndVisible") { keyWindow = cpu.r[0] }
+        on(Ids.UIWindow, "setRootViewController:") {
+            roots[cpu.r[0]] = cpu.r[2]
+            appear(cpu.r[2])
+        }
+        on(Ids.UIWindow, "rootViewController") { cpu.r[0] = roots[cpu.r[0]] ?: 0 }
+        on(Ids.UIWindow, "makeKeyAndVisible") {
+            keyWindow = cpu.r[0]
+            appear(roots[cpu.r[0]] ?: 0)
+        }
+        on(Ids.UINavigationController, "visibleViewController") { cpu.r[0] = roots[cpu.r[0]] ?: cpu.r[0] }
+        on(Ids.UINavigationController, "topViewController") { cpu.r[0] = roots[cpu.r[0]] ?: cpu.r[0] }
+        on(Ids.UINavigationController, "initWithRootViewController:") { roots[cpu.r[0]] = cpu.r[2] }
+        onClass(Ids.UIApplication, "sharedApplication") { cpu.r[0] = uiApp }
+        on(Ids.UIApplication, "setStatusBarHidden:") { }
+        on(Ids.UIApplication, "setStatusBarHidden:withAnimation:") { }
+        onClass(Ids.NSNotificationCenter, "defaultCenter") {
+            if (noteCenter == 0) noteCenter = allocHost(Ids.NSNotificationCenter)
+            cpu.r[0] = noteCenter
+        }
+        on(Ids.NSNotificationCenter, "addObserver:selector:name:object:") {
+            val name = selName(cpu.r[3])
+            if (name.isNotEmpty()) observers.add(Observer(cpu.r[2], name))
+        }
+        on(Ids.NSNotificationCenter, "removeObserver:") {
+            observers.removeAll { it.target == cpu.r[2] }
+        }
 
         onClass(Ids.UIColor, "yellowColor") { cpu.r[0] = solid(0xFFFFFF00.toInt()) }
         onClass(Ids.UIColor, "cyanColor") { cpu.r[0] = solid(0xFF00FFFF.toInt()) }
@@ -861,7 +1041,11 @@ class Machine(val ipa: IpaContents) {
         onClass(Ids.UIColor, "grayColor") { cpu.r[0] = solid(0xFF8E8E93.toInt()) }
         onClass(Ids.UIColor, "clearColor") { cpu.r[0] = solid(0) }
         onClass(Ids.UIColor, "colorWithRed:green:blue:alpha:") {
-            cpu.r[0] = solid(pack(cpu.getS(0), cpu.getS(1), cpu.getS(2), cpu.getS(3)))
+            val sp = cpu.r[13]
+            cpu.r[0] = solid(pack(
+                Float.fromBits(cpu.r[2]), Float.fromBits(cpu.r[3]),
+                Float.fromBits(mem.read32(sp)), Float.fromBits(mem.read32(sp + 4))
+            ))
         }
         onClass(Ids.UIColor, "colorWithWhite:alpha:") {
             val w = cpu.getS(0)
@@ -874,6 +1058,17 @@ class Machine(val ipa: IpaContents) {
 
         onClass(Ids.UIImage, "imageNamed:") { cpu.r[0] = loadImage(readString(cpu.r[2])) }
         onClass(Ids.UIImage, "imageWithContentsOfFile:") { cpu.r[0] = loadImage(readString(cpu.r[2])) }
+        onClass(Ids.UIImage, "imageWithData:") {
+            val bytes = blobs[cpu.r[2]]
+            cpu.r[0] = if (bytes == null) 0 else imageFrom(bytes)
+        }
+        on(Ids.UIImage, "CGImage") { cpu.r[0] = if (images.containsKey(cpu.r[0])) cpu.r[0] else 0 }
+        on(Ids.UIImage, "size") {
+            val img = images[cpu.r[1]]
+            mem.write32(cpu.r[0], (img?.w ?: 0).toFloat().toRawBits())
+            mem.write32(cpu.r[0] + 4, (img?.h ?: 0).toFloat().toRawBits())
+        }
+        on(Ids.UIImage, "scale") { cpu.r[0] = 0x3F800000 }
         on(Ids.UIImageView, "initWithImage:") {
             val img = images[cpu.r[2]]
             val v = view(cpu.r[0])
@@ -931,12 +1126,9 @@ class Machine(val ipa: IpaContents) {
             val value = ipa.info[key] as? String
             cpu.r[0] = if (value == null) 0 else makeString(value)
         }
-        on(Ids.NSBundle, "pathForResource:ofType:") {
-            val name = readString(cpu.r[2])
-            val type = readString(cpu.r[3])
-            val file = if (type.isEmpty() || name.endsWith(".$type")) name else "$name.$type"
-            val hit = ipa.files.keys.firstOrNull { it.substringAfterLast("/") == file || it.endsWith("/$file") }
-            cpu.r[0] = if (hit == null) 0 else makeString(hit)
+        on(Ids.NSBundle, "pathForResource:ofType:") { cpu.r[0] = resourcePath(readString(cpu.r[2]), readString(cpu.r[3])) }
+        on(Ids.NSBundle, "pathForResource:ofType:inDirectory:") {
+            cpu.r[0] = resourcePath(readString(cpu.r[2]), readString(cpu.r[3]))
         }
 
         onClass(Ids.NSString, "stringWithUTF8String:") { cpu.r[0] = makeString(mem.readCString(cpu.r[2])) }
@@ -1072,13 +1264,21 @@ class Machine(val ipa: IpaContents) {
         return (c(a) shl 24) or (c(r) shl 16) or (c(g) shl 8) or c(b)
     }
 
+    private fun resourcePath(name: String, type: String): Int {
+        val file = if (type.isEmpty() || name.endsWith(".$type")) name else "$name.$type"
+        val hit = ipa.files.keys.firstOrNull { it.substringAfterLast("/") == file || it.endsWith("/$file") }
+        return if (hit == null) 0 else makeString(hit)
+    }
+
     private fun loadImage(name: String): Int {
-        val base = name.removePrefix("/").substringAfterLast("/")
-        val options = listOf(base, "$base.png", base.removeSuffix(".png"), "$base@2x.png")
-        val bytes = ipa.files.entries.firstOrNull { e ->
-            val file = e.key.substringAfterLast("/")
-            options.any { it == file || file.startsWith(it) }
-        }?.value ?: return 0
+        val bytes = ipaFile(name)
+            ?: ipaFile("$name.png")
+            ?: ipaFile(name.removeSuffix(".png") + "@2x.png")
+            ?: return 0
+        return imageFrom(bytes)
+    }
+
+    private fun imageFrom(bytes: ByteArray): Int {
         val raster = Png.decode(bytes) ?: return 0
         val obj = allocHost(Ids.UIImage)
         images[obj] = RasterRef(raster.w, raster.h, raster.argb)
@@ -1234,6 +1434,8 @@ class Machine(val ipa: IpaContents) {
     private var glStringAddr = 0
 
     private class GuestFile(val data: ByteArray, var pos: Int)
+    private class Observer(val target: Int, val sel: String)
+    private class BitmapContext(val data: Int, val w: Int, val h: Int, val stride: Int, var scaleY: Float = 1f, var transY: Float = 0f)
     private class GuestImp(val addr: Int) : Imp
     private class HostImp(val fn: () -> Unit) : Imp
     private interface Imp

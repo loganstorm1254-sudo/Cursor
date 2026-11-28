@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music4"
+BEACON_BUILD = "2026-11-28-music5"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -5898,20 +5898,117 @@ async def context_steal_emojis(interaction: discord.Interaction, message: discor
 
 # ============================================================
 # MUSIC — /music YouTube search + play (yt-dlp + ffmpeg)
-# pip install yt-dlp --break-system-packages
+# pip install -U yt-dlp "discord.py[voice]" --break-system-packages
+# Optional: put Netscape cookies at youtube_cookies.txt (same folder)
 # ============================================================
-
-YDL_OPTS = {
-    "format": "bestaudio/best",
-    "quiet": True,
-    "no_warnings": True,
-    "default_search": "ytsearch",
-    "noplaylist": True,
-    "skip_download": True,
-}
 
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin"
 FFMPEG_OPTIONS = "-vn"
+
+# Prefer clients that often skip the VPS "not a bot" wall.
+_YOUTUBE_CLIENT_TRIES = (
+    "android_vr",
+    "tv",
+    "web_embedded",
+    "mweb",
+    "android",
+    "web",
+)
+
+
+def _youtube_cookies_path() -> str | None:
+    path = os.path.join(BASE_DIR, "youtube_cookies.txt")
+    if os.path.isfile(path) and os.path.getsize(path) > 0:
+        return path
+    env = (os.environ.get("YOUTUBE_COOKIES") or "").strip()
+    if env and os.path.isfile(env):
+        return env
+    return None
+
+
+def _ydl_base_opts() -> dict:
+    opts = {
+        "format": "bestaudio/best",
+        "quiet": True,
+        "no_warnings": True,
+        "default_search": "ytsearch",
+        "noplaylist": True,
+        "skip_download": True,
+        "nocheckcertificate": True,
+        "source_address": "0.0.0.0",
+        "retries": 3,
+        "fragment_retries": 3,
+    }
+    cookies = _youtube_cookies_path()
+    if cookies:
+        opts["cookiefile"] = cookies
+    return opts
+
+
+def _ydl_opts_for_client(client: str) -> dict:
+    opts = _ydl_base_opts()
+    opts["extractor_args"] = {"youtube": {"player_client": [client]}}
+    return opts
+
+
+def _info_to_track_meta(info: dict, fallback_query: str) -> dict:
+    webpage = info.get("webpage_url") or info.get("original_url") or fallback_query
+    return {
+        "title": info.get("title") or "Unknown",
+        "webpage_url": webpage,
+        "duration": info.get("duration"),
+        "thumbnail": info.get("thumbnail"),
+        "uploader": info.get("uploader") or info.get("channel") or "",
+        "stream_url": info.get("url"),
+    }
+
+
+def _ydl_extract_with_fallbacks(target: str, need_stream: bool = True) -> dict:
+    """Try several YouTube player clients; raise the last error if all fail."""
+    if yt_dlp is None:
+        raise RuntimeError(
+            "yt-dlp is not installed. Run: pip install -U yt-dlp --break-system-packages"
+        )
+
+    errors = []
+    for client in _YOUTUBE_CLIENT_TRIES:
+        try:
+            with yt_dlp.YoutubeDL(_ydl_opts_for_client(client)) as ydl:
+                info = ydl.extract_info(target, download=False)
+                if info is None:
+                    raise RuntimeError("No results.")
+                if "entries" in info:
+                    entries = [e for e in info["entries"] if e]
+                    if not entries:
+                        raise RuntimeError("No YouTube results for that search.")
+                    info = entries[0]
+                webpage = info.get("webpage_url") or info.get("original_url") or target
+                if need_stream and not info.get("url") and webpage:
+                    info2 = ydl.extract_info(webpage, download=False)
+                    if info2:
+                        info = info2
+                if need_stream and not info.get("url"):
+                    raise RuntimeError("Couldn't get an audio stream URL.")
+                meta = _info_to_track_meta(info, target)
+                meta["_client"] = client
+                return meta
+        except Exception as e:
+            errors.append(f"{client}: {e}")
+            continue
+
+    cookies = _youtube_cookies_path()
+    hint = (
+        "Put Netscape cookies at `youtube_cookies.txt` next to smmod.py "
+        "(export from a signed-in browser) or set YOUTUBE_COOKIES=/path/to/cookies.txt. "
+        "Also run: pip install -U yt-dlp --break-system-packages"
+        if not cookies
+        else "Cookies file present but YouTube still blocked this VPS IP — refresh cookies or use a residential proxy."
+    )
+    raise RuntimeError(
+        "YouTube blocked extraction on this server. "
+        + hint
+        + f" Attempts: {' | '.join(errors[-3:])}"
+    )
 
 
 class GuildMusicPlayer:
@@ -5955,42 +6052,13 @@ def _looks_like_url(text: str) -> bool:
 
 async def youtube_resolve(query: str) -> dict:
     """Resolve a YouTube URL or search query to track metadata."""
-    if yt_dlp is None:
-        raise RuntimeError(
-            "yt-dlp is not installed. Run: pip install yt-dlp --break-system-packages"
-        )
-
     query = (query or "").strip()
     if not query:
         raise ValueError("empty query")
-
     search = query if _looks_like_url(query) else f"ytsearch1:{query}"
 
     def _extract():
-        with yt_dlp.YoutubeDL(YDL_OPTS) as ydl:
-            info = ydl.extract_info(search, download=False)
-            if info is None:
-                raise RuntimeError("No results.")
-            if "entries" in info:
-                entries = [e for e in info["entries"] if e]
-                if not entries:
-                    raise RuntimeError("No YouTube results for that search.")
-                info = entries[0]
-            webpage = info.get("webpage_url") or info.get("original_url") or query
-            if not info.get("url") and webpage:
-                info2 = ydl.extract_info(webpage, download=False)
-                if info2:
-                    info = info2
-                    webpage = info.get("webpage_url") or webpage
-            if not info.get("url"):
-                raise RuntimeError("Couldn't get an audio stream URL.")
-            return {
-                "title": info.get("title") or "Unknown",
-                "webpage_url": webpage,
-                "duration": info.get("duration"),
-                "thumbnail": info.get("thumbnail"),
-                "uploader": info.get("uploader") or info.get("channel") or "",
-            }
+        return _ydl_extract_with_fallbacks(search, need_stream=True)
 
     return await asyncio.to_thread(_extract)
 
@@ -5999,15 +6067,11 @@ async def youtube_refresh_stream(webpage_url: str) -> str:
     """YouTube stream links expire — refresh before each play."""
 
     def _extract():
-        with yt_dlp.YoutubeDL(YDL_OPTS) as ydl:
-            info = ydl.extract_info(webpage_url, download=False)
-            if info is None:
-                raise RuntimeError("Failed to refresh stream.")
-            if "entries" in info:
-                info = next((e for e in info["entries"] if e), None)
-            if not info or not info.get("url"):
-                raise RuntimeError("Failed to refresh stream URL.")
-            return info["url"]
+        meta = _ydl_extract_with_fallbacks(webpage_url, need_stream=True)
+        url = meta.get("stream_url")
+        if not url:
+            raise RuntimeError("Failed to refresh stream URL.")
+        return url
 
     return await asyncio.to_thread(_extract)
 
@@ -6375,10 +6439,22 @@ async def do_music_stop(guild, send):
     player = get_music_player(guild.id)
     player.clear()
     player.manual_stop = True
+    player.panel_message_id = None
     vc = get_guild_voice(guild)
-    if vc and (vc.is_playing() or vc.is_paused()):
-        vc.stop()
-    await send("⏹️ Stopped and cleared the queue.")
+    if vc:
+        try:
+            if vc.is_playing() or vc.is_paused():
+                vc.stop()
+        except Exception:
+            pass
+        try:
+            await vc.disconnect(force=True)
+        except Exception:
+            try:
+                await vc.disconnect()
+            except Exception:
+                pass
+    await send("⏹️ Stopped, cleared queue, and left voice.")
 
 
 async def do_music_pause(guild, send):

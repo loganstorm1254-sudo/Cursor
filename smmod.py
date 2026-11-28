@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music11"
+BEACON_BUILD = "2026-11-28-music12"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -6320,6 +6320,22 @@ def format_track_duration(seconds):
     return f"{m}:{s:02d}"
 
 
+def _davey_version_tuple():
+    try:
+        import importlib.metadata as _md
+
+        ver = _md.version("davey")
+        parts = []
+        for bit in ver.split("."):
+            try:
+                parts.append(int(bit))
+            except Exception:
+                break
+        return tuple(parts) if parts else None, ver
+    except Exception:
+        return None, "?"
+
+
 def _voice_crypto_status():
     """Return (nacl_ok, davey_ok, detail). Discord requires both since DAVE E2EE."""
     nacl_ok = False
@@ -6335,7 +6351,18 @@ def _voice_crypto_status():
     try:
         import davey  # noqa: F401
 
-        davey_ok = True
+        ver_t, ver_s = _davey_version_tuple()
+        # discord.py 2.7.1 + davey 0.2.x = green speaking ring, SILENT audio
+        # https://github.com/Rapptz/discord.py/issues/10549
+        if ver_t is not None and ver_t >= (0, 2):
+            davey_ok = False
+            detail.append(
+                f"davey={ver_s} TOO NEW (silent audio). "
+                'Fix: pip install "davey>=0.1.7,<0.2" --break-system-packages'
+            )
+        else:
+            davey_ok = True
+            detail.append(f"davey={ver_s}")
     except Exception as e:
         detail.append(f"davey={type(e).__name__}:{e}")
     return nacl_ok, davey_ok, "; ".join(detail)
@@ -6371,12 +6398,12 @@ def voice_deps_fix_message(detail: str = "") -> str:
 
     exe = sys.executable
     return (
-        "Voice needs Discord's **davey** + **PyNaCl** (DAVE E2EE).\n"
+        "Voice crypto broken — usually **davey 0.2.x** (green ring, no sound).\n"
         f"This process: `{exe}` ({sys.version.split()[0]})\n"
         "On the VPS run:\n"
-        f'`{exe} -m pip install -U "discord.py[voice]" yt-dlp --break-system-packages`\n'
-        f'`{exe} -c "import davey, nacl.secret; print(\'voice ok\')"`\n'
-        "then `pm2 restart beacon`\n"
+        f'`{exe} -m pip install -U "davey>=0.1.7,<0.2" PyNaCl yt-dlp --break-system-packages`\n'
+        f'`{exe} -c "import importlib.metadata as m; print(m.version(\'davey\'))"`\n'
+        "Must print `0.1.x` (not 0.2). Then `pm2 restart beacon`\n"
         f"(detail: {detail})"
     )
 

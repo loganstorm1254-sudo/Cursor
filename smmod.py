@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music3"
+BEACON_BUILD = "2026-11-28-music4"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -6026,45 +6026,57 @@ def format_track_duration(seconds):
     return f"{m}:{s:02d}"
 
 
-def _pynacl_import_error():
-    """Return None if discord voice crypto imports OK, else the error string."""
+def _voice_crypto_status():
+    """Return (nacl_ok, davey_ok, detail). Discord requires both since DAVE E2EE."""
+    nacl_ok = False
+    davey_ok = False
+    detail = []
     try:
         import nacl.secret  # noqa: F401
         import nacl.utils  # noqa: F401
 
-        return None
+        nacl_ok = True
     except Exception as e:
-        return f"{type(e).__name__}: {e}"
+        detail.append(f"PyNaCl={type(e).__name__}:{e}")
+    try:
+        import davey  # noqa: F401
+
+        davey_ok = True
+    except Exception as e:
+        detail.append(f"davey={type(e).__name__}:{e}")
+    return nacl_ok, davey_ok, "; ".join(detail)
 
 
 def voice_deps_status() -> str:
-    """Human-readable voice dependency check (PyNaCl + ffmpeg)."""
+    """Human-readable voice dependency check (PyNaCl + davey + ffmpeg)."""
     import shutil
     import sys
 
-    nacl_err = _pynacl_import_error()
+    nacl_ok, davey_ok, detail = _voice_crypto_status()
     parts = [
         f"py={sys.executable}",
         f"ver={sys.version.split()[0]}",
-        "PyNaCl=ok" if nacl_err is None else f"PyNaCl=FAIL({nacl_err})",
+        "PyNaCl=ok" if nacl_ok else "PyNaCl=MISSING",
+        "davey=ok" if davey_ok else "davey=MISSING",
         "ffmpeg=ok" if shutil.which("ffmpeg") else "ffmpeg=MISSING",
         f"yt-dlp={'ok' if yt_dlp else 'MISSING'}",
     ]
+    if detail and not (nacl_ok and davey_ok):
+        parts.append(f"({detail})")
     return " · ".join(parts)
 
 
-def voice_pynacl_fix_message(detail: str = "") -> str:
+def voice_deps_fix_message(detail: str = "") -> str:
     import sys
 
     exe = sys.executable
     return (
-        "Voice needs **PyNaCl** in the **same Python pm2 runs**.\n"
+        "Voice needs Discord's **davey** + **PyNaCl** (DAVE E2EE).\n"
         f"This process: `{exe}` ({sys.version.split()[0]})\n"
         "On the VPS run:\n"
-        f"`{exe} -m pip install -U PyNaCl yt-dlp discord.py --break-system-packages`\n"
-        f"`{exe} -c \"import nacl.secret; print('nacl ok')\"`\n"
+        f'`{exe} -m pip install -U "discord.py[voice]" yt-dlp --break-system-packages`\n'
+        f'`{exe} -c "import davey, nacl.secret; print(\'voice ok\')"`\n'
         "then `pm2 restart beacon`\n"
-        "If Python is 3.14 and install fails, use a 3.12 venv for Beacon.\n"
         f"(detail: {detail})"
     )
 
@@ -6075,9 +6087,9 @@ async def ensure_voice_for_music(guild, author):
     if not isinstance(author, discord.Member):
         raise RuntimeError("Couldn't resolve your voice channel.")
 
-    nacl_err = _pynacl_import_error()
-    if nacl_err is not None:
-        raise RuntimeError(voice_pynacl_fix_message(nacl_err))
+    nacl_ok, davey_ok, detail = _voice_crypto_status()
+    if not nacl_ok or not davey_ok:
+        raise RuntimeError(voice_deps_fix_message(detail or "missing voice crypto"))
 
     vc = get_guild_voice(guild)
     if vc and vc.is_connected():
@@ -6092,7 +6104,7 @@ async def ensure_voice_for_music(guild, author):
         msg = str(e)
         low = msg.lower()
         if "nacl" in low or "pynacl" in low or "davey" in low or "voice" in low:
-            raise RuntimeError(voice_pynacl_fix_message(msg)) from e
+            raise RuntimeError(voice_deps_fix_message(msg)) from e
         raise
 
 

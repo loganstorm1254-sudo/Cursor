@@ -210,16 +210,19 @@ class Machine(val ipa: IpaContents) {
                 refreshStatus()
                 return true
             }
-            if (cpu.pc == ArmCpu.SENTINEL) {
-                if (!loopArmed) {
-                    loopArmed = true
-                    if (links.none { it.active }) phoneRunLoop()
+            if (cpu.pc != ArmCpu.SENTINEL) cpu.run(slice, haltOnCap = false)
+            if (cpu.halt == null && cpu.pc == ArmCpu.SENTINEL) {
+                if (stage < 2) advanceLaunch()
+                if (cpu.pc == ArmCpu.SENTINEL) {
+                    if (!loopArmed) {
+                        loopArmed = true
+                        if (links.none { it.active }) phoneRunLoop()
+                    }
+                    activateDrawLink()
+                    serviceTimers()
+                    val link = links.firstOrNull { it.active }
+                    if (link != null) beginFrame(link)
                 }
-                serviceTimers()
-                val link = links.firstOrNull { it.active }
-                if (link != null) beginFrame(link)
-            } else {
-                cpu.run(slice, haltOnCap = false)
             }
             if (cpu.halt != null) running = false
             presentFrame()
@@ -390,6 +393,7 @@ class Machine(val ipa: IpaContents) {
             else -> {
                 if (name.startsWith("CG")) dispatchCg(name, sp)
                 else if (name.startsWith("gl") || name.contains("EAGL") || name.contains("GLES")) {
+                    glCalls++
                     dispatchGl(name, sp)
                     usedOpenGL = true
                 } else return false
@@ -671,28 +675,51 @@ class Machine(val ipa: IpaContents) {
             rescan(cls)
             val obj = allocGuest(cls.addr, cls.instanceSize)
             appDelegate = obj
+            launchClass = cls
             val launch = launchOf(cls) ?: recoveredLaunch(cls)
-            if (launch != null) callGuest(launch.second, obj, sel(launch.first), uiApp, 0, 16_000_000)
-            postActive()
-            val active = cls.methods["applicationDidBecomeActive:"]
-                ?: bindSel(cls, "applicationDidBecomeActive:", false).takeIf { it != 0 }
-            if (active != null && cpu.halt == null) callGuest(active, obj, sel("applicationDidBecomeActive:"), uiApp, 0, 4_000_000)
-            if (cpu.halt != null && cpu.halt?.startsWith("The app called exit") != true) {
-                note(cpu.halt!!)
-                cpu.halt = null
+            if (launch != null) {
+                stage = 1
+                enterGuest(launch.second, obj, sel(launch.first), uiApp, 0)
+                return
             }
+            stage = 2
             phoneRunLoop()
-            if (cpu.halt != null && cpu.halt?.startsWith("The app called exit") != true) {
-                note(cpu.halt!!)
-                cpu.halt = null
-            }
         } else {
             val known = guest.values.map { it.name }.filter { it.length > 1 && it != "Object" }.distinct().take(6)
             val suffix = if (known.isEmpty()) "" else " (" + known.joinToString() + ")"
             note("No UIApplication delegate$suffix")
+            stage = 2
         }
         cpu.r[0] = 0
         cpu.pc = ArmCpu.SENTINEL
+    }
+
+    private fun enterGuest(imp: Int, a0: Int, a1: Int, a2: Int, a3: Int) {
+        cpu.r[0] = a0
+        cpu.r[1] = a1
+        cpu.r[2] = a2
+        cpu.r[3] = a3
+        cpu.lr = ArmCpu.SENTINEL
+        cpu.halt = null
+        cpu.branchTo(imp)
+    }
+
+    /** The launch method keeps running until it returns, then the display link starts. */
+    private fun advanceLaunch() {
+        if (stage == 1) postActive()
+        val cls = launchClass
+        val active = if (stage == 1 && cls != null) {
+            cls.methods["applicationDidBecomeActive:"]
+                ?: bindSel(cls, "applicationDidBecomeActive:", false).takeIf { it != 0 }
+        } else 0
+        stage = 2
+        if (active != null && active != 0) {
+            enterGuest(active, appDelegate, sel("applicationDidBecomeActive:"), uiApp, 0)
+            cpu.run(slice, haltOnCap = false)
+            return
+        }
+        if (links.none { it.active }) phoneRunLoop()
+        loopArmed = true
     }
 
     private fun findDelegate(): GuestClass? {
@@ -797,6 +824,10 @@ class Machine(val ipa: IpaContents) {
 
     private var kicked = false
     private var loopArmed = false
+    private var stage = 0
+    private var launchClass: GuestClass? = null
+    private var setupDone = false
+    private var glCalls = 0
     private val slice = 200_000
     private var director = 0
     private var directorLooked = false
@@ -931,7 +962,16 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun refreshStatus() {
-        status = if (cpu.halt != null) cpu.halt!! else "27 · Running ${ipa.displayName}"
+        status = when {
+            cpu.halt != null -> cpu.halt!!
+            gles.drew || gles.batches > 0 -> "28 · Running ${ipa.displayName}"
+            cpu.pc != ArmCpu.SENTINEL -> "28 · Running ${ipa.displayName} — launching"
+            else -> {
+                val link = links.firstOrNull { it.active }
+                val detail = if (link == null) "no display link" else "${link.sel}, $glCalls gl"
+                "28 · Running ${ipa.displayName} — $detail"
+            }
+        }
     }
 
     private fun presentFrame() {
@@ -1589,7 +1629,30 @@ class Machine(val ipa: IpaContents) {
         }
     }
 
+    private fun activateDrawLink() {
+        if (links.any { it.active }) return
+        val link = links.firstOrNull {
+            it.sel == "drawView:" || it.sel == "mainLoop:" || it.sel == "drawScene" || it.sel == "mainLoop" || it.sel == "step"
+        } ?: return
+        link.active = true
+    }
+
     private fun beginFrame(link: Link) {
+        if (!setupDone && link.sel == "drawView:") {
+            setupDone = true
+            val setup = lookup(link.target, "setup")
+            if (setup is GuestImp) {
+                enterGuest(setup.addr, link.target, sel("setup"), 0, 0)
+                cpu.run(slice, haltOnCap = false)
+                return
+            }
+            val start = lookup(link.target, "start")
+            if (start is GuestImp) {
+                enterGuest(start.addr, link.target, sel("start"), 0, 0)
+                cpu.run(slice, haltOnCap = false)
+                return
+            }
+        }
         val imp = lookup(link.target, link.sel) ?: recoverImp(link.sel).takeIf { it != 0 }?.let { GuestImp(it) }
         when (imp) {
             is GuestImp -> {

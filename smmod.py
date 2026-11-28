@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music2"
+BEACON_BUILD = "2026-11-28-music3"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -6026,20 +6026,47 @@ def format_track_duration(seconds):
     return f"{m}:{s:02d}"
 
 
+def _pynacl_import_error():
+    """Return None if discord voice crypto imports OK, else the error string."""
+    try:
+        import nacl.secret  # noqa: F401
+        import nacl.utils  # noqa: F401
+
+        return None
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+
+
 def voice_deps_status() -> str:
     """Human-readable voice dependency check (PyNaCl + ffmpeg)."""
-    parts = []
-    try:
-        import nacl  # noqa: F401
-
-        parts.append("PyNaCl=ok")
-    except ImportError:
-        parts.append("PyNaCl=MISSING")
     import shutil
+    import sys
 
-    parts.append("ffmpeg=ok" if shutil.which("ffmpeg") else "ffmpeg=MISSING")
-    parts.append(f"yt-dlp={'ok' if yt_dlp else 'MISSING'}")
-    return " ".join(parts)
+    nacl_err = _pynacl_import_error()
+    parts = [
+        f"py={sys.executable}",
+        f"ver={sys.version.split()[0]}",
+        "PyNaCl=ok" if nacl_err is None else f"PyNaCl=FAIL({nacl_err})",
+        "ffmpeg=ok" if shutil.which("ffmpeg") else "ffmpeg=MISSING",
+        f"yt-dlp={'ok' if yt_dlp else 'MISSING'}",
+    ]
+    return " · ".join(parts)
+
+
+def voice_pynacl_fix_message(detail: str = "") -> str:
+    import sys
+
+    exe = sys.executable
+    return (
+        "Voice needs **PyNaCl** in the **same Python pm2 runs**.\n"
+        f"This process: `{exe}` ({sys.version.split()[0]})\n"
+        "On the VPS run:\n"
+        f"`{exe} -m pip install -U PyNaCl yt-dlp discord.py --break-system-packages`\n"
+        f"`{exe} -c \"import nacl.secret; print('nacl ok')\"`\n"
+        "then `pm2 restart beacon`\n"
+        "If Python is 3.14 and install fails, use a 3.12 venv for Beacon.\n"
+        f"(detail: {detail})"
+    )
 
 
 async def ensure_voice_for_music(guild, author):
@@ -6047,6 +6074,11 @@ async def ensure_voice_for_music(guild, author):
         raise RuntimeError("Music only works in a server.")
     if not isinstance(author, discord.Member):
         raise RuntimeError("Couldn't resolve your voice channel.")
+
+    nacl_err = _pynacl_import_error()
+    if nacl_err is not None:
+        raise RuntimeError(voice_pynacl_fix_message(nacl_err))
+
     vc = get_guild_voice(guild)
     if vc and vc.is_connected():
         if author.voice and author.voice.channel and vc.channel.id != author.voice.channel.id:
@@ -6060,12 +6092,7 @@ async def ensure_voice_for_music(guild, author):
         msg = str(e)
         low = msg.lower()
         if "nacl" in low or "pynacl" in low or "davey" in low or "voice" in low:
-            raise RuntimeError(
-                "Voice needs **PyNaCl**. On the VPS run:\n"
-                "`pip install -U PyNaCl --break-system-packages`\n"
-                "then `pm2 restart beacon`\n"
-                f"(detail: {msg})"
-            ) from e
+            raise RuntimeError(voice_pynacl_fix_message(msg)) from e
         raise
 
 

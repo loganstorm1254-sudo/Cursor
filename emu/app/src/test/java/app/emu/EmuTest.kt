@@ -258,6 +258,191 @@ class EmuTest {
         assertTrue("center should be the triangle, was ${center.toUInt().toString(16)}", (center and 0xFFFFFF) > 0xF0F0F0)
     }
 
+    @Test
+    fun neonVmovClearsQ8() {
+        val cpu = thumb(hw(0xefc0, 0x0050, 0x4770))
+        assertNull(cpu.halt)
+        assertEquals(0L, cpu.getD(16).toRawBits())
+        assertEquals(0L, cpu.getD(17).toRawBits())
+        val arm = runArm(word(0xf2c00050.toInt(), 0xe12fff1e.toInt()))
+        assertNull(arm.halt)
+        assertEquals(0L, arm.getD(16).toRawBits())
+        assertEquals(0L, arm.getD(17).toRawBits())
+    }
+
+    @Test
+    fun neonImmediatePatterns() {
+        val one = thumb(hw(0xef80, 0x2051, 0x4770))
+        assertNull(one.halt)
+        assertEquals(lanes(1, 1), one.getD(2).toRawBits())
+        assertEquals(lanes(1, 1), one.getD(3).toRawBits())
+
+        val f1 = thumb(hw(0xef87, 0x0f50, 0x4770))
+        assertNull(f1.halt)
+        assertEquals(lanes(1f.toRawBits(), 1f.toRawBits()), f1.getD(0).toRawBits())
+        val half = thumb(hw(0xef86, 0x0f50, 0x4770))
+        assertEquals(lanes(0.5f.toRawBits(), 0.5f.toRawBits()), half.getD(0).toRawBits())
+        val two = thumb(hw(0xef80, 0x0f50, 0x4770))
+        assertEquals(lanes(2f.toRawBits(), 2f.toRawBits()), two.getD(0).toRawBits())
+
+        val shifted = thumb(hw(0xef80, 0x0251, 0x4770))
+        assertEquals(lanes(256, 256), shifted.getD(0).toRawBits())
+        val wide = thumb(hw(0xff87, 0x0c5f, 0x4770))
+        assertEquals(lanes(0xFFFF, 0xFFFF), wide.getD(0).toRawBits())
+        val bytes = thumb(hw(0xff82, 0x0e5b, 0x4770))
+        assertEquals(lanes(0xABABABAB.toInt(), 0xABABABAB.toInt()), bytes.getD(0).toRawBits())
+        val halfwords = thumb(hw(0xff87, 0x0a5f, 0x4770))
+        assertEquals(lanes(0xFF00FF00.toInt(), 0xFF00FF00.toInt()), halfwords.getD(0).toRawBits())
+
+        val mvn = thumb(hw(0xef80, 0x0070, 0x4770))
+        assertNull(mvn.halt)
+        assertEquals(-1L, mvn.getD(0).toRawBits())
+        assertEquals(-1L, mvn.getD(1).toRawBits())
+    }
+
+    @Test
+    fun neonArithmeticAndLogical() {
+        val add = thumb(hw(0xef02, 0x0d44, 0x4770)) {
+            it.setD(2, f32(1.5f, 2f))
+            it.setD(3, f32(3f, 4f))
+            it.setD(4, f32(10f, 20f))
+            it.setD(5, f32(30f, 40f))
+        }
+        assertNull(add.halt)
+        assertEquals(f32(11.5f, 22f).toRawBits(), add.getD(0).toRawBits())
+        assertEquals(f32(33f, 44f).toRawBits(), add.getD(1).toRawBits())
+
+        val mul = thumb(hw(0xff41, 0x0db2, 0x4770)) {
+            it.setD(17, f32(3f, -4f))
+            it.setD(18, f32(5f, 0.5f))
+        }
+        assertNull(mul.halt)
+        assertEquals(f32(15f, -2f).toRawBits(), mul.getD(16).toRawBits())
+
+        val iadd = thumb(hw(0xef22, 0x0844, 0x4770)) {
+            it.setD(2, Double.fromBits(lanes(0x7FFFFFFF, -1)))
+            it.setD(3, Double.fromBits(lanes(1, 2)))
+            it.setD(4, Double.fromBits(lanes(1, 1)))
+            it.setD(5, Double.fromBits(lanes(3, 4)))
+        }
+        assertNull(iadd.halt)
+        assertEquals(lanes(0x80000000.toInt(), 0), iadd.getD(0).toRawBits())
+        assertEquals(lanes(4, 6), iadd.getD(1).toRawBits())
+
+        val moved = thumb(hw(0xef22, 0x0152, 0x4770)) {
+            it.setD(2, Double.fromBits(0x1122334455667788L))
+            it.setD(3, Double.fromBits(lanes(0xDDEEFF00.toInt(), 0x99AABBCC.toInt())))
+        }
+        assertNull(moved.halt)
+        assertEquals(0x1122334455667788L, moved.getD(0).toRawBits())
+        assertEquals(lanes(0xDDEEFF00.toInt(), 0x99AABBCC.toInt()), moved.getD(1).toRawBits())
+
+        val neg = thumb(hw(0xffb9, 0x07c0, 0x4770)) {
+            it.setD(0, f32(-1.5f, 2f))
+            it.setD(1, f32(0f, -0f))
+        }
+        assertNull(neg.halt)
+        assertEquals(f32(1.5f, -2f).toRawBits(), neg.getD(0).toRawBits())
+        assertEquals(f32(-0f, 0f).toRawBits(), neg.getD(1).toRawBits())
+
+        val abs = thumb(hw(0xffb1, 0x0340, 0x4770)) {
+            it.setD(0, Double.fromBits(lanes(0x020180FE.toInt(), 0)))
+        }
+        assertNull(abs.halt)
+        assertEquals(lanes(0x02018002, 0), abs.getD(0).toRawBits())
+
+        val cvt = thumb(hw(0xffbb, 0x0742, 0x4770)) {
+            it.setD(2, f32(1.9f, -2.2f))
+            it.setD(3, f32(3f, -4.7f))
+        }
+        assertNull(cvt.halt)
+        assertEquals(lanes(1, -2), cvt.getD(0).toRawBits())
+        assertEquals(lanes(3, -4), cvt.getD(1).toRawBits())
+    }
+
+    @Test
+    fun neonLoadDupAndShift() {
+        val load = thumb(hw(0xf922, 0x2a8f, 0x4770)) {
+            it.r[2] = 0x3000
+            it.mem.write32(0x3000, 0x11111111)
+            it.mem.write32(0x3004, 0x22222222)
+            it.mem.write32(0x3008, 0x33333333)
+            it.mem.write32(0x300C, 0x44444444)
+        }
+        assertNull(load.halt)
+        assertEquals(lanes(0x11111111, 0x22222222), load.getD(2).toRawBits())
+        assertEquals(lanes(0x33333333, 0x44444444), load.getD(3).toRawBits())
+        assertEquals(0x3000, load.r[2])
+
+        val writeback = thumb(hw(0xf961, 0x0a8d, 0x4770)) {
+            it.r[1] = 0x3000
+            it.mem.write32(0x3000, 7)
+            it.mem.write32(0x3004, 8)
+            it.mem.write32(0x3008, 9)
+            it.mem.write32(0x300C, 10)
+        }
+        assertNull(writeback.halt)
+        assertEquals(0x3010, writeback.r[1])
+        assertEquals(lanes(7, 8), writeback.getD(16).toRawBits())
+        assertEquals(lanes(9, 10), writeback.getD(17).toRawBits())
+
+        val store = thumb(hw(0xf903, 0x4a8f, 0x4770)) {
+            it.r[3] = 0x4000
+            it.setD(4, Double.fromBits(lanes(7, 8)))
+            it.setD(5, Double.fromBits(lanes(9, 10)))
+        }
+        assertNull(store.halt)
+        assertEquals(7, store.mem.read32(0x4000))
+        assertEquals(8, store.mem.read32(0x4004))
+        assertEquals(9, store.mem.read32(0x4008))
+        assertEquals(10, store.mem.read32(0x400C))
+
+        val dup = thumb(hw(0xeea0, 0x1b90, 0x4770)) { it.r[1] = 0xAABBCCDD.toInt() }
+        assertNull(dup.halt)
+        val piece = 0xAABBCCDD.toLong() and 0xFFFFFFFFL
+        assertEquals((piece shl 32) or piece, dup.getD(16).toRawBits())
+        assertEquals((piece shl 32) or piece, dup.getD(17).toRawBits())
+
+        val dup8 = thumb(hw(0xeee0, 0x0b10, 0x4770)) { it.r[0] = 0xAB }
+        assertEquals(lanes(0xABABABAB.toInt(), 0xABABABAB.toInt()), dup8.getD(0).toRawBits())
+        val dup16 = thumb(hw(0xeea0, 0x0b30, 0x4770)) { it.r[0] = 0x1234 }
+        assertEquals(lanes(0x12341234, 0x12341234), dup16.getD(0).toRawBits())
+
+        val shr = thumb(hw(0xffbf, 0x0052, 0x4770)) {
+            it.setD(2, Double.fromBits(lanes(6, 0x80000000.toInt())))
+            it.setD(3, Double.fromBits(lanes(1, 4)))
+        }
+        assertNull(shr.halt)
+        assertEquals(lanes(3, 0x40000000), shr.getD(0).toRawBits())
+        assertEquals(lanes(0, 2), shr.getD(1).toRawBits())
+
+        val shl = thumb(hw(0xefa1, 0x0552, 0x4770)) {
+            it.setD(2, Double.fromBits(lanes(1, 0x40000000)))
+            it.setD(3, Double.fromBits(lanes(-1, 2)))
+        }
+        assertNull(shl.halt)
+        assertEquals(lanes(2, 0x80000000.toInt()), shl.getD(0).toRawBits())
+        assertEquals(lanes(-2, 4), shl.getD(1).toRawBits())
+    }
+
+    private fun thumb(code: ByteArray, prep: (ArmCpu) -> Unit = {}): ArmCpu {
+        val mem = Memory()
+        val cpu = ArmCpu(mem)
+        mem.writeBytes(0x1000, code)
+        cpu.pc = 0x1000
+        cpu.thumb = true
+        cpu.lr = ArmCpu.SENTINEL
+        cpu.r[13] = 0x70000000
+        prep(cpu)
+        cpu.run(20)
+        return cpu
+    }
+
+    private fun lanes(lo: Int, hi: Int): Long =
+        ((hi.toLong() and 0xFFFFFFFFL) shl 32) or (lo.toLong() and 0xFFFFFFFFL)
+
+    private fun f32(lo: Float, hi: Float): Double = Double.fromBits(lanes(lo.toRawBits(), hi.toRawBits()))
+
     private fun le(file: ByteArray, offset: Int, value: Int) {
         file[offset] = value.toByte()
         file[offset + 1] = (value ushr 8).toByte()

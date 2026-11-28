@@ -18,7 +18,8 @@ class ArmCpu(val mem: Memory) {
     private var c = false
     private var v = false
     private var it = 0
-    private val s = FloatArray(32)
+    // S0–S31 overlap D0–D15. D16–D31 (Q8–Q15) have no single-precision alias.
+    private val s = FloatArray(64)
     private var fn = false
     private var fz = false
     private var fc = false
@@ -511,7 +512,7 @@ class ArmCpu(val mem: Memory) {
             execBlock32(hw1, hw2, insn)
             return
         }
-        if (execVfp(hw1, hw2, insn)) return
+        if (execCoproc(hw1, hw2, insn, true)) return
         if ((hw1 and 0xF800) == 0xF000 && (hw1 and 0x200) == 0 && (hw2 and 0x8000) == 0) {
             execAluImm(hw1, hw2, insn)
             return
@@ -776,6 +777,425 @@ class ArmCpu(val mem: Memory) {
         }
     }
 
+    private fun execCoproc(hw1: Int, hw2: Int, insn: Int, thumb: Boolean): Boolean {
+        if (neonDup(hw1, hw2)) return true
+        if (thumb) {
+            if ((hw1 and 0xFF10) == 0xF900 && neonMem(hw1, hw2, insn)) return true
+            if ((hw1 and 0xEF00) == 0xEF00 && execNeonA32(thumbNeonToA32(hw1, hw2))) return true
+        } else {
+            if ((hw1 and 0xFF10) == 0xF400 && neonMem(hw1, hw2, insn)) return true
+            val word = (hw1 shl 16) or (hw2 and 0xFFFF)
+            if ((word ushr 25) == 0b1111001 && execNeonA32(word)) return true
+        }
+        return execVfp(hw1, hw2, insn)
+    }
+
+    /** Thumb NEON data-processing (111p 1111 ...) shares the A32 bit layout. */
+    private fun thumbNeonToA32(hw1: Int, hw2: Int): Int {
+        val p = (hw1 shr 12) and 1
+        return 0xF2000000.toInt() or (p shl 24) or ((hw1 and 0xFF) shl 16) or (hw2 and 0xFFFF)
+    }
+
+    private fun execNeonA32(w: Int): Boolean {
+        if ((w ushr 25) != 0b1111001) return false
+        val bit23 = (w ushr 23) and 1
+        val bit4 = (w ushr 4) and 1
+        if (bit23 == 1 && bit4 == 1 && ((w ushr 7) and 1) == 0 && ((w ushr 19) and 7) == 0) {
+            return neonImm(w)
+        }
+        if (bit23 == 0) return neon3same(w)
+        if (bit4 == 1) return neonShift(w)
+        return neon2reg(w)
+    }
+
+    private fun neonImm(w: Int): Boolean {
+        val imm8 = (((w ushr 24) and 1) shl 7) or (((w ushr 16) and 7) shl 4) or (w and 0xF)
+        val cmode = (w ushr 8) and 0xF
+        val op = (w ushr 5) and 1
+        val bits = neonImmBits(cmode, op, imm8) ?: return false
+        return writeDs((w ushr 22 and 1 shl 4) or (w ushr 12 and 0xF), (w ushr 6 and 1) == 1, bits)
+    }
+
+    private fun neonImmBits(cmode: Int, op: Int, imm8: Int): Long? {
+        val imm = imm8 and 0xFF
+        if (cmode == 0xE) {
+            val byte = (if (op == 1) imm.inv() else imm).toLong() and 0xFF
+            var bits = 0L
+            for (i in 0 until 8) bits = bits or (byte shl (8 * i))
+            return bits
+        }
+        if (cmode == 0xF) {
+            if (op != 0) return null
+            val a = (imm shr 7) and 1
+            val b = (imm shr 6) and 1
+            val rest = imm and 0x3F
+            val word = (a shl 31) or ((b xor 1) shl 30) or ((if (b == 1) 0x1F else 0) shl 25) or (rest shl 19)
+            return dup32(word)
+        }
+        val word = when (cmode) {
+            0x0 -> imm
+            0x1 -> (imm shl 8) or 0xFF
+            0x2 -> imm shl 8
+            0x3 -> (imm shl 16) or 0xFFFF
+            0x4 -> imm shl 16
+            0x5 -> (imm shl 24) or 0x00FFFFFF
+            0x6 -> imm shl 24
+            0x8 -> (imm shl 16) or imm
+            0x9 -> {
+                val half = (imm shl 8) or 0xFF
+                (half shl 16) or half
+            }
+            0xA -> {
+                val half = imm shl 8
+                (half shl 16) or half
+            }
+            0xC -> (imm shl 8) or imm
+            0xD -> (imm shl 16) or (imm shl 8) or imm
+            else -> return null
+        }
+        return dup32(if (op == 1) word.inv() else word)
+    }
+
+    private fun dup32(word: Int): Long {
+        val u = word.toLong() and 0xFFFFFFFFL
+        return (u shl 32) or u
+    }
+
+    private fun neon3same(w: Int): Boolean {
+        val u = (w ushr 24) and 1
+        val size = (w ushr 20) and 3
+        val vn = ((w ushr 7) and 1 shl 4) or (w ushr 16 and 0xF)
+        val vd = ((w ushr 22) and 1 shl 4) or (w ushr 12 and 0xF)
+        val vm = ((w ushr 5) and 1 shl 4) or (w and 0xF)
+        val q = (w ushr 6 and 1) == 1
+        val opc = (w ushr 8) and 0xF
+        val op = (w ushr 4) and 1
+        val nregs = if (q) 2 else 1
+        if (vd + nregs > 32 || vn + nregs > 32 || vm + nregs > 32) return false
+        if (opc == 1 && op == 1) {
+            for (i in 0 until nregs) {
+                val a = dBits(vn + i)
+                val b = dBits(vm + i)
+                val out = when (size) {
+                    0 -> if (u == 0) a and b else a xor b
+                    1 -> if (u == 0) a and b.inv() else return false
+                    2 -> if (u == 0) a or b else return false
+                    else -> return false
+                }
+                setDBits(vd + i, out)
+            }
+            return true
+        }
+        val floatOp = opc == 0xD || opc == 0xE || opc == 0xF
+        if (floatOp) {
+            if ((size and 1) != 0) return false
+            val sub = (size ushr 1) == 1
+            for (i in 0 until nregs) {
+                var out = 0L
+                val dest = dBits(vd + i)
+                val left = dBits(vn + i)
+                val right = dBits(vm + i)
+                for (lane in 0..1) {
+                    val d = Float.fromBits(extractLane(dest, lane, 32))
+                    val a = Float.fromBits(extractLane(left, lane, 32))
+                    val b = Float.fromBits(extractLane(right, lane, 32))
+                    val result = when (opc) {
+                        0xD -> when {
+                            op == 0 && !sub -> a + b
+                            op == 0 && sub -> a - b
+                            op == 1 && u == 0 && !sub -> d + a * b
+                            op == 1 && u == 0 && sub -> d - a * b
+                            op == 1 && u == 1 && !sub -> a * b
+                            else -> return false
+                        }
+                        0xF -> if (u != 0) return false else if (!sub) fMax(a, b) else fMin(a, b)
+                        else -> {
+                            val yes = when {
+                                u == 0 && !sub -> a == b
+                                u == 1 && sub -> a > b
+                                u == 1 && !sub -> a >= b
+                                else -> return false
+                            }
+                            Float.fromBits(if (yes) -1 else 0)
+                        }
+                    }
+                    out = insertLane(out, lane, 32, result.toRawBits())
+                }
+                setDBits(vd + i, out)
+            }
+            return true
+        }
+        if (size == 3) {
+            if (opc != 8 || op != 0) return false
+            for (i in 0 until nregs) {
+                val a = dBits(vn + i)
+                val b = dBits(vm + i)
+                setDBits(vd + i, if (u == 0) a + b else a - b)
+            }
+            return true
+        }
+        val width = when (size) {
+            0 -> 8
+            1 -> 16
+            else -> 32
+        }
+        if (opc != 8 && opc != 9 && opc != 3) return false
+        val lanes = 64 / width
+        for (i in 0 until nregs) {
+            var out = 0L
+            val dest = dBits(vd + i)
+            val left = dBits(vn + i)
+            val right = dBits(vm + i)
+            for (lane in 0 until lanes) {
+                val d = extractLane(dest, lane, width)
+                val a = extractLane(left, lane, width)
+                val b = extractLane(right, lane, width)
+                val value = when (opc) {
+                    8 -> when {
+                        op == 0 && u == 0 -> a + b
+                        op == 0 && u == 1 -> a - b
+                        op == 1 && u == 1 -> if (a == b) -1 else 0
+                        else -> return false
+                    }
+                    9 -> when {
+                        op == 1 && u == 0 -> a * b
+                        op == 0 && u == 0 -> d + a * b
+                        op == 0 && u == 1 -> d - a * b
+                        else -> return false
+                    }
+                    else -> {
+                        val sa = sext(a, width)
+                        val sb = sext(b, width)
+                        val yes = when {
+                            op == 0 && u == 0 -> sa > sb
+                            op == 1 && u == 0 -> sa >= sb
+                            op == 0 && u == 1 -> (a.toLong() and 0xFFFFFFFFL) > (b.toLong() and 0xFFFFFFFFL)
+                            else -> return false
+                        }
+                        if (yes) -1 else 0
+                    }
+                }
+                out = insertLane(out, lane, width, value)
+            }
+            setDBits(vd + i, out)
+        }
+        return true
+    }
+
+    private fun neon2reg(w: Int): Boolean {
+        val op6 = (w ushr 16) and 0x3F
+        val minor = (w ushr 7) and 0x1F
+        val q = (w ushr 6 and 1) == 1
+        val vd = ((w ushr 22) and 1 shl 4) or (w ushr 12 and 0xF)
+        val vm = ((w ushr 5) and 1 shl 4) or (w and 0xF)
+        val width = when (op6) {
+            0x31 -> 8
+            0x35 -> 16
+            0x39 -> 32
+            else -> 0
+        }
+        if (width != 0 && (minor == 0x06 || minor == 0x07)) {
+            return mapUnary(vd, vm, q, width) { value ->
+                val neg = -sext(value, width)
+                if (minor == 0x07) neg else if (sext(value, width) < 0) neg else value
+            }
+        }
+        if (op6 == 0x39 && minor == 0x0E) return mapF32Unary(vd, vm, q) { it.toRawBits() and 0x7FFFFFFF }
+        if (op6 == 0x39 && minor == 0x0F) return mapF32Unary(vd, vm, q) { it.toRawBits() xor Int.MIN_VALUE }
+        if (op6 != 0x3B) return false
+        return when (minor) {
+            0x0C -> mapF32Unary(vd, vm, q) { sext(it.toRawBits(), 32).toFloat().toRawBits() }
+            0x0D -> mapF32Unary(vd, vm, q) { (it.toRawBits().toLong() and 0xFFFFFFFFL).toFloat().toRawBits() }
+            0x0E -> mapF32Unary(vd, vm, q) { f32ToS32(it) }
+            0x0F -> mapF32Unary(vd, vm, q) { f32ToU32(it) }
+            else -> false
+        }
+    }
+
+    private fun neonShift(w: Int): Boolean {
+        val imm6 = (w ushr 16) and 0x3F
+        if (imm6 < 8) return false
+        val high = 31 - Integer.numberOfLeadingZeros(imm6)
+        if (high !in 3..5) return false
+        val esize = 1 shl high
+        val opc = (w ushr 8) and 0xF
+        if (((w ushr 7) and 1) != 0) return false
+        val left = when (opc) {
+            0 -> false
+            5 -> true
+            else -> return false
+        }
+        val amount = if (left) imm6 - esize else esize * 2 - imm6
+        if (amount < 0 || amount > esize) return false
+        val unsigned = ((w ushr 24) and 1) == 1
+        if (left && unsigned) return false
+        val vd = ((w ushr 22) and 1 shl 4) or (w ushr 12 and 0xF)
+        val vm = ((w ushr 5) and 1 shl 4) or (w and 0xF)
+        val q = (w ushr 6 and 1) == 1
+        return mapUnary(vd, vm, q, esize) { value ->
+            if (amount >= esize) {
+                if (!left && !unsigned && sext(value, esize) < 0) -1 else 0
+            } else if (left) {
+                value shl amount
+            } else if (unsigned) {
+                value ushr amount
+            } else {
+                sext(value, esize) shr amount
+            }
+        }
+    }
+
+    /** VDUP from a core register. The low nibble of the second halfword stays 0. */
+    private fun neonDup(hw1: Int, hw2: Int): Boolean {
+        if ((hw1 and 0xFF00) != 0xEE00 || (hw2 and 0x0F1F) != 0x0B10) return false
+        val width = when {
+            (hw1 and 0x40) != 0 -> 8
+            (hw2 and 0x20) != 0 -> 16
+            else -> 32
+        }
+        val piece = r[(hw2 ushr 12) and 0xF]
+        var bits = 0L
+        val mask = if (width == 32) 0xFFFFFFFFL else (1L shl width) - 1
+        val value = piece.toLong() and mask
+        var shift = 0
+        while (shift < 64) {
+            bits = bits or (value shl shift)
+            shift += width
+        }
+        val vd = ((hw2 ushr 7 and 1) shl 4) or (hw1 and 0xF)
+        return writeDs(vd, (hw1 and 0x20) != 0, bits)
+    }
+
+    private fun neonMem(hw1: Int, hw2: Int, insn: Int): Boolean {
+        val nregs = when ((hw2 ushr 8) and 0xF) {
+            0x7 -> 1
+            0xA -> 2
+            0x6 -> 3
+            0x2 -> 4
+            else -> return false
+        }
+        val vd = ((hw1 ushr 6 and 1) shl 4) or (hw2 ushr 12 and 0xF)
+        if (vd + nregs > 32) return false
+        val rn = hw1 and 0xF
+        val base = if (rn == 15) pcImm(insn) else r[rn]
+        var addr = base
+        val load = (hw1 and 0x20) != 0
+        for (i in 0 until nregs) {
+            if (load) setDBits(vd + i, read64(addr)) else write64(addr, dBits(vd + i))
+            addr += 8
+        }
+        if (rn != 15) {
+            val rm = hw2 and 0xF
+            r[rn] = when (rm) {
+                15 -> return true
+                13 -> base + nregs * 8
+                else -> base + r[rm]
+            }
+        }
+        return true
+    }
+
+    private fun writeDs(vd: Int, q: Boolean, bits: Long): Boolean {
+        val n = if (q) 2 else 1
+        if (vd < 0 || vd + n > 32) return false
+        for (i in 0 until n) setDBits(vd + i, bits)
+        return true
+    }
+
+    private fun mapUnary(vd: Int, vm: Int, q: Boolean, width: Int, op: (Int) -> Int): Boolean {
+        val n = if (q) 2 else 1
+        if (vd + n > 32 || vm + n > 32) return false
+        val lanes = 64 / width
+        for (i in 0 until n) {
+            val src = dBits(vm + i)
+            var out = 0L
+            for (lane in 0 until lanes) out = insertLane(out, lane, width, op(extractLane(src, lane, width)))
+            setDBits(vd + i, out)
+        }
+        return true
+    }
+
+    private fun mapF32Unary(vd: Int, vm: Int, q: Boolean, op: (Float) -> Int): Boolean {
+        val n = if (q) 2 else 1
+        if (vd + n > 32 || vm + n > 32) return false
+        for (i in 0 until n) {
+            val src = dBits(vm + i)
+            var out = 0L
+            for (lane in 0..1) {
+                val value = op(Float.fromBits(extractLane(src, lane, 32)))
+                out = insertLane(out, lane, 32, value)
+            }
+            setDBits(vd + i, out)
+        }
+        return true
+    }
+
+    private fun f32ToS32(f: Float): Int = when {
+        f.isNaN() -> 0
+        f >= 2147483648f -> Int.MAX_VALUE
+        f < -2147483648f -> Int.MIN_VALUE
+        else -> f.toInt()
+    }
+
+    private fun f32ToU32(f: Float): Int = when {
+        f.isNaN() || f <= 0f -> 0
+        f >= 4294967296f -> -1
+        else -> f.toLong().toInt()
+    }
+
+    private fun fMax(a: Float, b: Float): Float = when {
+        a.isNaN() && b.isNaN() -> Float.NaN
+        a.isNaN() -> b
+        b.isNaN() -> a
+        else -> maxOf(a, b)
+    }
+
+    private fun fMin(a: Float, b: Float): Float = when {
+        a.isNaN() && b.isNaN() -> Float.NaN
+        a.isNaN() -> b
+        b.isNaN() -> a
+        else -> minOf(a, b)
+    }
+
+    private fun sext(value: Int, width: Int): Int {
+        if (width >= 32) return value
+        val shift = 32 - width
+        return (value shl shift) shr shift
+    }
+
+    private fun extractLane(bits: Long, index: Int, width: Int): Int {
+        val raw = (bits ushr (index * width)).toInt()
+        return if (width >= 32) raw else raw and ((1 shl width) - 1)
+    }
+
+    private fun insertLane(bits: Long, index: Int, width: Int, value: Int): Long {
+        val shift = index * width
+        val mask = (if (width >= 32) 0xFFFFFFFFL else (1L shl width) - 1) shl shift
+        return (bits and mask.inv()) or ((value.toLong() and (mask ushr shift)) shl shift)
+    }
+
+    private fun dBits(d: Int): Long {
+        val lo = s[d * 2].toRawBits().toLong() and 0xFFFFFFFFL
+        val hi = s[d * 2 + 1].toRawBits().toLong() and 0xFFFFFFFFL
+        return (hi shl 32) or lo
+    }
+
+    private fun setDBits(d: Int, bits: Long) {
+        s[d * 2] = Float.fromBits(bits.toInt())
+        s[d * 2 + 1] = Float.fromBits((bits ushr 32).toInt())
+    }
+
+    private fun read64(addr: Int): Long {
+        val lo = mem.read32(addr).toLong() and 0xFFFFFFFFL
+        val hi = mem.read32(addr + 4).toLong() and 0xFFFFFFFFL
+        return (hi shl 32) or lo
+    }
+
+    private fun write64(addr: Int, bits: Long) {
+        mem.write32(addr, bits.toInt())
+        mem.write32(addr + 4, (bits ushr 32).toInt())
+    }
+
     private fun execVfp(hw1: Int, hw2: Int, insn: Int): Boolean {
         if ((hw1 and 0xFF30) == 0xED10 || (hw1 and 0xFF30) == 0xED00) {
             if ((hw2 and 0xE00) != 0xA00) return false
@@ -989,7 +1409,7 @@ class ArmCpu(val mem: Memory) {
             2, 3 -> if ((op and (1 shl 25)) != 0 && (op and 0x10) != 0) execArmMedia(op, insn) else execArmMem(op, insn)
             4 -> execArmBlock(op, insn)
             5 -> execArmBranch(op, insn, false)
-            else -> if (!execVfp((op ushr 16) and 0xFFFF, op and 0xFFFF, insn)) {
+            else -> if (!execCoproc((op ushr 16) and 0xFFFF, op and 0xFFFF, insn, false)) {
                 halt = "Unknown ARM %08x at %s".format(op, insn.hex4())
             }
         }
@@ -1000,7 +1420,7 @@ class ArmCpu(val mem: Memory) {
             execArmBranch(op, insn, true)
             return
         }
-        if (!execVfp((op ushr 16) and 0xFFFF, op and 0xFFFF, insn)) {
+        if (!execCoproc((op ushr 16) and 0xFFFF, op and 0xFFFF, insn, false)) {
             halt = "Unknown ARM %08x at %s".format(op, insn.hex4())
         }
     }

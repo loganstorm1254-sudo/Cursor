@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music8"
+BEACON_BUILD = "2026-11-28-music9"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -5902,7 +5902,13 @@ async def context_steal_emojis(interaction: discord.Interaction, message: discor
 # Optional: youtube_cookies.txt for yt-dlp fallback.
 # ============================================================
 
-FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin"
+# SoundCloud/CDN streams often 403 without a browser-like User-Agent.
+FFMPEG_BEFORE = (
+    "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin "
+    "-headers \"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\\r\\n"
+    "Accept: */*\\r\\n\""
+)
 FFMPEG_OPTIONS = "-vn"
 
 _YOUTUBE_ID_RE = re.compile(
@@ -6334,11 +6340,17 @@ def voice_deps_status() -> str:
     import sys
 
     nacl_ok, davey_ok, detail = _voice_crypto_status()
+    try:
+        _ensure_opus_loaded()
+        opus_ok = discord.opus.is_loaded()
+    except Exception:
+        opus_ok = False
     parts = [
         f"py={sys.executable}",
         f"ver={sys.version.split()[0]}",
         "PyNaCl=ok" if nacl_ok else "PyNaCl=MISSING",
         "davey=ok" if davey_ok else "davey=MISSING",
+        "opus=ok" if opus_ok else "opus=MISSING",
         "ffmpeg=ok" if shutil.which("ffmpeg") else "ffmpeg=MISSING",
         f"yt-dlp={'ok' if yt_dlp else 'MISSING'}",
     ]
@@ -6362,6 +6374,42 @@ def voice_deps_fix_message(detail: str = "") -> str:
     )
 
 
+def _ensure_opus_loaded() -> None:
+    """Load libopus so Discord can send voice (common silent-audio cause)."""
+    if discord.opus.is_loaded():
+        return
+    for name in ("libopus.so.0", "libopus.so", "opus"):
+        try:
+            discord.opus.load_opus(name)
+            if discord.opus.is_loaded():
+                print(f"Loaded opus: {name}")
+                return
+        except Exception:
+            continue
+    raise RuntimeError(
+        "libopus missing — audio will be silent. On VPS run: "
+        "`apt install -y libopus0` then `pm2 restart beacon`"
+    )
+
+
+def _make_audio_source(stream_url: str):
+    """Build an audio source that actually produces audible Discord packets."""
+    # FFmpegOpusAudio does not need Python opus encode; more reliable on Linux.
+    try:
+        return discord.FFmpegOpusAudio(
+            stream_url,
+            before_options=FFMPEG_BEFORE,
+            options=FFMPEG_OPTIONS,
+        )
+    except Exception:
+        source = discord.FFmpegPCMAudio(
+            stream_url,
+            before_options=FFMPEG_BEFORE,
+            options=FFMPEG_OPTIONS,
+        )
+        return discord.PCMVolumeTransformer(source, volume=1.0)
+
+
 async def ensure_voice_for_music(guild, author):
     if guild is None:
         raise RuntimeError("Music only works in a server.")
@@ -6371,6 +6419,7 @@ async def ensure_voice_for_music(guild, author):
     nacl_ok, davey_ok, detail = _voice_crypto_status()
     if not nacl_ok or not davey_ok:
         raise RuntimeError(voice_deps_fix_message(detail or "missing voice crypto"))
+    _ensure_opus_loaded()
 
     vc = get_guild_voice(guild)
     if vc and vc.is_connected():
@@ -6380,7 +6429,8 @@ async def ensure_voice_for_music(guild, author):
     if author.voice is None or author.voice.channel is None:
         raise RuntimeError("Join a voice channel first.")
     try:
-        return await author.voice.channel.connect()
+        # self_deaf=True is fine — bot can still speak; saves inbound voice bandwidth
+        return await author.voice.channel.connect(self_deaf=True, self_mute=False)
     except Exception as e:
         msg = str(e)
         low = msg.lower()
@@ -6519,11 +6569,14 @@ async def music_play_current(guild_id: int):
     player.manual_stop = False
     track = player.queue.pop(0)
     player.current = track
+    ch = bot.get_channel(player.text_channel_id) if player.text_channel_id else None
 
+    stream = track.get("stream_url")
     try:
+        # Always refresh — CDN links expire quickly
         stream = await youtube_refresh_stream(track["webpage_url"])
+        track["stream_url"] = stream
     except Exception as e:
-        ch = bot.get_channel(player.text_channel_id) if player.text_channel_id else None
         if ch:
             try:
                 await ch.send(f"❌ Couldn't play **{track.get('title', 'track')}**: `{e}`")
@@ -6536,6 +6589,13 @@ async def music_play_current(guild_id: int):
         async def _continue():
             if error:
                 print(f"Music play error guild={guild_id}: {error}")
+                if ch:
+                    try:
+                        await ch.send(
+                            f"❌ Playback error on **{track.get('title', 'track')}**: `{error}`"
+                        )
+                    except Exception:
+                        pass
             p = get_music_player(guild_id)
             if p.manual_stop:
                 p.manual_stop = False
@@ -6554,14 +6614,10 @@ async def music_play_current(guild_id: int):
             await asyncio.sleep(0.15)
             player.manual_stop = False
 
-        source = discord.FFmpegPCMAudio(
-            stream,
-            before_options=FFMPEG_BEFORE,
-            options=FFMPEG_OPTIONS,
-        )
+        _ensure_opus_loaded()
+        source = _make_audio_source(stream)
         vc.play(source, after=_after)
     except Exception as e:
-        ch = bot.get_channel(player.text_channel_id) if player.text_channel_id else None
         if ch:
             try:
                 await ch.send(f"❌ FFmpeg play failed: `{e}`")
@@ -6570,7 +6626,21 @@ async def music_play_current(guild_id: int):
         await music_play_current(guild_id)
         return
 
-    ch = bot.get_channel(player.text_channel_id) if player.text_channel_id else None
+    # Brief check — if ffmpeg dies instantly, surface it
+    await asyncio.sleep(1.2)
+    if not vc.is_connected():
+        return
+    if not vc.is_playing() and not vc.is_paused() and player.current is track:
+        if ch:
+            try:
+                await ch.send(
+                    "❌ Audio stopped immediately (stream blocked or ffmpeg failed). "
+                    "Try another song name."
+                )
+            except Exception:
+                pass
+        return
+
     if ch:
         try:
             view = MusicControlsView(guild_id)
@@ -6597,7 +6667,7 @@ async def do_music_play(guild, author, channel, query, send):
     except Exception as e:
         return await send(f"❌ {e}")
 
-    await send(f"🔎 Searching YouTube for: `{query[:100]}`…")
+    await send(f"🔎 Searching for: `{query[:100]}`…")
     try:
         info = await youtube_resolve(query)
     except Exception as e:
@@ -6612,6 +6682,7 @@ async def do_music_play(guild, author, channel, query, send):
         "thumbnail": info.get("thumbnail"),
         "uploader": info.get("uploader"),
         "requester": author.id,
+        "stream_url": info.get("stream_url"),
     }
     player.queue.append(track)
 

@@ -15,6 +15,8 @@
 
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
+# Bumped when shipping features — verify with *ping
+BEACON_BUILD = "2026-11-28-music"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -288,6 +290,8 @@ async def sync_slash_commands(
         names = {c.name for c in synced}
         print(f"Synced {len(synced)} global slash/app commands.")
         print(f"  emojisteal registered: {'emojisteal' in names}")
+        print(f"  music registered: {'music' in names}")
+        print(f"  build: {BEACON_BUILD}")
         print(f"  User App install link: {user_app_install_url()}")
 
     # Wipe guild-scoped copies so Discord never routes a ghost /emojisteal
@@ -2023,10 +2027,12 @@ async def on_ready():
     start_dashboard()
 
     try:
-        # Global sync only on boot. Pushing to every guild blocks for a long time
-        # and can rate-limit / look like random restarts under pm2.
-        # Owner can still run: *resync push
-        await sync_slash_commands(force_print=True, clear_guild_dupes=False, push_to_guilds=False)
+        # Global sync + push to guilds so new commands (e.g. /music) show up
+        # immediately instead of waiting up to ~1h for global propagation.
+        # Owner can still run: *resync (clear) or *resync push
+        await sync_slash_commands(
+            force_print=True, clear_guild_dupes=False, push_to_guilds=True
+        )
     except Exception as e:
         print(f"Slash sync failed: {e}")
 
@@ -2388,29 +2394,28 @@ async def on_message(message):
     await maybe_award_xp(message)
 
     if message.content.startswith("*"):
-
-        cmd = message.content[1:].split()[0].lower()
-
-        custom_cursor.execute(
-            """
-            SELECT response
-            FROM custom_commands
-            WHERE guild_id=? AND command=?
-            """,
-            (
-                message.guild.id,
-                cmd
+        parts = message.content[1:].split()
+        cmd = parts[0].lower() if parts else ""
+        # Built-in bot commands always win over custom *commands
+        # (so *music / *play / *p are never swallowed by a custom reply).
+        if cmd and bot.get_command(cmd) is None:
+            custom_cursor.execute(
+                """
+                SELECT response
+                FROM custom_commands
+                WHERE guild_id=? AND command=?
+                """,
+                (
+                    message.guild.id,
+                    cmd
+                )
             )
-        )
-
-        row = custom_cursor.fetchone()
-
-        if row:
-            await message.channel.send(row[0])
-            # restick after custom command reply
-            if str(message.channel.id) in stickies:
-                await restick_message(message.channel)
-            return
+            row = custom_cursor.fetchone()
+            if row:
+                await message.channel.send(row[0])
+                if str(message.channel.id) in stickies:
+                    await restick_message(message.channel)
+                return
 
     await bot.process_commands(message)
 
@@ -2643,7 +2648,10 @@ async def send_help(send_func):
 # ============================================================
 
 async def do_ping(send):
-    await send(f"Pong: `{round(bot.latency * 1000)}ms`")
+    music_ok = "yes" if (yt_dlp is not None and bot.get_command("music")) else "no"
+    await send(
+        f"Pong: `{round(bot.latency * 1000)}ms` · build `{BEACON_BUILD}` · music `{music_ok}`"
+    )
 
 
 async def do_serverinfo(guild, send):
@@ -5825,12 +5833,15 @@ async def prefix_resync(ctx, mode: str = "clear"):
     except Exception as e:
         return await ctx.send(f"Sync failed: `{e}`")
     names = sorted(c.name for c in synced)
-    has = "emojisteal" in names
+    has_emoji = "emojisteal" in names
+    has_music = "music" in names
     await ctx.send(
-        f"Synced **{len(synced)}** global commands. "
-        f"`/emojisteal` registered: **{'yes' if has else 'NO'}**.\n"
-        f"**User App (other servers):** {user_app_install_url()}\n"
-        f"Also works as `*emojisteal name`"
+        f"Synced **{len(synced)}** global commands · build `{BEACON_BUILD}`.\n"
+        f"`/emojisteal`: **{'yes' if has_emoji else 'NO'}** · "
+        f"`/music`: **{'yes' if has_music else 'NO'}**.\n"
+        f"{'Pushed to guilds — slash should show now.' if push else 'Globals only — use `*resync push` for instant slash.'}\n"
+        f"**User App:** {user_app_install_url()}\n"
+        f"Try `*music never gonna give you up` (join voice first)."
     )
 
 

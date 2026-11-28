@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music"
+BEACON_BUILD = "2026-11-28-music2"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -2036,6 +2036,8 @@ async def on_ready():
     except Exception as e:
         print(f"Slash sync failed: {e}")
 
+    print(f"Voice deps: {voice_deps_status()}")
+
     for guild in bot.guilds:
         get_guild(guild.id)
         await cache_guild_invites(guild)
@@ -2650,7 +2652,8 @@ async def send_help(send_func):
 async def do_ping(send):
     music_ok = "yes" if (yt_dlp is not None and bot.get_command("music")) else "no"
     await send(
-        f"Pong: `{round(bot.latency * 1000)}ms` · build `{BEACON_BUILD}` · music `{music_ok}`"
+        f"Pong: `{round(bot.latency * 1000)}ms` · build `{BEACON_BUILD}` · "
+        f"music `{music_ok}` · {voice_deps_status()}"
     )
 
 
@@ -6023,6 +6026,22 @@ def format_track_duration(seconds):
     return f"{m}:{s:02d}"
 
 
+def voice_deps_status() -> str:
+    """Human-readable voice dependency check (PyNaCl + ffmpeg)."""
+    parts = []
+    try:
+        import nacl  # noqa: F401
+
+        parts.append("PyNaCl=ok")
+    except ImportError:
+        parts.append("PyNaCl=MISSING")
+    import shutil
+
+    parts.append("ffmpeg=ok" if shutil.which("ffmpeg") else "ffmpeg=MISSING")
+    parts.append(f"yt-dlp={'ok' if yt_dlp else 'MISSING'}")
+    return " ".join(parts)
+
+
 async def ensure_voice_for_music(guild, author):
     if guild is None:
         raise RuntimeError("Music only works in a server.")
@@ -6035,7 +6054,19 @@ async def ensure_voice_for_music(guild, author):
         return vc
     if author.voice is None or author.voice.channel is None:
         raise RuntimeError("Join a voice channel first.")
-    return await author.voice.channel.connect()
+    try:
+        return await author.voice.channel.connect()
+    except Exception as e:
+        msg = str(e)
+        low = msg.lower()
+        if "nacl" in low or "pynacl" in low or "davey" in low or "voice" in low:
+            raise RuntimeError(
+                "Voice needs **PyNaCl**. On the VPS run:\n"
+                "`pip install -U PyNaCl --break-system-packages`\n"
+                "then `pm2 restart beacon`\n"
+                f"(detail: {msg})"
+            ) from e
+        raise
 
 
 def music_panel_embed(track: dict, guild=None, status: str = "Playing") -> discord.Embed:

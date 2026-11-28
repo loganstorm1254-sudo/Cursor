@@ -84,6 +84,10 @@ class ArmCpu(val mem: Memory) {
         if (!thumb) {
             val insn = pc
             val op = mem.read32(pc)
+            if (op == 0xFEEDFACE.toInt() || op == 0xCEFAEDFE.toInt()) {
+                if (lr != 0) returnToCaller() else halt = "Unknown ARM %08x at %s".format(op, insn.hex4())
+                return
+            }
             pc += 4
             literalPc = { it + 8 }
             try {

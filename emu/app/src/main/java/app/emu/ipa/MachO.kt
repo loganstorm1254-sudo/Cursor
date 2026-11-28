@@ -51,6 +51,7 @@ object MachO {
         if (magic != MH_MAGIC) error("Not a 32-bit Mach-O")
         val cputype = u32(file, 4)
         val ncmds = u32(file, 16)
+        val sizeofcmds = u32(file, 20)
         var off = 28
         var entry = 0
         var entryIsOffset = false
@@ -147,7 +148,11 @@ object MachO {
             if (lazySize > 0) applyBind(file, lazyOff, lazySize, segments, mem, resolve, stopOnDone = false)
         }
         val text = sections.find { it.sect == "__text" }
-        if (text != null && text.addr != 0 && mem.read32(entry and 1.inv()) == MH_MAGIC) entry = text.addr
+        val headerEnd = base + 28 + sizeofcmds
+        val entryPc = entry and 1.inv()
+        if (text != null && (entry == 0 || mem.read32(entryPc) == MH_MAGIC || entryPc < headerEnd)) {
+            entry = maxOf(text.addr, headerEnd)
+        }
         val thumbEntry = if (entry == 0) 0 else entry or 1
         val lazy = if (lazySize > 0 && lazyOff >= 0 && lazyOff + lazySize <= file.size) {
             file.copyOfRange(lazyOff, lazyOff + lazySize)

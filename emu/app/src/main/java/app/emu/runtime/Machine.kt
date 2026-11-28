@@ -866,12 +866,11 @@ class Machine(val ipa: IpaContents) {
         recovered[name]?.let { return it }
         var found = 0
         val bytes = name.encodeToByteArray()
-        val text = imageSections.filter { it.sect == "__text" }
         for (sec in imageSections) {
             if (sec.size < bytes.size + 1 || sec.size > 12_000_000) continue
             var i = sec.addr
             val end = sec.addr + sec.size - bytes.size
-            while (i <= end && found == 0) {
+            while (i <= end && (found and 1) == 0) {
                 var ok = mem.read8(i + bytes.size) == 0
                 var b = 0
                 while (ok && b < bytes.size) {
@@ -881,19 +880,28 @@ class Machine(val ipa: IpaContents) {
                 if (ok) {
                     for (slot in pointerSlots(i)) {
                         val imp = mem.read32(slot + 8)
-                        val addr = imp and 1.inv()
-                        if (text.any { addr >= it.addr && addr < it.addr + it.size }) {
+                        if (!executable(imp)) continue
+                        if ((imp and 1) == 1) {
                             found = imp
                             break
                         }
+                        if (found == 0) found = imp
                     }
                 }
                 i++
             }
-            if (found != 0) break
+            if ((found and 1) == 1) break
         }
         recovered[name] = found
         return found
+    }
+
+    private fun executable(imp: Int): Boolean {
+        val pc = imp and 1.inv()
+        if (pc == 0 || segVm.any { it == pc }) return false
+        val word = mem.read32(pc)
+        if (word == 0xFEEDFACE.toInt() || word == 0xCEFAEDFE.toInt() || word == 0xFEEDFACF.toInt()) return false
+        return imageSections.any { it.sect == "__text" && pc >= it.addr && pc < it.addr + it.size }
     }
 
     private fun appear(vc: Int) {
@@ -917,7 +925,7 @@ class Machine(val ipa: IpaContents) {
                         !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
                     }
                 } ?: "waiting for a frame"
-                "19 · Running ${ipa.displayName} — $hint"
+                "20 · Running ${ipa.displayName} — $hint"
             }
         }
     }
@@ -1000,13 +1008,13 @@ class Machine(val ipa: IpaContents) {
                     }
                     else -> {
                         val recovered = if (isViewLoop(sel)) recoverImp(sel) else 0
+                        if (sel == "start") armView(self)
                         if (recovered != 0) {
                             keepMethod(self, sel, recovered)
                             cpu.branchTo(recovered)
                             return
                         }
                         if (sel == "start") {
-                            armView(self)
                             cpu.r[0] = self
                         } else {
                             if (missed.add("$cls $sel")) note("missing $cls $sel")

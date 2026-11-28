@@ -211,7 +211,7 @@ class Machine(val ipa: IpaContents) {
             }
         }
         for (link in links) if (link.active) invoke(link.target, link.sel)
-        if (gles.batches == 0) kickAnimation()
+        if (gles.batches == 0 || links.none { it.active }) pumpDirector()
         if (cpu.halt != null) running = false
         presentFrame()
         refreshStatus()
@@ -651,14 +651,16 @@ class Machine(val ipa: IpaContents) {
     private fun uiApplicationMain() {
         val cls = findDelegate()
         if (cls != null) {
+            rescan(cls)
             val obj = allocGuest(cls.addr, cls.instanceSize)
             appDelegate = obj
-            val launch = launchOf(cls)
-            if (launch != null) callGuest(launch.second, obj, sel(launch.first), uiApp, 0, 12_000_000)
+            val launch = launchOf(cls) ?: recoveredLaunch(cls)
+            if (launch != null) callGuest(launch.second, obj, sel(launch.first), uiApp, 0, 16_000_000)
             postActive()
             val active = cls.methods["applicationDidBecomeActive:"]
+                ?: bindSel(cls, "applicationDidBecomeActive:", false).takeIf { it != 0 }
             if (active != null && cpu.halt == null) callGuest(active, obj, sel("applicationDidBecomeActive:"), uiApp, 0, 4_000_000)
-            kickAnimation()
+            pumpDirector()
         } else {
             val known = guest.values.map { it.name }.filter { it.length > 1 && it != "Object" }.distinct().take(6)
             val suffix = if (known.isEmpty()) "" else " (" + known.joinToString() + ")"
@@ -769,18 +771,121 @@ class Machine(val ipa: IpaContents) {
     }
 
     private var kicked = false
+    private var director = 0
+    private var directorLooked = false
+    private val recovered = HashMap<String, Int>()
 
-    private fun kickAnimation() {
-        if (kicked || links.any { it.active } || cpu.halt != null) return
-        val obj = guestOrder.lastOrNull { o ->
-            val g = guest[mem.read32(o)] ?: return@lastOrNull false
-            g.methods.containsKey("startAnimation") && g.name.contains("Director")
-        } ?: guestOrder.lastOrNull { o ->
-            guest[mem.read32(o)]?.methods?.containsKey("startAnimation") == true
-        } ?: return
-        kicked = true
-        note("starting animation")
-        invoke(obj, "startAnimation")
+    private fun pumpDirector() {
+        if (cpu.halt != null) return
+        val dirCls = directorClass() ?: return
+        rescan(dirCls)
+        if (director == 0) {
+            val imp = bindSel(dirCls, "sharedDirector", true)
+            if (imp != 0) {
+                val obj = callGuest(imp, dirCls.addr, sel("sharedDirector"), 0, 0, 4_000_000, noteCap = false)
+                if (obj != 0) director = obj
+            }
+        }
+        if (director == 0 || cpu.halt != null) return
+        if (!guestOrder.contains(director)) guestOrder.add(director)
+        val inst = guest[classOf(director)] ?: dirCls
+        if (inst !== dirCls) rescan(inst)
+        if (!kicked && links.none { it.active }) {
+            val start = bindSel(inst, "startAnimation", false)
+            if (start != 0) callGuest(start, director, sel("startAnimation"), 0, 0, 3_000_000, noteCap = false)
+            kicked = true
+        }
+        if (cpu.halt != null) return
+        val loop = bindSel(inst, "mainLoop:", false).takeIf { it != 0 }
+            ?: bindSel(inst, "drawScene", false).takeIf { it != 0 }
+            ?: bindSel(inst, "mainLoop", false)
+        if (loop == 0 || (links.any { it.active } && gles.batches > 0)) return
+        val name = when (loop) {
+            inst.methods["mainLoop:"] -> "mainLoop:"
+            inst.methods["drawScene"] -> "drawScene"
+            else -> "mainLoop"
+        }
+        callGuest(loop, director, sel(name), 0, 0, 8_000_000, noteCap = false)
+    }
+
+    private fun directorClass(): GuestClass? {
+        guest.values.firstOrNull { it.classMethods.containsKey("sharedDirector") }?.let { return it }
+        guest.values.firstOrNull {
+            it.methods.containsKey("drawScene") || it.methods.containsKey("mainLoop:") || it.methods.containsKey("startAnimation")
+        }?.let { return it }
+        val named = guest.values.firstOrNull {
+            it.name == "CCDirectorIOS" || it.name == "CCDirectorDisplayLink" || it.name == "CCDirector"
+        }
+        if (named != null) return named
+        if (directorLooked) return null
+        directorLooked = true
+        for (n in listOf("CCDirectorIOS", "CCDirectorDisplayLink", "CCDirector")) {
+            val addr = findClassInImage(n)
+            if (addr != 0) return guest[addr]
+        }
+        return null
+    }
+
+    private fun rescan(g: GuestClass) {
+        findRo(g.addr)?.let { ro ->
+            val found = readMethods(ro.methods)
+            if (found.isEmpty()) found.putAll(scrapeMethods(g.addr))
+            g.methods.putAll(found)
+        }
+        val isa = mem.read32(g.addr)
+        if (isa != 0 && isa != g.addr) {
+            findRo(isa)?.let { meta -> g.classMethods.putAll(readMethods(meta.methods)) }
+            if (g.classMethods.isEmpty()) g.classMethods.putAll(scrapeMethods(isa))
+        }
+    }
+
+    private fun recoveredLaunch(cls: GuestClass): Pair<String, Int>? {
+        val modern = bindSel(cls, "application:didFinishLaunchingWithOptions:", false)
+        if (modern != 0) return "application:didFinishLaunchingWithOptions:" to modern
+        val older = bindSel(cls, "applicationDidFinishLaunching:", false)
+        return if (older != 0) "applicationDidFinishLaunching:" to older else null
+    }
+
+    private fun bindSel(g: GuestClass, name: String, classSide: Boolean): Int {
+        val map = if (classSide) g.classMethods else g.methods
+        map[name]?.let { return it }
+        val imp = recoverImp(name)
+        if (imp != 0) map[name] = imp
+        return imp
+    }
+
+    private fun recoverImp(name: String): Int {
+        recovered[name]?.let { return it }
+        var found = 0
+        val bytes = name.encodeToByteArray()
+        val text = imageSections.filter { it.sect == "__text" }
+        for (sec in imageSections) {
+            if (sec.size < bytes.size + 1 || sec.size > 12_000_000) continue
+            var i = sec.addr
+            val end = sec.addr + sec.size - bytes.size
+            while (i <= end && found == 0) {
+                var ok = mem.read8(i + bytes.size) == 0
+                var b = 0
+                while (ok && b < bytes.size) {
+                    if (mem.read8(i + b) != (bytes[b].toInt() and 0xFF)) ok = false
+                    b++
+                }
+                if (ok) {
+                    for (slot in pointerSlots(i)) {
+                        val imp = mem.read32(slot + 8)
+                        val addr = imp and 1.inv()
+                        if (text.any { addr >= it.addr && addr < it.addr + it.size }) {
+                            found = imp
+                            break
+                        }
+                    }
+                }
+                i++
+            }
+            if (found != 0) break
+        }
+        recovered[name] = found
+        return found
     }
 
     private fun appear(vc: Int) {
@@ -894,7 +999,7 @@ class Machine(val ipa: IpaContents) {
         }
     }
 
-    private fun callGuest(imp: Int, a0: Int, a1: Int, a2: Int, a3: Int, budget: Int = 4_000_000): Int {
+    private fun callGuest(imp: Int, a0: Int, a1: Int, a2: Int, a3: Int, budget: Int = 4_000_000, noteCap: Boolean = true): Int {
         val snap = cpu.snap()
         cpu.r[0] = a0
         cpu.r[1] = a1
@@ -903,13 +1008,13 @@ class Machine(val ipa: IpaContents) {
         cpu.lr = ArmCpu.SENTINEL
         cpu.halt = null
         cpu.branchTo(imp)
-        cpu.run(budget)
+        cpu.run(budget, haltOnCap = noteCap)
         val ret = cpu.r[0]
         val why = cpu.halt
         val capped = why?.startsWith("Stopped after") == true
         cpu.restore(snap)
         if (why != null && !capped) cpu.halt = why
-        else if (capped) note(why)
+        else if (capped && noteCap) note(why)
         return ret
     }
 

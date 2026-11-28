@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music6"
+BEACON_BUILD = "2026-11-28-music7"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -5909,16 +5909,21 @@ _YOUTUBE_ID_RE = re.compile(
     r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/)|/watch\?v=)([A-Za-z0-9_-]{11})"
 )
 
-# Public Piped API instances (tried in order). Datacenter-safe YouTube proxy.
+# Public Piped API instances (tried in order).
 _PIPED_APIS = (
     "https://api.piped.private.coffee",
     "https://pipedapi.ducks.party",
     "https://pipedapi.kavin.rocks",
     "https://pipedapi.adminforge.de",
     "https://pipedapi.leptons.xyz",
+    "https://pipedapi.reallyaweso.me",
+    "https://pipedapi.darkness.services",
+    "https://pipedapi.orangenet.cc",
 )
 
-_YOUTUBE_CLIENT_TRIES = (
+# Android clients ignore cookies — use web* when cookies are present.
+_YOUTUBE_CLIENTS_COOKIES = ("web", "mweb", "web_music", "tv")
+_YOUTUBE_CLIENTS_NO_COOKIES = (
     "android_vr",
     "tv",
     "web_embedded",
@@ -6010,19 +6015,25 @@ def _piped_streams(video_id: str) -> dict:
     raise RuntimeError("Piped failed: " + " | ".join(errors[-3:]))
 
 
-def _piped_search_video_id(query: str) -> str:
+def _piped_search_video_ids(query: str, limit: int = 8) -> list:
+    """Return several candidate video IDs from Piped search."""
     errors = []
     q = urllib.parse.quote(query)
     for base in _PIPED_APIS:
         try:
             data = _http_json(f"{base.rstrip('/')}/search?q={q}&filter=videos")
             items = data.get("items") or []
+            ids = []
             for item in items:
                 if item.get("type") and item.get("type") not in ("stream", "video"):
                     continue
                 vid = _extract_youtube_id(item.get("url") or "")
-                if vid:
-                    return vid
+                if vid and vid not in ids:
+                    ids.append(vid)
+                if len(ids) >= limit:
+                    break
+            if ids:
+                return ids
             raise RuntimeError("no video results")
         except Exception as e:
             errors.append(f"{base}: {e}")
@@ -6058,8 +6069,10 @@ def _ydl_extract_with_fallbacks(target: str, need_stream: bool = True) -> dict:
     if yt_dlp is None:
         raise RuntimeError("yt-dlp not installed")
 
+    cookies = _youtube_cookies_path()
+    clients = _YOUTUBE_CLIENTS_COOKIES if cookies else _YOUTUBE_CLIENTS_NO_COOKIES
     errors = []
-    for client in _YOUTUBE_CLIENT_TRIES:
+    for client in clients:
         try:
             with yt_dlp.YoutubeDL(_ydl_opts_for_client(client)) as ydl:
                 info = ydl.extract_info(target, download=False)
@@ -6093,39 +6106,71 @@ def _ydl_extract_with_fallbacks(target: str, need_stream: bool = True) -> dict:
     raise RuntimeError("yt-dlp failed: " + " | ".join(errors[-2:]))
 
 
+def _cookies_help_text() -> str:
+    return (
+        "Your VPS IP is blocked by YouTube. Fix once:\n"
+        "1) On your PC install Chrome extension **Get cookies.txt LOCALLY**\n"
+        "2) Open youtube.com while logged in → export cookies\n"
+        "3) Upload as `/root/smmod/youtube_cookies.txt`\n"
+        "4) `pm2 restart beacon` then try `*music` again"
+    )
+
+
 def _resolve_track_sync(query: str) -> dict:
-    """Resolve song name / YouTube URL via Piped first, then yt-dlp."""
+    """Resolve song name / YouTube URL. Cookies preferred on blocked VPS IPs."""
     query = (query or "").strip()
     if not query:
         raise ValueError("empty query")
 
-    video_id = _extract_youtube_id(query) if _looks_like_url(query) or len(query) == 11 else None
+    video_id = (
+        _extract_youtube_id(query)
+        if _looks_like_url(query) or re.fullmatch(r"[A-Za-z0-9_-]{11}", query)
+        else None
+    )
     errors = []
+    cookies = _youtube_cookies_path()
 
-    # 1) Piped (works when VPS YouTube IP is bot-blocked)
+    # 1) If cookies exist, yt-dlp+web first (only reliable path on Contabo-like IPs)
+    if cookies:
+        try:
+            target = (
+                f"https://www.youtube.com/watch?v={video_id}"
+                if video_id
+                else (query if _looks_like_url(query) else f"ytsearch1:{query}")
+            )
+            return _ydl_extract_with_fallbacks(target, need_stream=True)
+        except Exception as e:
+            errors.append(f"yt-dlp+cookies: {e}")
+
+    # 2) Piped — try several search hits (some video IDs 500 on Piped)
     try:
-        if not video_id:
-            video_id = _piped_search_video_id(query)
-        return _piped_streams(video_id)
+        candidates = [video_id] if video_id else _piped_search_video_ids(query)
+        last = None
+        for vid in candidates:
+            if not vid:
+                continue
+            try:
+                return _piped_streams(vid)
+            except Exception as e:
+                last = e
+                continue
+        raise RuntimeError(str(last) if last else "no candidates")
     except Exception as e:
         errors.append(f"piped: {e}")
 
-    # 2) yt-dlp (needs cookies on many VPS hosts)
-    try:
-        target = (
-            f"https://www.youtube.com/watch?v={video_id}"
-            if video_id
-            else (query if _looks_like_url(query) else f"ytsearch1:{query}")
-        )
-        return _ydl_extract_with_fallbacks(target, need_stream=True)
-    except Exception as e:
-        errors.append(f"yt-dlp: {e}")
+    # 3) yt-dlp without cookies (usually fails on VPS)
+    if not cookies:
+        try:
+            target = (
+                f"https://www.youtube.com/watch?v={video_id}"
+                if video_id
+                else (query if _looks_like_url(query) else f"ytsearch1:{query}")
+            )
+            return _ydl_extract_with_fallbacks(target, need_stream=True)
+        except Exception as e:
+            errors.append(f"yt-dlp: {e}")
 
-    raise RuntimeError(
-        "Couldn't fetch that track from YouTube (VPS IP blocked). "
-        "Optional fix: export browser cookies to `youtube_cookies.txt` next to smmod.py. "
-        + " | ".join(errors[-2:])
-    )
+    raise RuntimeError(_cookies_help_text())
 
 
 class GuildMusicPlayer:
@@ -6476,15 +6521,14 @@ async def music_play_current(guild_id: int):
 
 
 async def do_music_play(guild, author, channel, query, send):
-    if yt_dlp is None:
-        return await send(
-            "Music needs yt-dlp. Run: `pip install yt-dlp --break-system-packages`"
-        )
     query = (query or "").strip()
     if not query:
+        cookies = _youtube_cookies_path()
         return await send(
             "Usage: `/music song:` or `*music <song name or YouTube URL>`\n"
-            "Join a voice channel first. A control panel appears when it plays."
+            "Join a voice channel first.\n"
+            f"YouTube cookies: **{'loaded ✅' if cookies else 'missing ❌ — required on this VPS'}**\n"
+            + (_cookies_help_text() if not cookies else "")
         )
 
     try:
@@ -6622,6 +6666,15 @@ async def do_music_np(guild, send):
 @bot.command(name="music", aliases=["play", "p", "yt", "song"])
 async def music_cmd(ctx, *, query: str = None):
     await do_music_play(ctx.guild, ctx.author, ctx.channel, query, ctx.send)
+
+
+@bot.command(name="musicsetup", aliases=["ytcookies", "musiccookies"])
+async def music_setup_cmd(ctx):
+    cookies = _youtube_cookies_path()
+    await ctx.send(
+        f"YouTube cookies: **{'loaded ✅ (`' + cookies + '`)' if cookies else 'missing ❌'}**\n"
+        + (_cookies_help_text() if not cookies else "Try `*music never gonna give you up`")
+    )
 
 
 @tree.command(name="music", description="Search YouTube and play a song (control panel included)")

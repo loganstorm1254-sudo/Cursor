@@ -35,6 +35,9 @@ object MachO {
     private const val LC_UNIXTHREAD = 0x5
     private const val LC_LOAD_DYLIB = 0xC
     private const val LC_LOAD_WEAK_DYLIB = 0x18
+    private const val LC_LOAD_WEAK_DYLIB_REQ = 0x80000018.toInt()
+    private const val LC_REEXPORT_DYLIB = 0x8000001F.toInt()
+    private const val LC_LOAD_UPWARD_DYLIB = 0x80000023.toInt()
     private const val LC_ENCRYPTION_INFO = 0x21
     private const val LC_ENCRYPTION_INFO_64 = 0x2C
     private const val LC_DYLD_INFO = 0x22
@@ -65,6 +68,117 @@ object MachO {
             off += size
         }
         return false
+    }
+
+    /**
+     * touchHLE only loads dylibs named by the app executable. C++ games import
+     * `__Unwind_SjLj_Register` from libstdc++, which needs `/usr/lib/libgcc_s.1.dylib`.
+     * Adding that load command lets touchHLE map the bundled libgcc instead of
+     * panicking on the first unwind call.
+     */
+    fun ensureLibgcc(bytes: ByteArray): ByteArray {
+        if (bytes.size >= 8 && bytes[0] == 0xCA.toByte() && bytes[1] == 0xFE.toByte()) {
+            val out = bytes.copyOf()
+            val n = be32(out, 4)
+            for (i in 0 until n) {
+                val o = 8 + i * 20
+                if (o + 20 > out.size) break
+                if (be32(out, o) != CPU_ARM) continue
+                val offset = be32(out, o + 8)
+                val size = be32(out, o + 12)
+                if (offset < 0 || size < 32 || offset + size > out.size) continue
+                val slice = out.copyOfRange(offset, offset + size)
+                val patched = addLibgcc(slice) ?: continue
+                patched.copyInto(out, offset)
+            }
+            return out
+        }
+        return addLibgcc(bytes.copyOf()) ?: bytes
+    }
+
+    private fun addLibgcc(file: ByteArray): ByteArray? {
+        if (file.size < 32 || u32(file, 0) != MH_MAGIC || u32(file, 4) != CPU_ARM) return null
+        val ncmds = u32(file, 16)
+        val sizeofcmds = u32(file, 20)
+        if (ncmds <= 0 || sizeofcmds < 8 || 28 + sizeofcmds > file.size) return null
+        if (namesLibgcc(file, ncmds)) return null
+        val cmd = libgccCommand()
+        val at = 28 + sizeofcmds
+        if (at + cmd.size > file.size) return null
+        val limit = nextFileContent(file, ncmds, sizeofcmds)
+        if (limit < at + cmd.size) return null
+        for (i in cmd.indices) if (file[at + i].toInt() != 0) return null
+        cmd.copyInto(file, at)
+        putU32(file, 16, ncmds + 1)
+        putU32(file, 20, sizeofcmds + cmd.size)
+        return file
+    }
+
+    private fun namesLibgcc(file: ByteArray, ncmds: Int): Boolean {
+        var off = 28
+        repeat(ncmds) {
+            if (off + 8 > file.size) return false
+            val cmd = u32(file, off)
+            val size = u32(file, off + 4)
+            if (size < 8 || off + size > file.size) return false
+            if (cmd == LC_LOAD_DYLIB || cmd == LC_LOAD_WEAK_DYLIB || cmd == LC_LOAD_WEAK_DYLIB_REQ ||
+                cmd == LC_REEXPORT_DYLIB || cmd == LC_LOAD_UPWARD_DYLIB
+            ) {
+                val nameOff = u32(file, off + 8)
+                if (nameOff in 0 until size && cstr(file, off + nameOff, size - nameOff).contains("libgcc")) {
+                    return true
+                }
+            }
+            off += size
+        }
+        return false
+    }
+
+    private fun nextFileContent(file: ByteArray, ncmds: Int, sizeofcmds: Int): Int {
+        val end = 28 + sizeofcmds
+        var next = file.size
+        var off = 28
+        repeat(ncmds) {
+            if (off + 8 > file.size) return end
+            val cmd = u32(file, off)
+            val size = u32(file, off + 4)
+            if (size < 8 || off + size > file.size) return end
+            if (cmd == LC_SEGMENT && size >= 56) {
+                val fileoff = u32(file, off + 32)
+                val filesize = u32(file, off + 36)
+                val nsects = u32(file, off + 48)
+                if (fileoff >= end && filesize > 0) next = minOf(next, fileoff)
+                var s = off + 56
+                val sectEnd = minOf(off + size, file.size)
+                repeat(nsects) {
+                    if (s + 68 > sectEnd) return@repeat
+                    val sectSize = u32(file, s + 36)
+                    val sectOff = u32(file, s + 40)
+                    if (sectSize > 0 && sectOff > end) next = minOf(next, sectOff)
+                    s += 68
+                }
+            }
+            off += size
+        }
+        return next
+    }
+
+    private fun libgccCommand(): ByteArray {
+        val path = "/usr/lib/libgcc_s.1.dylib".toByteArray(Charsets.UTF_8)
+        val aligned = (path.size + 1 + 3) and 3.inv()
+        val cmd = ByteArray(24 + aligned)
+        putU32(cmd, 0, LC_LOAD_DYLIB)
+        putU32(cmd, 4, cmd.size)
+        putU32(cmd, 8, 24)
+        path.copyInto(cmd, 24)
+        return cmd
+    }
+
+    private fun putU32(b: ByteArray, o: Int, v: Int) {
+        b[o] = v.toByte()
+        b[o + 1] = (v ushr 8).toByte()
+        b[o + 2] = (v ushr 16).toByte()
+        b[o + 3] = (v ushr 24).toByte()
     }
 
     fun load(bytes: ByteArray, mem: Memory, resolve: (String) -> Int): MachImage {

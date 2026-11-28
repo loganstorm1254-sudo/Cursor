@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import app.emu.ipa.IpaZip
 import app.emu.ipa.MachO
 import app.emu.ipa.Plist
 import app.emu.ipa.asPlistDict
@@ -103,7 +104,9 @@ class PlayerActivity : AppCompatActivity() {
             val game = child.name.endsWith(".ipa", true) || child.name.endsWith(".app", true)
             if (game) child.deleteRecursively()
         }
-        ipa.copyTo(File(apps, ipa.name), overwrite = true)
+        val dest = File(apps, ipa.name)
+        val patched = runCatching { IpaZip.ensureLibgcc(ipa.readBytes()) }.getOrNull()
+        if (patched != null) dest.writeBytes(patched) else ipa.copyTo(dest, overwrite = true)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

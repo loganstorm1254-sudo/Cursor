@@ -235,6 +235,27 @@ class EmuTest {
         assertTrue(machine.status.contains("FairPlay"))
         assertTrue(machine.pixels.all { (it and 0xFFFFFF) == 0 })
         assertTrue(MachO.encrypted(macho))
+    }
+
+    @Test
+    fun libgccIsAddedSoTouchHleCanUnwind() {
+        val macho = ByteArray(4096)
+        le(macho, 0, 0xFEEDFACE.toInt())
+        le(macho, 4, 12)
+        le(macho, 16, 1)
+        le(macho, 20, 56)
+        le(macho, 28, 0x1)
+        le(macho, 32, 56)
+        le(macho, 60, 2048)
+        le(macho, 64, 16)
+        val patched = MachO.ensureLibgcc(macho)
+        assertEquals(2, u32le(patched, 16))
+        assertTrue(String(patched, Charsets.ISO_8859_1).contains("/usr/lib/libgcc_s.1.dylib"))
+        val again = MachO.ensureLibgcc(patched)
+        assertEquals(2, u32le(again, 16))
+        val tight = macho.copyOf()
+        le(tight, 60, 84)
+        assertEquals(1, u32le(MachO.ensureLibgcc(tight), 16))
         assertTrue(!MachO.encrypted(SampleIpa.build().let { ipa ->
             val contents = IpaZip.read(ipa)
             contents.files.getValue(contents.appDir + contents.executableName)
@@ -576,6 +597,12 @@ class EmuTest {
         ((hi.toLong() and 0xFFFFFFFFL) shl 32) or (lo.toLong() and 0xFFFFFFFFL)
 
     private fun f32(lo: Float, hi: Float): Double = Double.fromBits(lanes(lo.toRawBits(), hi.toRawBits()))
+
+    private fun u32le(file: ByteArray, offset: Int) =
+        (file[offset].toInt() and 0xFF) or
+            ((file[offset + 1].toInt() and 0xFF) shl 8) or
+            ((file[offset + 2].toInt() and 0xFF) shl 16) or
+            ((file[offset + 3].toInt() and 0xFF) shl 24)
 
     private fun le(file: ByteArray, offset: Int, value: Int) {
         file[offset] = value.toByte()

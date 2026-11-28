@@ -54,6 +54,18 @@ object IpaZip {
         return out.toByteArray()
     }
 
+    /** Rewrites the app executable so touchHLE loads its bundled libgcc. */
+    fun ensureLibgcc(bytes: ByteArray): ByteArray {
+        val contents = read(bytes)
+        val path = contents.appDir + contents.executableName
+        val exe = contents.files[path] ?: return bytes
+        val patched = MachO.ensureLibgcc(exe)
+        if (patched.contentEquals(exe)) return bytes
+        val files = LinkedHashMap(contents.files)
+        files[path] = patched
+        return write(files)
+    }
+
     private fun findIcon(files: Map<String, ByteArray>, appDir: String, info: Map<String, Any?>): ByteArray? {
         val names = mutableListOf<String>()
         info.plistString("CFBundleIconFile")?.let { names.add(it) }

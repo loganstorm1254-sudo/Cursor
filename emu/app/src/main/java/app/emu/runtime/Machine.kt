@@ -200,32 +200,43 @@ class Machine(val ipa: IpaContents) {
         refreshStatus()
     }
 
-    fun tick() {
-        if (!running) return
-        if (cpu.pc != ArmCpu.SENTINEL && cpu.halt == null) cpu.run(1_000_000, haltOnCap = false)
-        val due = timers.toList()
-        for (t in due) {
-            t.left--
-            if (t.left <= 0) {
-                invoke(t.target, t.sel)
-                if (t.repeats) t.left = t.every else timers.remove(t)
+    /** One slice of the run loop. Returns true when the slice finished a frame. */
+    fun tick(): Boolean {
+        synchronized(this) {
+            if (!running) return true
+            if (cpu.halt != null) {
+                running = false
+                presentFrame()
+                refreshStatus()
+                return true
             }
+            if (cpu.pc == ArmCpu.SENTINEL) {
+                if (!loopArmed) {
+                    loopArmed = true
+                    if (links.none { it.active }) phoneRunLoop()
+                }
+                serviceTimers()
+                val link = links.firstOrNull { it.active }
+                if (link != null) beginFrame(link)
+            } else {
+                cpu.run(slice, haltOnCap = false)
+            }
+            if (cpu.halt != null) running = false
+            presentFrame()
+            refreshStatus()
+            return !running || cpu.pc == ArmCpu.SENTINEL
         }
-        for (link in links) if (link.active) invoke(link.target, link.sel)
-        if (gles.batches == 0 || links.none { it.active }) {
-            pumpDirector()
-            pumpEagl()
-        }
-        if (cpu.halt != null) running = false
-        presentFrame()
-        refreshStatus()
     }
 
-    fun touchDown(x: Int, y: Int) = deliverTouch(x, y, "touchesBegan:withEvent:", 0)
+    fun copyPixels(dest: IntArray) {
+        synchronized(this) { pixels.copyInto(dest, 0, 0, minOf(dest.size, pixels.size)) }
+    }
 
-    fun touchMove(x: Int, y: Int) = deliverTouch(x, y, "touchesMoved:withEvent:", 1)
+    fun touchDown(x: Int, y: Int) = synchronized(this) { deliverTouch(x, y, "touchesBegan:withEvent:", 0) }
 
-    fun touchUp(x: Int, y: Int) = deliverTouch(x, y, "touchesEnded:withEvent:", 3)
+    fun touchMove(x: Int, y: Int) = synchronized(this) { deliverTouch(x, y, "touchesMoved:withEvent:", 1) }
+
+    fun touchUp(x: Int, y: Int) = synchronized(this) { deliverTouch(x, y, "touchesEnded:withEvent:", 3) }
 
     private fun deliverTouch(x: Int, y: Int, name: String, phase: Int) {
         if (!running) return
@@ -786,6 +797,8 @@ class Machine(val ipa: IpaContents) {
     }
 
     private var kicked = false
+    private var loopArmed = false
+    private val slice = 200_000
     private var director = 0
     private var directorLooked = false
     private val recovered = HashMap<String, Int>()
@@ -810,17 +823,17 @@ class Machine(val ipa: IpaContents) {
             if (start != 0) callGuest(start, director, sel("startAnimation"), 0, 0, 3_000_000, noteCap = false)
             kicked = true
         }
-        if (cpu.halt != null) return
+        if (cpu.halt != null || links.any { it.active }) return
         val loop = bindSel(inst, "mainLoop:", false).takeIf { it != 0 }
             ?: bindSel(inst, "drawScene", false).takeIf { it != 0 }
             ?: bindSel(inst, "mainLoop", false)
-        if (loop == 0 || (links.any { it.active } && gles.batches > 0)) return
+        if (loop == 0) return
         val name = when (loop) {
             inst.methods["mainLoop:"] -> "mainLoop:"
             inst.methods["drawScene"] -> "drawScene"
             else -> "mainLoop"
         }
-        callGuest(loop, director, sel(name), 0, 0, 8_000_000, noteCap = false)
+        links.add(Link(director, name, true, allocHost(Ids.CADisplayLink)))
     }
 
     private fun directorClass(): GuestClass? {
@@ -919,23 +932,7 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun refreshStatus() {
-        status = when {
-            cpu.halt != null -> cpu.halt!!
-            gles.batches > 0 -> "Running ${ipa.displayName}"
-            else -> {
-                val hint = log.lineSequence().lastOrNull { line ->
-                    if (line.startsWith("Stopped after")) false
-                    else if (!line.startsWith("missing ")) line.isNotBlank()
-                    else {
-                        val rest = line.removePrefix("missing ")
-                        val who = rest.substringBefore(' ')
-                        val what = rest.substringAfter(' ', "")
-                        !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
-                    }
-                } ?: "waiting for a frame"
-                "25 · Running ${ipa.displayName} — $hint"
-            }
-        }
+        status = if (cpu.halt != null) cpu.halt!! else "26 · Running ${ipa.displayName}"
     }
 
     private fun presentFrame() {
@@ -1573,18 +1570,45 @@ class Machine(val ipa: IpaContents) {
         return if (addr != 0) addr else null
     }
 
-    /** After the delegate returns, the phone's run loop fires the view the app just created. */
+    /** Arm the display link the delegate created. The frame thread draws it in slices. */
     private fun phoneRunLoop() {
         pumpDirector()
         if (links.none { it.active }) {
             val view = launchedView()
-            if (view != 0) armView(view)
+            if (view != 0) armView(view) else pumpEagl()
         }
-        val link = links.firstOrNull { it.active } ?: run {
-            pumpEagl()
-            return
+    }
+
+    private fun serviceTimers() {
+        val due = timers.toList()
+        for (t in due) {
+            t.left--
+            if (t.left <= 0) {
+                invoke(t.target, t.sel)
+                if (t.repeats) t.left = t.every else timers.remove(t)
+            }
         }
-        invoke(link.target, link.sel)
+    }
+
+    private fun beginFrame(link: Link) {
+        val imp = lookup(link.target, link.sel) ?: recoverImp(link.sel).takeIf { it != 0 }?.let { GuestImp(it) }
+        when (imp) {
+            is GuestImp -> {
+                cpu.r[0] = link.target
+                cpu.r[1] = sel(link.sel)
+                cpu.r[2] = link.obj
+                cpu.lr = ArmCpu.SENTINEL
+                cpu.branchTo(imp.addr)
+                cpu.run(slice, haltOnCap = false)
+            }
+            is HostImp -> {
+                cpu.r[0] = link.target
+                cpu.r[1] = sel(link.sel)
+                cpu.r[2] = link.obj
+                imp.fn()
+            }
+            null -> Unit
+        }
     }
 
     private fun launchedView(): Int {
@@ -1665,8 +1689,7 @@ class Machine(val ipa: IpaContents) {
             if (start != 0) callGuest(start, view, sel("start"), 0, 0, 2_000_000, noteCap = false)
         }
         if (cpu.halt != null || links.any { it.active }) return
-        val draw = bindSel(cls, "drawView:", false)
-        if (draw != 0) callGuest(draw, view, sel("drawView:"), 0, 0, 8_000_000, noteCap = false)
+        armView(view)
     }
 
     private fun note(line: String) {

@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import app.emu.ipa.IpaZip
 import app.emu.runtime.Machine
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /** One chosen IPA, inside an early iPod-style screen. */
@@ -23,23 +24,8 @@ class PlayerActivity : AppCompatActivity() {
     private var machine: Machine? = null
     private var screen: DeviceView? = null
     private var statusView: TextView? = null
-    private var ticking = false
-
-    private val frame = object : Runnable {
-        override fun run() {
-            val m = machine
-            if (ticking && m != null) {
-                m.tick()
-                screen?.present(m)
-                statusView?.text = m.status
-                if (!m.running) {
-                    ticking = false
-                    return
-                }
-            }
-            if (ticking) handler.postDelayed(this, 16)
-        }
-    }
+    @Volatile private var alive = true
+    private val posted = AtomicInteger()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,13 +77,15 @@ class PlayerActivity : AppCompatActivity() {
                 handler.post { title.text = ipa.displayName }
                 val session = Machine(ipa)
                 session.boot()
-                handler.post {
-                    machine = session
-                    status.text = session.status
-                    device.present(session)
-                    if (session.running) {
-                        ticking = true
-                        handler.post(frame)
+                publish(session, device)
+                while (alive && session.running) {
+                    val started = System.nanoTime()
+                    val idle = session.tick()
+                    publish(session, device)
+                    if (!alive || !session.running) break
+                    if (idle) {
+                        val spent = (System.nanoTime() - started) / 1_000_000
+                        if (spent < 16) Thread.sleep(16 - spent)
                     }
                 }
             } catch (e: Throwable) {
@@ -109,9 +97,22 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun publish(session: Machine, device: DeviceView) {
+        val frame = IntArray(session.pixels.size)
+        session.copyPixels(frame)
+        val text = session.status
+        val running = session.running
+        val id = posted.incrementAndGet()
+        handler.post {
+            if (id != posted.get()) return@post
+            machine = session
+            statusView?.text = text
+            device.presentPixels(frame, running, text)
+        }
+    }
+
     override fun onDestroy() {
-        ticking = false
-        handler.removeCallbacks(frame)
+        alive = false
         super.onDestroy()
     }
 
@@ -128,10 +129,9 @@ class PlayerActivity : AppCompatActivity() {
         }
         private val screenRect = RectF()
 
-        fun present(session: Machine) {
-            bmp.setPixels(session.pixels, 0, 320, 0, 0, 320, 480)
-            val black = session.pixels.all { (it and 0xFFFFFF) == 0 }
-            if (!session.running || (black && session.gles.batches == 0)) drawNotice(session.status)
+        fun presentPixels(pixels: IntArray, running: Boolean, text: String) {
+            bmp.setPixels(pixels, 0, 320, 0, 0, 320, 480)
+            if (!running) drawNotice(text)
             invalidate()
         }
 

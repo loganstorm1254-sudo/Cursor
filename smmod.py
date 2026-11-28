@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music10"
+BEACON_BUILD = "2026-11-28-music11"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -6399,15 +6399,36 @@ def _ensure_opus_loaded() -> None:
     )
 
 
+def _is_real_audio_file(path: str) -> bool:
+    """Reject HTML/error pages saved with an .mp3 extension."""
+    try:
+        if not path or not os.path.isfile(path) or os.path.getsize(path) < 2000:
+            return False
+        with open(path, "rb") as f:
+            head = f.read(16)
+        # mp3 / id3 / ogg / wav / fLaC / ebml(webm) / ftyp(mp4/m4a)
+        return (
+            head.startswith(b"ID3")
+            or head[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"\xff\xfa")
+            or head.startswith(b"OggS")
+            or head.startswith(b"RIFF")
+            or head.startswith(b"fLaC")
+            or head.startswith(b"\x1aE\xdf\xa3")
+            or b"ftyp" in head
+        )
+    except Exception:
+        return False
+
+
 def _make_audio_source(file_path: str):
-    """Play a local audio file as PCM with volume boost (audible in Discord)."""
+    """Play a local audio file loud enough to hear in Discord VC."""
+    # Explicit PCM output — most reliable with discord.py + davey
     source = discord.FFmpegPCMAudio(
         file_path,
         before_options=FFMPEG_BEFORE,
-        options=FFMPEG_OPTIONS,
+        options="-vn -af volume=2.0",
     )
-    # Slight boost — SoundCloud masters are often quiet in Discord VC
-    return discord.PCMVolumeTransformer(source, volume=1.8)
+    return discord.PCMVolumeTransformer(source, volume=2.0)
 
 
 def _download_track_file(webpage_url: str, guild_id: int) -> str:
@@ -6415,7 +6436,6 @@ def _download_track_file(webpage_url: str, guild_id: int) -> str:
     if yt_dlp is None:
         raise RuntimeError("yt-dlp not installed")
     os.makedirs(MUSIC_TMP_DIR, exist_ok=True)
-    # Unique path without extension — yt-dlp adds the real one
     stamp = f"{guild_id}_{int(time.time())}_{secrets.token_hex(4)}"
     outtmpl = os.path.join(MUSIC_TMP_DIR, stamp + ".%(ext)s")
     opts = {
@@ -6425,7 +6445,6 @@ def _download_track_file(webpage_url: str, guild_id: int) -> str:
         "noplaylist": True,
         "outtmpl": outtmpl,
         "retries": 3,
-        # Prefer a container ffmpeg always understands
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",
@@ -6442,23 +6461,21 @@ def _download_track_file(webpage_url: str, guild_id: int) -> str:
         info = ydl.extract_info(webpage_url, download=True)
         if info is None:
             raise RuntimeError("Download returned nothing.")
-        # After FFmpegExtractAudio the path is .mp3
         prepared = ydl.prepare_filename(info)
-        mp3_path = os.path.splitext(prepared)[0] + ".mp3"
-        if os.path.isfile(mp3_path):
-            if os.path.getsize(mp3_path) < 1000:
-                raise RuntimeError("Downloaded file too small (likely empty).")
-            return mp3_path
-        # Fallback: whatever was written
-        if os.path.isfile(prepared) and os.path.getsize(prepared) > 1000:
-            return prepared
-        # Search cache dir for our stamp
+        candidates = [
+            os.path.splitext(prepared)[0] + ".mp3",
+            prepared,
+        ]
         for name in os.listdir(MUSIC_TMP_DIR):
             if name.startswith(stamp):
-                path = os.path.join(MUSIC_TMP_DIR, name)
-                if os.path.getsize(path) > 1000:
-                    return path
-        raise RuntimeError("Download finished but file missing.")
+                candidates.append(os.path.join(MUSIC_TMP_DIR, name))
+        for path in candidates:
+            if _is_real_audio_file(path):
+                return path
+        raise RuntimeError(
+            "Download did not produce a real audio file "
+            f"(got {[p for p in candidates if os.path.isfile(p)]})."
+        )
 
 
 async def download_track_file(webpage_url: str, guild_id: int) -> str:
@@ -6477,15 +6494,26 @@ async def ensure_voice_for_music(guild, author):
     _ensure_opus_loaded()
 
     vc = get_guild_voice(guild)
-    if vc and vc.is_connected():
-        if author.voice and author.voice.channel and vc.channel.id != author.voice.channel.id:
-            await vc.move_to(author.voice.channel)
-        return vc
-    if author.voice is None or author.voice.channel is None:
+    channel = author.voice.channel if author.voice else None
+    if author.voice is None or channel is None:
         raise RuntimeError("Join a voice channel first.")
+
     try:
-        # self_deaf=True is fine — bot can still speak; saves inbound voice bandwidth
-        return await author.voice.channel.connect(self_deaf=True, self_mute=False)
+        if vc and vc.is_connected():
+            if vc.channel.id != channel.id:
+                await vc.move_to(channel)
+        else:
+            # NOT deafened — some clients / DAVE paths glitch when self-deaf
+            vc = await channel.connect(self_deaf=False, self_mute=False)
+
+        # Force undeafen/unmute in case a previous session left us deaf
+        try:
+            await guild.change_voice_state(
+                channel=channel, self_mute=False, self_deaf=False
+            )
+        except Exception as e:
+            print(f"voice undeafen skipped: {e}")
+        return vc
     except Exception as e:
         msg = str(e)
         low = msg.lower()
@@ -6707,7 +6735,11 @@ async def music_play_current(guild_id: int):
         try:
             view = MusicControlsView(guild_id)
             msg = await ch.send(
-                embed=music_panel_embed(track, guild, status="Playing · turn up bot User Volume"),
+                embed=music_panel_embed(
+                    track,
+                    guild,
+                    status="Playing — right-click Beacon → User Volume ⬆",
+                ),
                 view=view,
             )
             player.panel_message_id = msg.id

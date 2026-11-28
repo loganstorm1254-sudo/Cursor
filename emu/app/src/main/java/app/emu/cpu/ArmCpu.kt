@@ -80,7 +80,7 @@ class ArmCpu(val mem: Memory) {
     fun step() {
         if (halt != null || pc == SENTINEL) return
         if (pc == 0) {
-            if ((lr and 1.inv()) != 0) returnToCaller() else halt = "Unknown ARM 00000000 at 00000000"
+            if ((lr and 1.inv()) != 0) returnToCaller() else pc = SENTINEL
             return
         }
         if ((pc ushr 24) == 0xF0) {

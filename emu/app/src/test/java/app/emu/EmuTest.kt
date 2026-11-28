@@ -322,6 +322,19 @@ class EmuTest {
     }
 
     @Test
+    fun addressZeroWithNoReturnEndsTheSlice() {
+        val mem = Memory()
+        val cpu = ArmCpu(mem)
+        mem.write32(0, 0)
+        cpu.pc = 0
+        cpu.thumb = false
+        cpu.lr = 0
+        cpu.run(20)
+        assertNull(cpu.halt)
+        assertEquals(ArmCpu.SENTINEL, cpu.pc)
+    }
+
+    @Test
     fun nullCallReturnsInsteadOfExecutingAddressZero() {
         val cpu = thumb(hw(0x4780, 0x4708)) {
             it.r[0] = 0

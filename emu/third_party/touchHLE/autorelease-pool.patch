@@ -1,0 +1,64 @@
+diff --git a/src/objc.rs b/src/objc.rs
+index 065cd62..0b12782 100644
+--- a/src/objc.rs
++++ b/src/objc.rs
+@@ -18,7 +18,9 @@
+ //! classes that are both (considering Objective-C's support for inheritance,
+ //! categories and dynamic class editing).
+ 
+-use crate::dyld::{export_c_func, ConstantExports, FunctionExports, HostConstant, HostDylib};
++use crate::dyld::{
++    export_c_func, export_c_func_aliased, ConstantExports, FunctionExports, HostConstant, HostDylib,
++};
+ use crate::objc::messages::ThreadInitializer;
+ use crate::MutexId;
+ use std::collections::HashMap;
+@@ -134,7 +136,48 @@ fn _Block_object_dispose(_env: &mut Environment, object: ConstVoidPtr, flags: i3
+     );
+ }
+ 
++/// `@autoreleasepool` in `main` compiles to these. They are the same pool the
++/// UIKit HLE already pushes around `UIApplicationMain`.
++fn objc_autoreleasePoolPush(env: &mut Environment) -> id {
++    msg_class![env; NSAutoreleasePool new]
++}
++
++fn objc_autoreleasePoolPop(env: &mut Environment, pool: id) {
++    if pool != objects::nil {
++        () = msg![env; pool drain];
++    }
++}
++
++fn objc_autorelease(env: &mut Environment, object: id) -> id {
++    autorelease(env, object)
++}
++
++fn objc_retain(env: &mut Environment, object: id) -> id {
++    retain(env, object)
++}
++
++fn objc_release(env: &mut Environment, object: id) {
++    release(env, object);
++}
++
++fn objc_retainAutoreleasedReturnValue(_env: &mut Environment, object: id) -> id {
++    object
++}
++
++fn objc_unsafeClaimAutoreleasedReturnValue(_env: &mut Environment, object: id) -> id {
++    object
++}
++
+ const FUNCTIONS: FunctionExports = &[
++    export_c_func!(objc_autoreleasePoolPush()),
++    export_c_func!(objc_autoreleasePoolPop(_)),
++    export_c_func_aliased!("_NSAutoreleasePoolPush", objc_autoreleasePoolPush()),
++    export_c_func_aliased!("_NSAutoreleasePoolPop", objc_autoreleasePoolPop(_)),
++    export_c_func!(objc_autorelease(_)),
++    export_c_func!(objc_retain(_)),
++    export_c_func!(objc_release(_)),
++    export_c_func!(objc_retainAutoreleasedReturnValue(_)),
++    export_c_func!(objc_unsafeClaimAutoreleasedReturnValue(_)),
+     export_c_func!(class_getInstanceSize(_)),
+     export_c_func!(class_getSuperclass(_)),
+     export_c_func!(class_getProperty(_, _)),

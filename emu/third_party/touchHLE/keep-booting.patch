@@ -1,0 +1,202 @@
+diff --git a/src/dyld.rs b/src/dyld.rs
+index 71b8d00..1879a78 100644
+--- a/src/dyld.rs
++++ b/src/dyld.rs
+@@ -196,6 +196,10 @@ fn search_lists<T>(
+         .find(|&(sym, _)| *sym == symbol)
+ }
+ 
++fn unimplemented_returns_zero(_env: &mut Environment) -> u32 {
++    0
++}
++
+ fn encode_a32_svc(imm: u32) -> u32 {
+     assert!(imm & 0xff000000 == 0);
+     imm | 0xef000000
+@@ -808,7 +812,26 @@ impl Dyld {
+             }
+         }
+ 
+-        panic!("Call to unimplemented function {symbol}");
++        // The app called a system function this runtime does not implement.
++        // Returning 0 keeps UIApplicationMain and the rest of the HLE boot
++        // moving instead of killing the process on the next missing symbol.
++        log!("Warning: unimplemented function {symbol}, returning 0");
++        let symbol: &'static str = Box::leak(symbol.to_string().into_boxed_str());
++        let f: HostFunction = &(unimplemented_returns_zero as fn(&mut Environment) -> u32);
++        let idx: u32 = self.linked_host_functions.len().try_into().unwrap();
++        let mut svc = idx + Self::SVC_LINKED_FUNCTIONS_BASE;
++        if info.entry_size == 4 {
++            assert!(svc < Self::SVC_LAZY_LINK_RET_FLAG);
++            svc |= Self::SVC_LAZY_LINK_RET_FLAG;
++        }
++        self.linked_host_functions.push((symbol, f));
++        let stub_function_ptr: MutPtr<u32> = Ptr::from_bits(svc_pc);
++        mem.write(stub_function_ptr, encode_a32_svc(svc));
++        if info.entry_size != 4 {
++            assert!(mem.read(stub_function_ptr + 1) == encode_a32_ret());
++        }
++        cpu.invalidate_cache_range(stub_function_ptr.to_bits(), 4);
++        Some(f)
+     }
+ 
+     /// Creates a guest function that will call a host function with the name
+diff --git a/src/frameworks/foundation/ns_objc_runtime.rs b/src/frameworks/foundation/ns_objc_runtime.rs
+index 9f064bb..e3317db 100644
+--- a/src/frameworks/foundation/ns_objc_runtime.rs
++++ b/src/frameworks/foundation/ns_objc_runtime.rs
+@@ -33,12 +33,14 @@ fn NSClassFromString(env: &mut Environment, string: id) -> Class {
+     // TODO: avoid copy?
+     let string = ns_string::to_rust_string(env, string);
+ 
+-    // While this method is supposed to return nil if the class is not found,
+-    // touchHLE is missing many classes that apps might expect to be present,
+-    // so this could be troublesome. So, let's use get_known_class, which panics
+-    // when it can't find the class. We could except certain classes or apps if
+-    // we need to.
+-    env.objc.get_known_class(&string, &mut env.mem)
++    let known = crate::dyld::search_host_dylibs(|dylib| dylib.class_exports, &string).is_some()
++        || env.objc.all_classes().any(|(name, _)| name == &string);
++    if known {
++        env.objc.get_known_class(&string, &mut env.mem)
++    } else {
++        log!("Warning: NSClassFromString({string}) is unimplemented, returning nil");
++        nil
++    }
+ }
+ 
+ pub const FUNCTIONS: FunctionExports = &[
+diff --git a/src/libc/dlfcn.rs b/src/libc/dlfcn.rs
+index 98ea10b..d598e31 100644
+--- a/src/libc/dlfcn.rs
++++ b/src/libc/dlfcn.rs
+@@ -21,30 +21,34 @@ fn dlopen(env: &mut Environment, path: ConstPtr<u8>, _mode: i32) -> MutVoidPtr {
+     if path.is_null() {
+         return RTLD_DEFAULT;
+     }
+-    // TODO: dlopen() support for real dynamic libraries.
+-    assert!(is_known_library(env.mem.cstr_at_utf8(path).unwrap()));
++    let path_str = env.mem.cstr_at_utf8(path).unwrap();
++    // Unknown libraries are optional probes. NULL is the dlopen failure result.
++    if !is_known_library(path_str) {
++        log!("Warning: dlopen({path_str}) is unimplemented, returning NULL");
++        return Ptr::null();
++    }
+     // For convenience, use the path as the handle.
+-    // TODO: Find out whether the handle is truly opaque on iPhone OS, and if
+-    // not, where it points.
+     path.cast_mut().cast()
+ }
+ 
+ fn dlsym(env: &mut Environment, handle: MutVoidPtr, symbol: ConstPtr<u8>) -> MutVoidPtr {
+-    assert!(
+-        handle == RTLD_DEFAULT || is_known_library(env.mem.cstr_at_utf8(handle.cast()).unwrap())
+-    );
++    if handle != RTLD_DEFAULT && !is_known_library(env.mem.cstr_at_utf8(handle.cast()).unwrap()) {
++        log!("Warning: dlsym on an unknown library, returning NULL");
++        return Ptr::null();
++    }
+     // For some reason, the symbols passed to dlsym() don't have the leading _.
+     let symbol = format!("_{}", env.mem.cstr_at_utf8(symbol).unwrap());
+-    // TODO: error handling. dlsym() should just return NULL in this case, but
+-    // currently it's probably more useful to have the emulator crash if there's
+-    // no symbol found, since it most likely indicates a missing host function.
+-    // TODO: Symbol lookup should be scoped to the specific library requested,
+-    // where appropriate!
+-    let addr = env
++    // Missing symbols are how apps probe optional APIs. NULL means "not found".
++    match env
+         .dyld
+         .create_proc_address(&mut env.mem, &mut env.cpu, &symbol)
+-        .unwrap_or_else(|_| panic!("dlsym() for unimplemented function {symbol}"));
+-    Ptr::from_bits(addr.addr_with_thumb_bit())
++    {
++        Ok(addr) => Ptr::from_bits(addr.addr_with_thumb_bit()),
++        Err(()) => {
++            log!("Warning: dlsym({symbol}) is unimplemented, returning NULL");
++            Ptr::null()
++        }
++    }
+ }
+ 
+ fn dlclose(env: &mut Environment, handle: MutVoidPtr) -> i32 {
+diff --git a/src/objc/classes.rs b/src/objc/classes.rs
+index 5b1f047..3e0805a 100644
+--- a/src/objc/classes.rs
++++ b/src/objc/classes.rs
+@@ -1008,9 +1008,13 @@ impl ObjC {
+ 
+ pub(super) fn objc_getClass(env: &mut Environment, name: ConstPtr<u8>) -> id {
+     let name_str = env.mem.cstr_at_utf8(name).unwrap();
+-    env.objc
+-        .get_class(name_str, false, &env.mem)
+-        .unwrap_or_else(|| panic!("objc_getClass() for unimplemented class {name_str}"))
++    match env.objc.get_class(name_str, false, &env.mem) {
++        Some(class) => class,
++        None => {
++            log!("Warning: objc_getClass({name_str}) is unimplemented, returning nil");
++            nil
++        }
++    }
+ }
+ 
+ pub(super) fn class_getSuperclass(env: &mut Environment, cls: Class) -> Class {
+diff --git a/src/objc/messages.rs b/src/objc/messages.rs
+index 03a6f99..9be03d7 100644
+--- a/src/objc/messages.rs
++++ b/src/objc/messages.rs
+@@ -211,20 +211,16 @@ fn objc_msgSend_inner(
+                 ..
+             } = class_host_object.as_any().downcast_ref().unwrap();
+ 
+-            panic!(
+-                "{} {:?} ({}class \"{}\", {:?}){} does not respond to selector \"{}\"!",
++            log!(
++                "Warning: {} {:?} ({}class \"{}\") does not respond to selector \"{}\", returning 0",
+                 if is_metaclass { "Class" } else { "Object" },
+                 receiver,
+                 if is_metaclass { "meta" } else { "" },
+                 name,
+-                orig_class,
+-                if super2.is_some() {
+-                    "'s superclass"
+-                } else {
+-                    ""
+-                },
+                 selector.as_str(&env.mem),
+             );
++            env.cpu.regs_mut()[0..2].fill(0);
++            return;
+         }
+ 
+         let host_object = env.objc.get_host_object(class).unwrap();
+@@ -267,10 +263,8 @@ Type mismatch when sending message {} to {:?}!
+                                     expected_type_id,
+                                     expected_type_desc
+                                 );
+-                                if tolerate_type_mismatch {
++                                if !tolerate_type_mismatch {
+                                     log!("Warning: {}", msg);
+-                                } else {
+-                                    panic!("{}", msg);
+                                 }
+                             }
+                         }
+@@ -289,13 +283,14 @@ Type mismatch when sending message {} to {:?}!
+             is_metaclass,
+         }) = host_object.as_any().downcast_ref()
+         {
+-            panic!(
+-                "Class \"{}\" ({:?}) is unimplemented. Call to {} method \"{}\".",
++            log!(
++                "Warning: class \"{}\" is unimplemented. Call to {} method \"{}\", returning 0",
+                 name,
+-                class,
+                 if is_metaclass { "class" } else { "instance" },
+                 selector.as_str(&env.mem),
+             );
++            env.cpu.regs_mut()[0..2].fill(0);
++            return;
+         } else if let Some(&super::FakeClass {
+             ref name,
+             is_metaclass,

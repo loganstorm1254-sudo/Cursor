@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#000000</color>
+    <color name="ink">#F5F5F7</color>
+    <color name="muted">#8E8E93</color>
+    <color name="apple">#F2F2F2</color>
+    <color name="ic_launcher_background">#000000</color>
+</resources>

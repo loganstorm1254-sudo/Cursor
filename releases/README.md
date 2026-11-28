@@ -7,6 +7,7 @@
 | [`NotifySender.apk`](NotifySender.apk) | Notify: phone that should **send** notifications (Bluetooth only) |
 | [`Walkie.apk`](Walkie.apk) | **Walkie-talkie** — install on any number of phones, works over internet on any network |
 | [`NovaAI.apk`](NovaAI.apk) | **Nova AI** — your own AI trained from scratch + Wikipedia lookups, unlocks with your master API key |
+| [`emu.apk`](emu.apk) | **emu** — play unencrypted early iPhone and iPod touch IPAs. Emu Bird is included |
 | [`NovaAI-Windows.zip`](NovaAI-Windows.zip) | **Nova AI for Windows** — unzip, double-click `NovaAI.exe`, chat in your browser |
 | [`Reel-Windows.zip`](Reel-Windows.zip) | **Reel** — Wi‑Fi movie stream from `D:\Movies` (MKV/MP4). Unzip, double-click `Reel.bat` |
 
@@ -28,6 +29,12 @@
 1. `Walkie.apk` on every phone — 2 or 20, doesn't matter. Phones can be **anywhere** — mobile data or different Wi-Fi, they just need internet.
 2. All phones: type the **same PIN** (4+ digits) → **Connect** → allow microphone.
 3. The screen counts the other devices on the channel → **hold the big button** to talk.
+
+### emu (early iPhone / iPod IPAs)
+
+1. Install `emu.apk` (Android 8+).
+2. Open **emu**. **Emu Bird** is already in the library — tap it to play. Tap the screen to flap.
+3. Other IPAs go in `Android/data/app.emu/files/ipas`, or use **Import IPA**. Unencrypted 32-bit apps that draw with UIKit or OpenGL ES are the ones that show up. FairPlay / App Store IPAs are refused.
 
 ### Nova AI (your own AI)
 

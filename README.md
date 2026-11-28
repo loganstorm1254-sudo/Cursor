@@ -63,6 +63,14 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 3. Phone A: **Notify Receiver** → allow permissions → **Start**.
 4. Phone B: **Link receiver** once → type a message → **Send**.
 
+## S23 Debug — Galaxy S23 Ultra debug menu
+
+Reboot, recovery, download mode (Odin), Samsung service menus (`*#0*#`, `*#*#4636#*#*`, and the rest), refresh-rate locks, developer toggles, and a full device report (One UI, Knox bit, battery, storage).
+
+Reboot / recovery / download need **root**. The on-screen power menu, screenshot, and lock work without root after you turn on **S23 Debug** in Accessibility.
+
+Project: [`S23Debug/`](S23Debug/) · Ready APK: [`releases/S23Debug.apk`](releases/S23Debug.apk) · Docs: [`S23Debug/README.md`](S23Debug/README.md)
+
 ---
 
 ## `bot3.py` — Nova on Discord (your own AI as a bot)

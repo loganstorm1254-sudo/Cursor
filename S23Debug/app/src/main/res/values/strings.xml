@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">S23 Debug</string>
+    <string name="accessibility_desc">Lets S23 Debug open the power menu, take a screenshot, and lock the screen. It does not read what is on screen.</string>
+    <string name="filter_hint">Filter</string>
+</resources>

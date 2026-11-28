@@ -3,6 +3,7 @@
 | File | What it is |
 |------|------------|
 | [`Seekara.apk`](Seekara.apk) | The **Seekara** app — browse [seekara.pt](https://www.seekara.pt/) (needs internet) |
+| [`S23Debug.apk`](S23Debug.apk) | **S23 Debug** — Galaxy S23 Ultra debug menu: reboot, recovery, download mode, Samsung service menus, device report |
 | [`NotifyReceiver.apk`](NotifyReceiver.apk) | Notify: phone that should **get** notifications (Bluetooth only) |
 | [`NotifySender.apk`](NotifySender.apk) | Notify: phone that should **send** notifications (Bluetooth only) |
 | [`Walkie.apk`](Walkie.apk) | **Walkie-talkie** — install on any number of phones, works over internet on any network |
@@ -41,6 +42,17 @@
 2. Double-click **`NovaAI.exe`**.
 3. Your browser opens the chat page. Unlock with `sk-nova-m00ny4xe` (or the long key in `MASTER_KEY.txt`).
 4. First run downloads the model (~11 MB); after that it works offline. Leave the console window open while you chat.
+
+### S23 Debug (Galaxy S23 Ultra)
+
+1. Install `S23Debug.apk`.
+2. **Power** reboots the phone. Recovery, download mode, and the other power actions need root (Magisk or KernelSU). Without root, use **Power menu** after turning on **S23 Debug** under Accessibility.
+3. **Samsung** opens the hardware test and the other service menus. If a menu only fills the dialer, tap call.
+4. Refresh rate, show taps, and pointer location ask for **Modify system settings**. USB debugging and animations need:
+
+```bash
+adb shell pm grant com.s23debug.menu android.permission.WRITE_SECURE_SETTINGS
+```
 
 ### Reel (Wi‑Fi movies from D:\Movies)
 

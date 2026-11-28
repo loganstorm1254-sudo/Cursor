@@ -63,7 +63,7 @@ class LibraryActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) }
         })
         title.addView(TextView(this).apply {
-            text = "emu 30"
+            text = "emu 31"
             setTextColor(0xFFF5F5F7.toInt())
             textSize = 34f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)

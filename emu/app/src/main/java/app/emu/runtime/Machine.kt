@@ -955,9 +955,20 @@ class Machine(val ipa: IpaContents) {
             }
             null -> {
                 val cls = className(self)
-                if (missed.add("$cls $name")) note("missing $cls $name")
-                if (name.startsWith("set") || name == "init" || name.startsWith("init")) cpu.r[0] = self
-                else if (!stret) cpu.r[0] = 0
+                if (name == "setWindow:") installWindow(self, cpu.r[2])
+                else if (name == "window") cpu.r[0] = props[self]?.get("window") ?: keyWindow
+                else if (name == "setRootViewController:") {
+                    roots[self] = cpu.r[2]
+                    appear(cpu.r[2])
+                } else if (isAdClass(cls)) {
+                    cpu.r[0] = if (name.startsWith("is") || name.startsWith("can") || name.startsWith("has")) 0 else self
+                } else {
+                    if (missed.add("$cls $name")) note("missing $cls $name")
+                    if (!(name.startsWith("set") || name == "init" || name.startsWith("init")) && !stret) cpu.r[0] = 0
+                }
+                if (name.startsWith("set") || name == "init" || name.startsWith("init") || name == "window") {
+                    if (name != "window") cpu.r[0] = self
+                }
                 cpu.returnToCaller()
             }
         }
@@ -1469,6 +1480,18 @@ class Machine(val ipa: IpaContents) {
 
     private fun view(p: Int) = views.getOrPut(p) { ViewState() }
 
+    private fun installWindow(owner: Int, win: Int) {
+        if (win == 0) return
+        props.getOrPut(owner) { HashMap() }["window"] = win
+        keyWindow = win
+        appear(roots[win] ?: 0)
+    }
+
+    private fun isAdClass(name: String): Boolean {
+        if (name.contains("AppController") || name.contains("AppDelegate") || name.contains("Director")) return false
+        return name.startsWith("GAD") || name.startsWith("AdMob") || name.contains("Interstitial") || name.contains("AdView")
+    }
+
     private fun note(line: String) {
         if (log.length < 4000) log.append(line).append('\n')
     }
@@ -1527,6 +1550,14 @@ class Machine(val ipa: IpaContents) {
         on(Ids.NSObject, "valueForKey:") { cpu.r[0] = readKey(cpu.r[0], readString(cpu.r[2])) }
         on(Ids.NSObject, "setValue:forUndefinedKey:") { }
         on(Ids.NSObject, "valueForUndefinedKey:") { cpu.r[0] = 0 }
+        on(Ids.NSObject, "setWindow:") { installWindow(cpu.r[0], cpu.r[2]) }
+        on(Ids.NSObject, "window") { cpu.r[0] = props[cpu.r[0]]?.get("window") ?: keyWindow }
+        on(Ids.NSObject, "setView:") { props.getOrPut(cpu.r[0]) { HashMap() }["view"] = cpu.r[2] }
+        on(Ids.NSObject, "view") { cpu.r[0] = props[cpu.r[0]]?.get("view") ?: 0 }
+        on(Ids.NSObject, "setRootViewController:") {
+            roots[cpu.r[0]] = cpu.r[2]
+            appear(cpu.r[2])
+        }
         onClass(Ids.NSNull, "null") {
             if (nsNull == 0) nsNull = allocHost(Ids.NSNull)
             cpu.r[0] = nsNull

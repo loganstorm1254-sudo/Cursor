@@ -1206,12 +1206,12 @@ class ArmCpu(val mem: Memory) {
             vldrStr(hw1, hw2, insn, (hw1 and 0x10) != 0)
             return true
         }
-        if ((hw1 and 0xFE00) == 0xEC00 && (hw1 and 0x20) != 0 && (hw2 and 0xE00) == 0xA00) {
-            vldmStm(hw1, hw2, insn)
+        if ((hw1 and 0xFFE0) == 0xEC40 && (hw2 and 0xFD0) == 0xB10) {
+            vmovDouble(hw1, hw2)
             return true
         }
-        if ((hw1 and 0xFF00) == 0xEC00 && (hw2 and 0xFF0) == 0xB10) {
-            vmovDouble(hw1, hw2)
+        if ((hw1 and 0xFE00) == 0xEC00 && (hw2 and 0xE00) == 0xA00) {
+            vldmStm(hw1, hw2, insn)
             return true
         }
         if ((hw1 and 0xFF00) != 0xEE00) return false
@@ -1219,7 +1219,7 @@ class ArmCpu(val mem: Memory) {
             n = fn; z = fz; c = fc; v = fv
             return true
         }
-        if ((hw2 and 0xFF0) == 0xA10 && (hw1 and 0xFEF0) == 0xEE00) {
+        if ((hw1 and 0xFFE0) == 0xEE00 && (hw2 and 0xF7F) == 0xA10) {
             val sn = ((hw1 and 0xF) shl 1) or ((hw2 shr 7) and 1)
             val rt = (hw2 shr 12) and 0xF
             if ((hw1 and 0x10) != 0) r[rt] = s[sn].toRawBits() else s[sn] = Float.fromBits(r[rt])

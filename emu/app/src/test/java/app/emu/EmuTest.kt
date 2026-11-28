@@ -322,6 +322,38 @@ class EmuTest {
     }
 
     @Test
+    fun vmovReachesHighDoubles() {
+        val into = thumb(hw(0xec41, 0x1b30, 0x4770)) { it.r[1] = 0x11223344 }
+        assertNull(into.halt)
+        assertEquals(lanes(0x11223344, 0x11223344), into.getD(16).toRawBits())
+        val back = thumb(hw(0xec53, 0x2b30, 0x4770)) {
+            it.setD(16, Double.fromBits(lanes(0x11111111, 0x22222222)))
+        }
+        assertNull(back.halt)
+        assertEquals(0x11111111, back.r[2])
+        assertEquals(0x22222222, back.r[3])
+        val odd = thumb(hw(0xee00, 0x0a90, 0xee10, 0x0a90, 0x4770)) { it.r[0] = 0x3F800000 }
+        assertNull(odd.halt)
+        assertEquals(1f, odd.getS(1))
+        assertEquals(0x3F800000, odd.r[0])
+        val block = thumb(hw(0xec91, 0x0b04, 0x4770)) {
+            it.r[1] = 0x3000
+            le(it.mem, 0x3000, 0x11111111)
+            le(it.mem, 0x3004, 0x22222222)
+            le(it.mem, 0x3008, 0x33333333)
+            le(it.mem, 0x300C, 0x44444444)
+        }
+        assertNull(block.halt)
+        assertEquals(lanes(0x11111111, 0x22222222), block.getD(0).toRawBits())
+        assertEquals(lanes(0x33333333, 0x44444444), block.getD(1).toRawBits())
+        assertEquals(0x3000, block.r[1])
+    }
+
+    private fun le(mem: Memory, addr: Int, value: Int) {
+        mem.write32(addr, value)
+    }
+
+    @Test
     fun neonVmovClearsQ8() {
         val cpu = thumb(hw(0xefc0, 0x0050, 0x4770))
         assertNull(cpu.halt)

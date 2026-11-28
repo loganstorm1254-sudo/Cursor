@@ -925,7 +925,7 @@ class Machine(val ipa: IpaContents) {
                         !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
                     }
                 } ?: "waiting for a frame"
-                "20 · Running ${ipa.displayName} — $hint"
+                "21 · Running ${ipa.displayName} — $hint"
             }
         }
     }

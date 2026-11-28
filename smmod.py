@@ -10,13 +10,13 @@
 # - On trigger: punish, wipe server structure, restore from backup, then re-backup
 # Free: sticky, polls, reminders, basic XP, economy, AI image generation, emoji steal, Oval /code, decoy channel, music
 # Premium: temprole, autoresponder, invite tracker
-# Music: /music song name (SoundCloud first — works on VPS) + control panel
+# Music: /music song name → original YouTube + volume panel
 # ============================================================
 
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music13"
+BEACON_BUILD = "2026-11-28-music14"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -2515,7 +2515,7 @@ On trigger:
 `/dirt` or `*dirt` - DIRT.
 `/generate` or `*generate <prompt>` - Cartoon AI image (moderated). Example: astronaut cat.
 `/code` or `*code <paste your code>` - Oval Coder finds errors and returns a fixed version.
-`/music` or `*music <song name>` - Play music in voice (SoundCloud). Control panel: Skip / Pause / Resume / Stop / Queue.
+`/music` or `*music <song name>` - Play original YouTube track. Panel: Skip / Pause / Resume / Stop / Queue / Vol − / Vol +.
 `/emojisteal` — **paste** a custom emoji (User App works in any server). Or type a name if Beacon is in that server. Right-click message → Apps → Steal emojis.
 
 """
@@ -6131,14 +6131,29 @@ _BAD_TITLE_BITS = (
     "piano only",
     "1 hour",
     "10 hour",
-    "lofi remix",
+    "lofi",
     "cover by",
+    "cover -",
+    "(cover)",
+    "remix",
+    " edit",
+    "edit)",
+    "(edit",
+    "mashup",
+    "tiktok",
+    "short version",
+    "clip",
+    "live performance",
+    "live at",
+    "fan made",
+    "fanmade",
 )
 
 
-def _track_score(title: str, duration, query: str) -> float:
-    """Prefer real song lengths; demote previews/remixes/hour-loops."""
+def _track_score(title: str, duration, query: str, uploader: str = "") -> float:
+    """Prefer original/official YouTube uploads; demote edits/remixes."""
     title_l = (title or "").lower()
+    up_l = (uploader or "").lower()
     q = (query or "").lower()
     try:
         dur = float(duration or 0)
@@ -6146,72 +6161,92 @@ def _track_score(title: str, duration, query: str) -> float:
         dur = 0.0
     score = 0.0
 
-    # Typical single: ~2.5–5.5 minutes
     if 150 <= dur <= 360:
         score += 80
     elif 120 <= dur < 150 or 360 < dur <= 480:
-        score += 45
+        score += 40
     elif 90 <= dur < 120:
-        score += 10
-    elif 0 < dur < 60:
-        score -= 120  # almost always a preview clip
-    elif dur > 900:
-        score -= 50  # long mix / 1hr upload
+        score += 5
+    elif 0 < dur < 70:
+        score -= 150
+    elif dur > 600:
+        score -= 40
 
-    allow_remix = any(x in q for x in ("remix", "nightcore", "slowed", "cover", "bootleg"))
-    if not allow_remix:
+    allow_alt = any(
+        x in q for x in ("remix", "nightcore", "slowed", "cover", "bootleg", "edit", "live")
+    )
+    if not allow_alt:
         for bit in _BAD_TITLE_BITS:
             if bit in title_l:
-                score -= 35
+                score -= 60
 
     for word in q.split():
         if len(word) > 2 and word in title_l:
-            score += 6
+            score += 8
 
-    # Light preference for "official" / artist uploads
-    if "official" in title_l:
-        score += 15
-    if "audio" in title_l and "official" in title_l:
-        score += 10
+    if "official audio" in title_l:
+        score += 55
+    elif "official video" in title_l or "official music video" in title_l:
+        score += 50
+    elif "official" in title_l:
+        score += 30
+    if title_l.endswith(" topic") or " - topic" in up_l or up_l.endswith(" - topic"):
+        score += 45  # YouTube Music artist Topic channels = OG audio
+    if "vevo" in up_l:
+        score += 35
     return score
 
 
-def _piped_search_candidates(query: str, limit: int = 10) -> list:
-    """Return ranked Piped video candidates: {id,title,duration}."""
+def _piped_search_candidates(query: str, limit: int = 12) -> list:
+    """Return ranked YouTube candidates via Piped (OG / official preferred)."""
     errors = []
-    q = urllib.parse.quote(query)
+    # Bias search toward originals, then plain query
+    search_terms = [
+        f"{query} official audio",
+        f"{query} official video",
+        query,
+    ]
     for base in _PIPED_APIS:
+        merged = []
+        seen = set()
         try:
-            data = _http_json(f"{base.rstrip('/')}/search?q={q}&filter=videos")
-            items = data.get("items") or []
-            out = []
-            for item in items:
-                if item.get("type") and item.get("type") not in ("stream", "video"):
+            for term in search_terms:
+                q = urllib.parse.quote(term)
+                try:
+                    data = _http_json(
+                        f"{base.rstrip('/')}/search?q={q}&filter=videos", timeout=8.0
+                    )
+                except Exception:
                     continue
-                vid = _extract_youtube_id(item.get("url") or "")
-                if not vid:
-                    continue
-                out.append(
-                    {
-                        "id": vid,
-                        "title": item.get("title") or "",
-                        "duration": item.get("duration"),
-                        "webpage_url": f"https://www.youtube.com/watch?v={vid}",
-                    }
-                )
-                if len(out) >= limit:
-                    break
-            if out:
-                out.sort(
-                    key=lambda c: _track_score(c["title"], c.get("duration"), query),
-                    reverse=True,
-                )
-                return out
-            raise RuntimeError("no video results")
+                for item in data.get("items") or []:
+                    if item.get("type") and item.get("type") not in ("stream", "video"):
+                        continue
+                    vid = _extract_youtube_id(item.get("url") or "")
+                    if not vid or vid in seen:
+                        continue
+                    seen.add(vid)
+                    merged.append(
+                        {
+                            "id": vid,
+                            "title": item.get("title") or "",
+                            "duration": item.get("duration"),
+                            "uploader": item.get("uploaderName") or "",
+                            "webpage_url": f"https://www.youtube.com/watch?v={vid}",
+                        }
+                    )
+            if not merged:
+                raise RuntimeError("no video results")
+            merged.sort(
+                key=lambda c: _track_score(
+                    c["title"], c.get("duration"), query, c.get("uploader") or ""
+                ),
+                reverse=True,
+            )
+            return merged[:limit]
         except Exception as e:
             errors.append(f"{base}: {e}")
             continue
-    raise RuntimeError("Piped search failed: " + " | ".join(errors[-3:]))
+    raise RuntimeError("Piped/YouTube search failed: " + " | ".join(errors[-3:]))
 
 
 def _soundcloud_resolve(query: str) -> dict:
@@ -6298,7 +6333,7 @@ def _soundcloud_resolve(query: str) -> dict:
 
 
 def _resolve_track_sync(query: str) -> dict:
-    """Resolve a full-length track. Prefer Piped/YouTube, then ranked SoundCloud."""
+    """Resolve original YouTube songs (official/OG). Fast Piped path first."""
     query = (query or "").strip()
     if not query:
         raise ValueError("empty query")
@@ -6312,104 +6347,71 @@ def _resolve_track_sync(query: str) -> dict:
     errors = []
     cookies = _youtube_cookies_path()
 
-    # Direct SoundCloud link
     if is_sc:
         return _soundcloud_resolve(query)
 
-    # 1) YouTube via cookies (most reliable full songs when present)
-    if cookies:
-        try:
-            target = (
-                f"https://www.youtube.com/watch?v={video_id}"
-                if video_id
-                else (query if is_yt else f"ytsearch5:{query}")
-            )
-            if target.startswith("ytsearch"):
-                # Rank ytsearch hits by duration/title before committing
-                with yt_dlp.YoutubeDL({**_ydl_base_opts(), "extract_flat": "in_playlist"}) as ydl:
-                    info = ydl.extract_info(target, download=False)
-                    entries = [e for e in (info.get("entries") or []) if e]
-                    entries.sort(
-                        key=lambda e: _track_score(e.get("title"), e.get("duration"), query),
-                        reverse=True,
-                    )
-                    last = None
-                    for e in entries[:6]:
-                        page = e.get("webpage_url") or e.get("url")
-                        if not page:
-                            continue
-                        try:
-                            return _ydl_extract_with_fallbacks(page, need_stream=True)
-                        except Exception as ex:
-                            last = ex
-                    if last:
-                        raise last
-            return _ydl_extract_with_fallbacks(
-                f"https://www.youtube.com/watch?v={video_id}" if video_id else query,
-                need_stream=True,
-            )
-        except Exception as e:
-            errors.append(f"yt-dlp+cookies: {e}")
+    # 1) Piped YouTube — search "official audio/video", rank OG hits
+    try:
+        if video_id:
+            return _piped_streams(video_id)
+        candidates = _piped_search_candidates(query)
+        last = None
+        for c in candidates[:6]:
+            # Skip obvious edits even if ranked mid
+            title_l = (c.get("title") or "").lower()
+            if not any(x in query.lower() for x in ("remix", "edit", "cover", "slowed")):
+                if any(b in title_l for b in ("remix", " edit", "(edit", "slowed", "nightcore", "tiktok")):
+                    continue
+            try:
+                meta = _piped_streams(c["id"])
+                try:
+                    if meta.get("duration") and float(meta["duration"]) < 70:
+                        continue
+                except Exception:
+                    pass
+                return meta
+            except Exception as e:
+                last = e
+                continue
+        raise RuntimeError(str(last) if last else "no candidates")
+    except Exception as e:
+        errors.append(f"youtube/piped: {e}")
 
-    # 2) Piped YouTube — full videos when the API is up
-    if not is_sc:
+    # 2) yt-dlp YouTube (cookies = most reliable on Contabo)
+    if cookies or is_yt:
         try:
             if video_id:
-                candidates = [
-                    {
-                        "id": video_id,
-                        "title": query,
-                        "duration": None,
-                        "webpage_url": f"https://www.youtube.com/watch?v={video_id}",
-                    }
-                ]
-            else:
-                candidates = _piped_search_candidates(query)
-            last = None
-            for c in candidates[:8]:
-                try:
-                    meta = _piped_streams(c["id"])
-                    # Prefer full-length
+                return _ydl_extract_with_fallbacks(
+                    f"https://www.youtube.com/watch?v={video_id}", need_stream=True
+                )
+            with yt_dlp.YoutubeDL({**_ydl_base_opts(), "extract_flat": "in_playlist"}) as ydl:
+                info = ydl.extract_info(f"ytsearch8:{query} official audio", download=False)
+                entries = [e for e in (info.get("entries") or []) if e]
+                entries.sort(
+                    key=lambda e: _track_score(
+                        e.get("title"), e.get("duration"), query, e.get("channel") or ""
+                    ),
+                    reverse=True,
+                )
+                last = None
+                for e in entries[:5]:
+                    page = e.get("webpage_url") or e.get("url")
+                    if not page:
+                        continue
                     try:
-                        if meta.get("duration") and float(meta["duration"]) < 70:
-                            continue
-                    except Exception:
-                        pass
-                    return meta
-                except Exception as e:
-                    last = e
-                    continue
-            raise RuntimeError(str(last) if last else "no candidates")
+                        return _ydl_extract_with_fallbacks(page, need_stream=True)
+                    except Exception as ex:
+                        last = ex
+                if last:
+                    raise last
+                raise RuntimeError("no yt results")
         except Exception as e:
-            errors.append(f"piped: {e}")
+            errors.append(f"yt-dlp: {e}")
 
-    # 3) Ranked SoundCloud (skip 30s previews / DRM)
-    if not is_yt:
-        try:
-            return _soundcloud_resolve(query)
-        except Exception as e:
-            errors.append(f"soundcloud: {e}")
-
-    # 4) Last-ditch yt-dlp YouTube without cookies
-    try:
-        target = (
-            f"https://www.youtube.com/watch?v={video_id}"
-            if video_id
-            else (query if is_yt else f"ytsearch1:{query}")
-        )
-        return _ydl_extract_with_fallbacks(target, need_stream=True)
-    except Exception as e:
-        errors.append(f"yt-dlp: {e}")
-
-    if is_yt:
-        raise RuntimeError(
-            "That YouTube link is blocked on this VPS.\n"
-            "Owner can drop cookies with `*ytcookies` + attach file, "
-            "or use `*music song name`."
-        )
     raise RuntimeError(
-        "Couldn't find a full-length playable track. Try a more specific song name.\n"
-        + _cookies_help_text()
+        "Couldn't find the original YouTube track.\n"
+        "Owner: `*ytcookies` + attach cookies.txt makes this reliable.\n"
+        + " | ".join(errors[-2:])
     )
 
 
@@ -6422,11 +6424,23 @@ class GuildMusicPlayer:
         self.panel_message_id = None
         self.manual_stop = False
         self.temp_file = None
+        self.volume = 1.0  # 0.1 .. 2.0
+        self.source = None  # PCMVolumeTransformer while playing
 
     def clear(self):
         self.queue.clear()
         self.current = None
+        self.source = None
         self._cleanup_temp()
+
+    def set_volume(self, volume: float) -> float:
+        self.volume = max(0.1, min(2.0, float(volume)))
+        if self.source is not None:
+            try:
+                self.source.volume = self.volume
+            except Exception:
+                pass
+        return self.volume
 
     def _cleanup_temp(self):
         path = self.temp_file
@@ -6622,39 +6636,38 @@ def _is_real_audio_file(path: str) -> bool:
         return False
 
 
-def _make_audio_source(file_path: str):
-    """Play a local audio file loud enough to hear in Discord VC."""
-    # Explicit PCM output — most reliable with discord.py + davey
-    source = discord.FFmpegPCMAudio(
-        file_path,
-        before_options=FFMPEG_BEFORE,
-        options="-vn -af volume=2.0",
+def _make_audio_source(path_or_url: str, volume: float = 1.0, is_url: bool = False):
+    """Build a volume-controllable PCM source from a file or stream URL."""
+    before = FFMPEG_BEFORE
+    if is_url:
+        # Avoid broken shlex headers — user_agent is enough for Piped proxies
+        before = (
+            "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin "
+            "-user_agent Mozilla/5.0"
+        )
+    pcm = discord.FFmpegPCMAudio(
+        path_or_url,
+        before_options=before,
+        options="-vn",
     )
-    return discord.PCMVolumeTransformer(source, volume=2.0)
+    return discord.PCMVolumeTransformer(pcm, volume=max(0.1, min(2.0, volume)))
 
 
 def _download_track_file(webpage_url: str, guild_id: int, expect_duration=None) -> str:
-    """Download full audio to disk with yt-dlp so ffmpeg reads a real local file."""
+    """Fast download (no mp3 re-encode) for fallback when streaming fails."""
     if yt_dlp is None:
         raise RuntimeError("yt-dlp not installed")
     os.makedirs(MUSIC_TMP_DIR, exist_ok=True)
     stamp = f"{guild_id}_{int(time.time())}_{secrets.token_hex(4)}"
     outtmpl = os.path.join(MUSIC_TMP_DIR, stamp + ".%(ext)s")
     opts = {
-        "format": "bestaudio/best",
+        "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "outtmpl": outtmpl,
-        "retries": 5,
-        "fragment_retries": 5,
-        "postprocessors": [
-            {
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }
-        ],
+        "retries": 3,
+        "fragment_retries": 3,
     }
     cookies = _youtube_cookies_path()
     if cookies:
@@ -6665,10 +6678,7 @@ def _download_track_file(webpage_url: str, guild_id: int, expect_duration=None) 
         if info is None:
             raise RuntimeError("Download returned nothing.")
         prepared = ydl.prepare_filename(info)
-        candidates = [
-            os.path.splitext(prepared)[0] + ".mp3",
-            prepared,
-        ]
+        candidates = [prepared]
         for name in os.listdir(MUSIC_TMP_DIR):
             if name.startswith(stamp):
                 candidates.append(os.path.join(MUSIC_TMP_DIR, name))
@@ -6678,27 +6688,18 @@ def _download_track_file(webpage_url: str, guild_id: int, expect_duration=None) 
                 path = cand
                 break
         if not path:
-            raise RuntimeError(
-                "Download did not produce a real audio file "
-                f"(got {[p for p in candidates if os.path.isfile(p)]})."
-            )
-
-        # Reject truncated downloads: ~192kbps => ~24000 bytes/sec; allow slack
+            raise RuntimeError("Download did not produce a real audio file.")
         try:
             dur = float(expect_duration or info.get("duration") or 0)
         except Exception:
             dur = 0.0
         size = os.path.getsize(path)
-        if dur >= 90:
-            min_bytes = int(dur * 10000)  # ~80kbps floor
-            if size < min_bytes:
-                try:
-                    os.remove(path)
-                except Exception:
-                    pass
-                raise RuntimeError(
-                    f"Download truncated ({size} bytes for {int(dur)}s). Trying another source."
-                )
+        if dur >= 90 and size < int(dur * 8000):
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+            raise RuntimeError(f"Download truncated ({size}B for {int(dur)}s).")
         return path
 
 
@@ -6762,6 +6763,9 @@ def music_panel_embed(track: dict, guild=None, status: str = "Playing") -> disco
         inline=True,
     )
     embed.add_field(name="Status", value=status, inline=True)
+    player = get_music_player(guild.id) if guild else None
+    vol_pct = int(round((player.volume if player else 1.0) * 100))
+    embed.add_field(name="Volume", value=f"{vol_pct}%", inline=True)
     if track.get("uploader"):
         embed.add_field(name="Channel", value=track["uploader"][:80], inline=True)
     if track.get("requester"):
@@ -6770,15 +6774,15 @@ def music_panel_embed(track: dict, guild=None, status: str = "Playing") -> disco
             value=f"<@{track['requester']}>",
             inline=True,
         )
-    player = get_music_player(guild.id) if guild else None
     qlen = len(player.queue) if player else 0
     embed.add_field(name="Queued", value=str(qlen), inline=True)
-    embed.set_footer(text="Use the buttons below to control playback")
+    src = track.get("_source") or "youtube"
+    embed.set_footer(text=f"Source: {src} · use buttons for playback / volume")
     return embed
 
 
 class MusicControlsView(discord.ui.View):
-    """Music control panel: Skip / Pause / Resume / Stop / Queue."""
+    """Music control panel: Skip / Pause / Resume / Stop / Queue + Volume."""
 
     def __init__(self, guild_id: int):
         super().__init__(timeout=600)
@@ -6801,7 +6805,7 @@ class MusicControlsView(discord.ui.View):
         except Exception:
             pass
 
-    @discord.ui.button(label="Skip", style=discord.ButtonStyle.primary, emoji="⏭️")
+    @discord.ui.button(label="Skip", style=discord.ButtonStyle.primary, emoji="⏭️", row=0)
     async def skip_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
 
@@ -6810,7 +6814,7 @@ class MusicControlsView(discord.ui.View):
 
         await do_music_skip(interaction.guild, send)
 
-    @discord.ui.button(label="Pause", style=discord.ButtonStyle.secondary, emoji="⏸️")
+    @discord.ui.button(label="Pause", style=discord.ButtonStyle.secondary, emoji="⏸️", row=0)
     async def pause_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
 
@@ -6820,7 +6824,7 @@ class MusicControlsView(discord.ui.View):
         await do_music_pause(interaction.guild, send)
         await self._refresh_panel(interaction, "Paused")
 
-    @discord.ui.button(label="Resume", style=discord.ButtonStyle.secondary, emoji="▶️")
+    @discord.ui.button(label="Resume", style=discord.ButtonStyle.secondary, emoji="▶️", row=0)
     async def resume_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
 
@@ -6830,7 +6834,7 @@ class MusicControlsView(discord.ui.View):
         await do_music_resume(interaction.guild, send)
         await self._refresh_panel(interaction, "Playing")
 
-    @discord.ui.button(label="Stop", style=discord.ButtonStyle.danger, emoji="⏹️")
+    @discord.ui.button(label="Stop", style=discord.ButtonStyle.danger, emoji="⏹️", row=0)
     async def stop_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
 
@@ -6851,7 +6855,7 @@ class MusicControlsView(discord.ui.View):
         except Exception:
             pass
 
-    @discord.ui.button(label="Queue", style=discord.ButtonStyle.success, emoji="🎶")
+    @discord.ui.button(label="Queue", style=discord.ButtonStyle.success, emoji="🎶", row=0)
     async def queue_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer()
 
@@ -6859,6 +6863,28 @@ class MusicControlsView(discord.ui.View):
             await self._followup(interaction, content=content, embed=embed)
 
         await do_music_queue(interaction.guild, send)
+
+    @discord.ui.button(label="Vol −", style=discord.ButtonStyle.secondary, emoji="🔉", row=1)
+    async def vol_down_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
+        player = get_music_player(self.guild_id)
+        vol = player.set_volume(player.volume - 0.15)
+        await self._refresh_panel(
+            interaction,
+            "Paused" if (interaction.guild and interaction.guild.voice_client and interaction.guild.voice_client.is_paused()) else "Playing",
+        )
+        await self._followup(interaction, content=f"🔉 Volume: **{int(round(vol * 100))}%**")
+
+    @discord.ui.button(label="Vol +", style=discord.ButtonStyle.secondary, emoji="🔊", row=1)
+    async def vol_up_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
+        player = get_music_player(self.guild_id)
+        vol = player.set_volume(player.volume + 0.15)
+        await self._refresh_panel(
+            interaction,
+            "Paused" if (interaction.guild and interaction.guild.voice_client and interaction.guild.voice_client.is_paused()) else "Playing",
+        )
+        await self._followup(interaction, content=f"🔊 Volume: **{int(round(vol * 100))}%**")
 
 
 async def music_play_current(guild_id: int):
@@ -6878,64 +6904,23 @@ async def music_play_current(guild_id: int):
     player.manual_stop = False
     track = player.queue.pop(0)
     player.current = track
+    player.source = None
     player._cleanup_temp()
     ch = bot.get_channel(player.text_channel_id) if player.text_channel_id else None
 
-    if ch:
-        try:
-            await ch.send(f"⬇️ Downloading **{track.get('title', 'track')}**…")
-        except Exception:
-            pass
-
+    # Refresh stream URL (Piped/YouTube) — start playing ASAP, no slow re-encode
+    stream = track.get("stream_url")
     try:
-        # Download to a real file first — streaming CDN URLs often show
-        # green "speaking" with silence on Contabo/VPS networks.
-        local_file = await download_track_file(
-            track["webpage_url"], guild_id, expect_duration=track.get("duration")
-        )
-        player.temp_file = local_file
-        track["local_file"] = local_file
+        stream = await youtube_refresh_stream(track["webpage_url"])
+        track["stream_url"] = stream
     except Exception as e:
-        # Truncated / DRM preview — try one alternate full-length source
-        alt_err = None
-        try:
-            title = track.get("title") or ""
-            if title and "soundcloud.com" not in (track.get("webpage_url") or ""):
-                if ch:
-                    try:
-                        await ch.send("⚠️ Incomplete download — trying another full track…")
-                    except Exception:
-                        pass
-                alt = await asyncio.to_thread(_soundcloud_resolve, title)
-                local_file = await download_track_file(
-                    alt["webpage_url"], guild_id, expect_duration=alt.get("duration")
-                )
-                track.update(
-                    {
-                        "title": alt.get("title") or track.get("title"),
-                        "webpage_url": alt["webpage_url"],
-                        "duration": alt.get("duration"),
-                        "thumbnail": alt.get("thumbnail"),
-                        "uploader": alt.get("uploader"),
-                        "stream_url": alt.get("stream_url"),
-                    }
-                )
-                player.temp_file = local_file
-                track["local_file"] = local_file
-            else:
-                raise
-        except Exception as e2:
-            alt_err = e2
-            if ch:
-                try:
-                    await ch.send(
-                        f"❌ Couldn't download **{track.get('title', 'track')}**: `{e}`"
-                        + (f" / alt `{alt_err}`" if alt_err else "")
-                    )
-                except Exception:
-                    pass
-            await music_play_current(guild_id)
-            return
+        if ch:
+            try:
+                await ch.send(f"❌ Couldn't get stream for **{track.get('title', 'track')}**: `{e}`")
+            except Exception:
+                pass
+        await music_play_current(guild_id)
+        return
 
     def _after(error):
         async def _continue():
@@ -6949,6 +6934,7 @@ async def music_play_current(guild_id: int):
                     except Exception:
                         pass
             p = get_music_player(guild_id)
+            p.source = None
             p._cleanup_temp()
             if p.manual_stop:
                 p.manual_stop = False
@@ -6960,47 +6946,68 @@ async def music_play_current(guild_id: int):
         except Exception as exc:
             print("music after schedule failed:", exc)
 
-    try:
+    async def _start_source(path_or_url: str, is_url: bool):
         if vc.is_playing() or vc.is_paused():
             player.manual_stop = True
             vc.stop()
             await asyncio.sleep(0.15)
             player.manual_stop = False
-
         _ensure_opus_loaded()
-        source = _make_audio_source(local_file)
+        source = _make_audio_source(path_or_url, volume=player.volume, is_url=is_url)
+        player.source = source
         vc.play(source, after=_after)
+
+    try:
+        await _start_source(stream, is_url=True)
     except Exception as e:
-        player._cleanup_temp()
-        if ch:
-            try:
-                await ch.send(f"❌ FFmpeg play failed: `{e}`")
-            except Exception:
-                pass
-        await music_play_current(guild_id)
-        return
+        # Fast fallback: download original audio container (no mp3 convert)
+        try:
+            if ch:
+                try:
+                    await ch.send("⚠️ Stream blocked — fetching audio file…")
+                except Exception:
+                    pass
+            local_file = await download_track_file(
+                track["webpage_url"], guild_id, expect_duration=track.get("duration")
+            )
+            player.temp_file = local_file
+            await _start_source(local_file, is_url=False)
+        except Exception as e2:
+            player._cleanup_temp()
+            if ch:
+                try:
+                    await ch.send(f"❌ Play failed: `{e}` / `{e2}`")
+                except Exception:
+                    pass
+            await music_play_current(guild_id)
+            return
 
     await asyncio.sleep(1.0)
     if not vc.is_connected():
         return
     if not vc.is_playing() and not vc.is_paused() and player.current is track:
-        player._cleanup_temp()
-        if ch:
-            try:
-                await ch.send("❌ Audio stopped immediately. Try another song.")
-            except Exception:
-                pass
-        return
+        # Stream died instantly — one download retry
+        try:
+            local_file = await download_track_file(
+                track["webpage_url"], guild_id, expect_duration=track.get("duration")
+            )
+            player.temp_file = local_file
+            await _start_source(local_file, is_url=False)
+            await asyncio.sleep(0.8)
+        except Exception:
+            player._cleanup_temp()
+            if ch:
+                try:
+                    await ch.send("❌ Audio failed to start. Try another song.")
+                except Exception:
+                    pass
+            return
 
     if ch:
         try:
             view = MusicControlsView(guild_id)
             msg = await ch.send(
-                embed=music_panel_embed(
-                    track,
-                    guild,
-                    status="Playing — right-click Beacon → User Volume ⬆",
-                ),
+                embed=music_panel_embed(track, guild, status="Playing"),
                 view=view,
             )
             player.panel_message_id = msg.id
@@ -7012,9 +7019,9 @@ async def do_music_play(guild, author, channel, query, send):
     query = (query or "").strip()
     if not query:
         return await send(
-            "Usage: `*music <song name>` (easiest — no setup)\n"
-            "Also: SoundCloud links, or YouTube links if cookies are set.\n"
-            "Join a voice channel first. Control panel appears when it plays."
+            "Usage: `*music <song name>` — finds the **original YouTube** track.\n"
+            "Panel: Skip / Pause / Resume / Stop / Queue / Vol − / Vol +\n"
+            "Join a voice channel first."
         )
 
     try:
@@ -7022,7 +7029,7 @@ async def do_music_play(guild, author, channel, query, send):
     except Exception as e:
         return await send(f"❌ {e}")
 
-    await send(f"🔎 Searching for: `{query[:100]}`…")
+    await send(f"🔎 Searching YouTube for original: `{query[:100]}`…")
     try:
         info = await youtube_resolve(query)
     except Exception as e:
@@ -7038,6 +7045,7 @@ async def do_music_play(guild, author, channel, query, send):
         "uploader": info.get("uploader"),
         "requester": author.id,
         "stream_url": info.get("stream_url"),
+        "_source": info.get("_source") or "youtube",
     }
     player.queue.append(track)
 
@@ -7159,10 +7167,29 @@ async def music_cmd(ctx, *, query: str = None):
 async def music_setup_cmd(ctx):
     cookies = _youtube_cookies_path()
     await ctx.send(
-        "**Play:** `*music song name` — picks full-length Piped/SoundCloud tracks.\n"
-        f"**YouTube cookies:** {'loaded ✅' if cookies else 'not set'}\n"
-        "Owner can attach `cookies.txt` with `*ytcookies` for most reliable full YouTube songs."
+        "**Play:** `*music song name` — original YouTube track (official audio/video).\n"
+        "**Panel:** Skip / Pause / Resume / Stop / Queue / Vol − / Vol +\n"
+        f"**YouTube cookies:** {'loaded ✅' if cookies else 'not set'} "
+        "(owner: `*ytcookies` + attach file if search fails on this VPS)"
     )
+
+# Also allow *volume / *vol prefix
+@bot.command(name="volume", aliases=["vol"])
+async def volume_cmd(ctx, level: str = None):
+    player = get_music_player(ctx.guild.id) if ctx.guild else None
+    if player is None:
+        return await ctx.send("Not in a server.")
+    if level is None:
+        return await ctx.send(f"🔊 Volume: **{int(round(player.volume * 100))}%**")
+    raw = level.strip().rstrip("%")
+    try:
+        val = float(raw)
+    except Exception:
+        return await ctx.send("Usage: `*volume 80` (10–200)")
+    if val > 2.0:
+        val = val / 100.0
+    vol = player.set_volume(val)
+    await ctx.send(f"🔊 Volume set to **{int(round(vol * 100))}%**")
 
 
 @bot.command(name="ytcookies")
@@ -7190,8 +7217,8 @@ async def yt_cookies_cmd(ctx):
     )
 
 
-@tree.command(name="music", description="Play a song by name (SoundCloud) — control panel included")
-@app_commands.describe(song="Song name (easiest) or SoundCloud/YouTube URL")
+@tree.command(name="music", description="Play the original YouTube song + volume controls")
+@app_commands.describe(song="Song name (original/official) or YouTube URL")
 async def slash_music(interaction: discord.Interaction, song: str):
     await interaction.response.defer()
     await do_music_play(

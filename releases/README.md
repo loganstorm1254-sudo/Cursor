@@ -34,7 +34,7 @@
 
 1. Install `emu.apk` (Android 8+).
 2. Open **emu**. **Emu Bird** is already in the library — tap it to play. Tap the screen to flap.
-3. Other IPAs go in `Android/data/app.emu/files/ipas`, or use **Import IPA**. Unencrypted 32-bit UIKit apps are the ones that draw. FairPlay / App Store IPAs are refused.
+3. Other IPAs go in `Android/data/app.emu/files/ipas`, or use **Import IPA**. Unencrypted 32-bit apps that draw with UIKit or OpenGL ES are the ones that show up. FairPlay / App Store IPAs are refused.
 
 ### Nova AI (your own AI)
 

@@ -7,9 +7,9 @@ import app.emu.ipa.MachO
 import app.emu.ipa.Png
 
 /**
- * 32-bit early-iOS runtime: Thumb interpreter, Objective-C dispatch, and a
- * small UIKit. Enough to boot UIView / timer / touch IPAs. It does not
- * decrypt FairPlay and it does not rasterize OpenGL.
+ * 32-bit early-iOS runtime: Thumb interpreter, Objective-C dispatch, UIKit,
+ * and a software OpenGL ES 1.1 / 2.0 rasterizer for cocos2d sprite batches.
+ * It does not decrypt FairPlay.
  */
 class Machine(val ipa: IpaContents) {
     val mem = Memory()
@@ -52,6 +52,16 @@ class Machine(val ipa: IpaContents) {
     private var keyWindow = 0
     private var appDelegate = 0
     private var uiApp = 0
+    private val guestOrder = mutableListOf<Int>()
+    private var touchX = 0f
+    private var touchY = 0f
+    private var touchPhase = 0
+    private var touchSet = 0
+    private var touchObj = 0
+    private var touchView = 0
+    private var nextGlName = 1
+    private val shaderOk = HashSet<Int>()
+    private val programOk = HashSet<Int>()
 
     private val superOf = hashMapOf(
         Ids.UIWindow to Ids.UIView,
@@ -81,6 +91,7 @@ class Machine(val ipa: IpaContents) {
         Ids.NSData to Ids.NSObject,
         Ids.EAGLContext to Ids.NSObject,
         Ids.CAEAGLLayer to Ids.CALayer,
+        Ids.UITouch to Ids.NSObject,
         Ids.NSObject to 0
     )
 
@@ -112,7 +123,8 @@ class Machine(val ipa: IpaContents) {
         "NSSet" to Ids.NSSet,
         "NSData" to Ids.NSData,
         "EAGLContext" to Ids.EAGLContext,
-        "CAEAGLLayer" to Ids.CAEAGLLayer
+        "CAEAGLLayer" to Ids.CAEAGLLayer,
+        "UITouch" to Ids.UITouch
     )
 
     private val instanceMethods = HashMap<Int, MutableMap<String, () -> Unit>>()
@@ -160,12 +172,7 @@ class Machine(val ipa: IpaContents) {
         running = cpu.halt == null
         render()
         gles.copyTo(pixels)
-        val blank = pixels.all { (it and 0xFFFFFF) == 0 }
-        status = when {
-            cpu.halt != null -> cpu.halt!!
-            usedOpenGL && blank -> "This game draws with OpenGL and nothing reached the screen. App Store copies are also FairPlay-encrypted. Emu Bird in the library plays."
-            else -> "Running ${ipa.displayName}"
-        }
+        status = if (cpu.halt != null) cpu.halt!! else "Running ${ipa.displayName}"
     }
 
     fun tick() {
@@ -187,12 +194,28 @@ class Machine(val ipa: IpaContents) {
         gles.copyTo(pixels)
     }
 
-    fun touchDown(x: Int, y: Int) {
-        val del = appDelegate
-        if (del == 0) return
-        val isa = if (isHostObj(del)) objs[del] ?: 0 else mem.read32(del)
-        val imp = guest[isa]?.methods?.get("touchesBegan:withEvent:") ?: return
-        callGuest(imp, del, sel("touchesBegan:withEvent:"), 0, 0)
+    fun touchDown(x: Int, y: Int) = deliverTouch(x, y, "touchesBegan:withEvent:", 0)
+
+    fun touchMove(x: Int, y: Int) = deliverTouch(x, y, "touchesMoved:withEvent:", 1)
+
+    fun touchUp(x: Int, y: Int) = deliverTouch(x, y, "touchesEnded:withEvent:", 3)
+
+    private fun deliverTouch(x: Int, y: Int, name: String, phase: Int) {
+        if (!running) return
+        touchX = x.coerceIn(0, width).toFloat()
+        touchY = y.coerceIn(0, height).toFloat()
+        touchPhase = phase
+        val target = guestOrder.lastOrNull { obj ->
+            val isa = mem.read32(obj)
+            guest[isa]?.methods?.containsKey(name) == true
+        } ?: appDelegate.takeIf { del ->
+            val isa = if (isHostObj(del)) objs[del] ?: 0 else mem.read32(del)
+            guest[isa]?.methods?.containsKey(name) == true
+        } ?: return
+        touchView = target
+        ensureTouch()
+        val imp = lookup(target, name) ?: return
+        if (imp is GuestImp) callGuest(imp.addr, target, sel(name), touchSet, 0)
     }
 
     private fun invoke(target: Int, name: String) {
@@ -304,31 +327,164 @@ class Machine(val ipa: IpaContents) {
             "fclose" -> { files.remove(cpu.r[0]); cpu.r[0] = 0 }
             "ftell" -> cpu.r[0] = files[cpu.r[0]]?.pos ?: -1
             "fseek" -> cpu.r[0] = fseek(cpu.r[0], cpu.r[1], cpu.r[2])
-            "glClearColor" -> { gles.clearColor(cpu.getS(0), cpu.getS(1), cpu.getS(2), cpu.getS(3)); usedOpenGL = true }
-            "glClear" -> { gles.clear(cpu.r[0]); usedOpenGL = true }
-            "glGenTextures" -> { gles.genTextures(cpu.r[0], mem, cpu.r[1]); usedOpenGL = true }
-            "glBindTexture" -> { gles.bindTexture(cpu.r[1]); usedOpenGL = true }
-            "glTexImage2D" -> { gles.texImage(cpu.r[3], mem.read32(sp), mem, mem.read32(sp + 16)); usedOpenGL = true }
-            "glGenBuffers" -> gles.genBuffers(cpu.r[0], mem, cpu.r[1])
-            "glBindBuffer" -> gles.bindBuffer(cpu.r[0], cpu.r[1])
-            "glBufferData" -> gles.bufferData(cpu.r[0], mem, cpu.r[2], cpu.r[1])
-            "glEnableVertexAttribArray" -> gles.enableAttrib(cpu.r[0])
-            "glVertexAttribPointer" -> gles.attribPointer(
-                cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3] != 0, mem.read32(sp), mem.read32(sp + 4)
-            )
-            "glUniformMatrix4fv" -> gles.uniformMatrix(mem, cpu.r[3])
-            "glDrawArrays" -> { gles.drawArrays(cpu.r[0], cpu.r[1], cpu.r[2], mem); usedOpenGL = true }
-            "glDrawElements" -> { gles.drawElements(cpu.r[0], cpu.r[1], mem, cpu.r[3]); usedOpenGL = true }
-            "glGetError" -> cpu.r[0] = 0
-            "glCheckFramebufferStatus", "glCheckFramebufferStatusOES" -> cpu.r[0] = Gles.GL_FRAMEBUFFER_COMPLETE
-            "glGetString" -> cpu.r[0] = glCString
-            "glGetIntegerv" -> mem.write32(cpu.r[1], 2048)
             else -> {
-                if (name.startsWith("gl") || name.contains("EAGL") || name.contains("GLES")) usedOpenGL = true
-                else return false
+                if (name.startsWith("gl") || name.contains("EAGL") || name.contains("GLES")) {
+                    dispatchGl(name, sp)
+                    usedOpenGL = true
+                } else return false
             }
         }
         return true
+    }
+
+    private fun dispatchGl(name: String, sp: Int) {
+        fun f(reg: Int) = Float.fromBits(cpu.r[reg])
+        fun fs(offset: Int) = Float.fromBits(mem.read32(sp + offset))
+        when (name) {
+            "glClearColor" -> gles.clearColor(f(0), f(1), f(2), f(3))
+            "glClearColorf", "glClear" -> if (name == "glClear") gles.clear(cpu.r[0]) else gles.clearColor(f(0), f(1), f(2), f(3))
+            "glGenTextures" -> gles.genTextures(cpu.r[0], mem, cpu.r[1])
+            "glBindTexture" -> gles.bindTexture(cpu.r[1])
+            "glTexImage2D" -> gles.texImage(
+                cpu.r[3], mem.read32(sp), mem.read32(sp + 8), mem.read32(sp + 12), mem, mem.read32(sp + 16)
+            )
+            "glTexSubImage2D" -> gles.texSubImage(
+                cpu.r[2], cpu.r[3], mem.read32(sp), mem.read32(sp + 4),
+                mem.read32(sp + 8), mem.read32(sp + 12), mem, mem.read32(sp + 16)
+            )
+            "glTexParameteri", "glTexParameterf" -> Unit
+            "glPixelStorei" -> gles.pixelStore(cpu.r[1])
+            "glGenBuffers" -> gles.genBuffers(cpu.r[0], mem, cpu.r[1])
+            "glBindBuffer" -> gles.bindBuffer(cpu.r[0], cpu.r[1])
+            "glBufferData" -> gles.bufferData(cpu.r[0], mem, cpu.r[2], cpu.r[1])
+            "glBufferSubData" -> gles.bufferData(cpu.r[0], mem, cpu.r[2], cpu.r[1])
+            "glEnableVertexAttribArray" -> gles.enableAttrib(cpu.r[0])
+            "glDisableVertexAttribArray" -> gles.disableAttrib(cpu.r[0])
+            "glVertexAttribPointer" -> gles.attribPointer(
+                cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3] != 0, mem.read32(sp), mem.read32(sp + 4)
+            )
+            "glUniformMatrix4fv", "glUniformMatrix3fv" -> if (name.endsWith("4fv")) gles.uniformMatrix(mem, cpu.r[3])
+            "glDrawArrays" -> gles.drawArrays(cpu.r[0], cpu.r[1], cpu.r[2], mem)
+            "glDrawElements" -> gles.drawElements(cpu.r[0], cpu.r[1], cpu.r[2], mem, cpu.r[3])
+            "glViewport" -> gles.viewport(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "glScissor" -> gles.scissor(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "glEnable", "glEnableClientState" -> {
+                if (name.endsWith("ClientState")) gles.enableClient(cpu.r[0]) else gles.enable(cpu.r[0])
+            }
+            "glDisable", "glDisableClientState" -> {
+                if (name.endsWith("ClientState")) gles.disableClient(cpu.r[0]) else gles.disable(cpu.r[0])
+            }
+            "glBlendFunc" -> gles.blendFunc(cpu.r[0], cpu.r[1])
+            "glColor4f" -> gles.color4f(f(0), f(1), f(2), f(3))
+            "glColor4ub" -> gles.color4f(
+                (cpu.r[0] and 0xFF) / 255f, (cpu.r[1] and 0xFF) / 255f,
+                (cpu.r[2] and 0xFF) / 255f, (cpu.r[3] and 0xFF) / 255f
+            )
+            "glVertexPointer" -> gles.vertexPointer(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "glTexCoordPointer" -> gles.texCoordPointer(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "glColorPointer" -> gles.colorPointer(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "glMatrixMode" -> gles.matrixMode(cpu.r[0])
+            "glLoadIdentity" -> gles.loadIdentity()
+            "glOrthof", "glOrtho" -> gles.orthof(f(0), f(1), f(2), f(3), fs(0), fs(4))
+            "glLoadMatrixf" -> gles.loadMatrix(mem, cpu.r[0])
+            "glMultMatrixf" -> gles.multMatrix(mem, cpu.r[0])
+            "glTranslatef" -> gles.translate(f(0), f(1), f(2))
+            "glScalef" -> gles.scale(f(0), f(1), f(2))
+            "glRotatef" -> gles.rotate(f(0), f(1), f(2), f(3))
+            "glPushMatrix" -> gles.pushMatrix()
+            "glPopMatrix" -> gles.popMatrix()
+            "glGetError" -> cpu.r[0] = 0
+            "glCheckFramebufferStatus", "glCheckFramebufferStatusOES" -> cpu.r[0] = Gles.GL_FRAMEBUFFER_COMPLETE
+            "glGetString" -> cpu.r[0] = glString(cpu.r[0])
+            "glGetIntegerv", "glGetFloatv" -> glGet(name, cpu.r[0], cpu.r[1])
+            "glGetRenderbufferParameterivOES", "glGetRenderbufferParameteriv" -> {
+                val value = when (cpu.r[1]) {
+                    0x8D42 -> width
+                    0x8D43 -> height
+                    else -> Gles.GL_RGBA
+                }
+                mem.write32(cpu.r[2], value)
+            }
+            "glGenFramebuffers", "glGenFramebuffersOES", "glGenRenderbuffers", "glGenRenderbuffersOES" -> {
+                repeat(cpu.r[0].coerceIn(0, 16)) { mem.write32(cpu.r[1] + it * 4, nextGlName++) }
+            }
+            "glCreateShader", "glCreateProgram" -> {
+                val id = nextGlName++
+                if (name == "glCreateShader") shaderOk.add(id) else programOk.add(id)
+                cpu.r[0] = id
+            }
+            "glShaderSource", "glCompileShader", "glAttachShader", "glDeleteShader",
+            "glBindAttribLocation", "glLinkProgram", "glUseProgram", "glDeleteProgram",
+            "glValidateProgram", "glDetachShader" -> {
+                if (name == "glBindAttribLocation") gles.bindAttribName(cpu.r[1], mem.readCString(cpu.r[2]))
+            }
+            "glGetShaderiv", "glGetProgramiv" -> {
+                val ok = if (name == "glGetShaderiv") 0x8B81 else 0x8B82
+                mem.write32(cpu.r[2], if (cpu.r[1] == ok || cpu.r[1] == 0x8B81 || cpu.r[1] == 0x8B82) 1 else 0)
+            }
+            "glGetAttribLocation" -> cpu.r[0] = gles.attribLocation(mem.readCString(cpu.r[1]))
+            "glGetUniformLocation" -> cpu.r[0] = 1
+            "glGetShaderInfoLog", "glGetProgramInfoLog" -> if (cpu.r[3] != 0) mem.write8(cpu.r[3], 0)
+            "glActiveTexture", "glClientActiveTexture" -> Unit
+            "glBindFramebuffer", "glBindFramebufferOES", "glBindRenderbuffer", "glBindRenderbufferOES",
+            "glFramebufferRenderbuffer", "glFramebufferRenderbufferOES", "glFramebufferTexture2D",
+            "glRenderbufferStorage", "glRenderbufferStorageOES", "glDeleteFramebuffers",
+            "glDeleteRenderbuffers", "glDeleteTextures", "glDeleteBuffers" -> Unit
+            else -> Unit
+        }
+    }
+
+    private fun glGet(name: String, pname: Int, ptr: Int) {
+        if (ptr == 0) return
+        when (pname) {
+            0x0BA2 -> {
+                if (name == "glGetFloatv") {
+                    mem.write32(ptr, 0); mem.write32(ptr + 4, 0)
+                    mem.write32(ptr + 8, width.toFloat().toRawBits())
+                    mem.write32(ptr + 12, height.toFloat().toRawBits())
+                } else {
+                    mem.write32(ptr, 0); mem.write32(ptr + 4, 0)
+                    mem.write32(ptr + 8, width); mem.write32(ptr + 12, height)
+                }
+            }
+            0x0BA6 -> writeMatrix(ptr, gles.modelMatrix())
+            0x0BA7 -> writeMatrix(ptr, gles.projectionMatrix())
+            0x0D33 -> mem.write32(ptr, 2048)
+            0x8869 -> mem.write32(ptr, 8)
+            else -> mem.write32(ptr, if (name == "glGetFloatv") 0 else 1)
+        }
+    }
+
+    private fun writeMatrix(ptr: Int, m: FloatArray) {
+        for (i in 0 until 16) mem.write32(ptr + i * 4, m[i].toRawBits())
+    }
+
+    private fun glString(pname: Int): Int {
+        val text = when (pname) {
+            0x1F00 -> "emu"
+            0x1F01 -> "emu GLES"
+            0x1F02 -> "OpenGL ES 2.0"
+            0x8B8C -> "OpenGL ES GLSL ES 1.0"
+            else -> "GL_OES_framebuffer_object GL_OES_rgb8_rgba8 GL_OES_packed_depth_stencil"
+        }
+        return cachedCString(text)
+    }
+
+    private fun cachedCString(text: String): Int {
+        val existing = strings.entries.firstOrNull { it.value == text && it.key < 0xE2000000.toInt() }?.key
+        if (existing != null) return existing
+        val p = selHeap
+        selHeap += text.length + 8
+        mem.writeCString(p, text)
+        strings[p] = text
+        return p
+    }
+
+    private fun ensureTouch() {
+        if (touchObj != 0) return
+        touchObj = allocHost(Ids.UITouch)
+        touchSet = allocHost(Ids.NSSet)
+        lists[touchSet] = mutableListOf(touchObj)
     }
 
     private fun fopen(path: String): Int {
@@ -575,6 +731,7 @@ class Machine(val ipa: IpaContents) {
         heap += (n + 15) and 15.inv()
         for (i in 0 until n step 4) mem.write32(p + i, 0)
         mem.write32(p, isa)
+        guestOrder.add(p)
         return p
     }
 
@@ -661,7 +818,27 @@ class Machine(val ipa: IpaContents) {
         }
         on(Ids.UIView, "removeFromSuperview") { }
         on(Ids.UIView, "setHidden:") { view(cpu.r[0]).hidden = cpu.r[2] != 0 }
-        on(Ids.UIView, "setAlpha:") { view(cpu.r[0]).alpha = cpu.getS(0) }
+        on(Ids.UIView, "setAlpha:") { view(cpu.r[0]).alpha = Float.fromBits(cpu.r[2]) }
+        on(Ids.UIView, "bounds") {
+            val v = views[cpu.r[1]]
+            writeRect(
+                cpu.r[0], 0f, 0f,
+                v?.w?.takeIf { it > 0f } ?: width.toFloat(),
+                v?.h?.takeIf { it > 0f } ?: height.toFloat()
+            )
+        }
+        on(Ids.UIView, "frame") {
+            val v = views[cpu.r[1]]
+            writeRect(
+                cpu.r[0], v?.x ?: 0f, v?.y ?: 0f,
+                v?.w?.takeIf { it > 0f } ?: width.toFloat(),
+                v?.h?.takeIf { it > 0f } ?: height.toFloat()
+            )
+        }
+        on(Ids.UIView, "contentScaleFactor") { cpu.r[0] = 0x3F800000 }
+        on(Ids.UIView, "setContentScaleFactor:") { }
+        on(Ids.CAEAGLLayer, "setDrawableProperties:") { }
+        on(Ids.CAEAGLLayer, "setContentsScale:") { }
         on(Ids.UIView, "setOpaque:") { }
         on(Ids.UIView, "setClipsToBounds:") { }
         on(Ids.UIView, "setUserInteractionEnabled:") { }
@@ -732,10 +909,13 @@ class Machine(val ipa: IpaContents) {
             links.removeAll { it.obj == cpu.r[0] }
         }
         onClass(Ids.NSTimer, "scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") {
-            val seconds = cpu.getD(0)
+            val lo = cpu.r[2].toLong() and 0xFFFFFFFFL
+            val hi = cpu.r[3].toLong() and 0xFFFFFFFFL
+            val seconds = Double.fromBits((hi shl 32) or lo)
+            val sp = cpu.r[13]
             val every = (seconds * 60.0).toInt().coerceAtLeast(1)
-            val repeats = mem.read32(cpu.r[13] + 4) != 0
-            timers.add(Timer(cpu.r[2], selName(cpu.r[3]), every, every, repeats))
+            val repeats = mem.read32(sp + 12) != 0
+            timers.add(Timer(mem.read32(sp), selName(mem.read32(sp + 4)), every, every, repeats))
             cpu.r[0] = allocHost(Ids.NSTimer)
         }
         onClass(Ids.NSRunLoop, "mainRunLoop") { cpu.r[0] = allocHost(Ids.NSRunLoop) }
@@ -835,6 +1015,33 @@ class Machine(val ipa: IpaContents) {
             gles.copyTo(pixels)
             cpu.r[0] = 1
         }
+        on(Ids.NSSet, "count") { cpu.r[0] = lists[cpu.r[0]]?.size ?: 0 }
+        on(Ids.NSSet, "anyObject") { cpu.r[0] = lists[cpu.r[0]]?.firstOrNull() ?: 0 }
+        on(Ids.NSSet, "countByEnumeratingWithState:objects:count:") {
+            val state = cpu.r[2]
+            val buffer = cpu.r[3]
+            if (mem.read32(state) != 0 || buffer == 0) {
+                cpu.r[0] = 0
+            } else {
+                val items = lists[cpu.r[0]].orEmpty()
+                mem.write32(state, 1)
+                mem.write32(state + 4, buffer)
+                mem.write32(state + 8, state + 16)
+                items.forEachIndexed { i, obj -> mem.write32(buffer + i * 4, obj) }
+                cpu.r[0] = items.size
+            }
+        }
+        on(Ids.UITouch, "locationInView:") {
+            cpu.r[0] = touchX.toRawBits()
+            cpu.r[1] = touchY.toRawBits()
+        }
+        on(Ids.UITouch, "previousLocationInView:") {
+            cpu.r[0] = touchX.toRawBits()
+            cpu.r[1] = touchY.toRawBits()
+        }
+        on(Ids.UITouch, "view") { cpu.r[0] = touchView }
+        on(Ids.UITouch, "phase") { cpu.r[0] = touchPhase }
+        on(Ids.UITouch, "tapCount") { cpu.r[0] = 1 }
     }
 
     private fun applyFrame(self: Int, sp: Int) {

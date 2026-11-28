@@ -40,7 +40,7 @@ class LibraryActivity : AppCompatActivity() {
                 "Best results: unencrypted 32-bit IPAs for early iPhone OS and iPod touch\n" +
                 "that draw with UIKit (views, images, timers, touches).\n" +
                 "App Store IPAs are FairPlay-encrypted. emu does not decrypt them.\n" +
-                "OpenGL, SpriteKit, and cocos2d games can boot, but their GL scene is not drawn.\n"
+                "Unencrypted OpenGL ES games (cocos2d sprites included) are drawn.\n"
         )
         val sample = File(folder, SampleIpa.NAME)
         if (!sample.exists()) sample.writeBytes(SampleIpa.build())

@@ -259,6 +259,69 @@ class EmuTest {
     }
 
     @Test
+    fun glesFixedFunctionQuadIsRed() {
+        val gles = Gles(32, 32)
+        gles.matrixMode(Gles.GL_PROJECTION)
+        gles.loadIdentity()
+        gles.orthof(0f, 32f, 0f, 32f, -1f, 1f)
+        gles.matrixMode(Gles.GL_MODELVIEW)
+        gles.loadIdentity()
+        gles.color4f(1f, 0f, 0f, 1f)
+        val mem = Memory()
+        val xy = floatArrayOf(8f, 8f, 24f, 8f, 8f, 24f, 24f, 24f)
+        val bytes = ByteArray(xy.size * 4)
+        for (i in xy.indices) {
+            val bits = java.lang.Float.floatToRawIntBits(xy[i])
+            bytes[i * 4] = bits.toByte()
+            bytes[i * 4 + 1] = (bits ushr 8).toByte()
+            bytes[i * 4 + 2] = (bits ushr 16).toByte()
+            bytes[i * 4 + 3] = (bits ushr 24).toByte()
+        }
+        mem.writeBytes(0x1000, bytes)
+        gles.vertexPointer(2, Gles.GL_FLOAT, 0, 0x1000)
+        gles.drawArrays(Gles.GL_TRIANGLE_STRIP, 0, 4, mem)
+        val center = gles.pixels[16 * 32 + 16]
+        assertEquals(0xFF0000, center and 0xFFFFFF)
+    }
+
+    @Test
+    fun glesCocosAttribOrderSamplesTheTexture() {
+        val gles = Gles(32, 32)
+        val mem = Memory()
+        gles.bindAttribName(0, "a_position")
+        gles.bindAttribName(1, "a_color")
+        gles.bindAttribName(2, "a_texCoord")
+        val xy = floatArrayOf(-1f, -1f, 1f, -1f, 0f, 1f)
+        val pos = ByteArray(xy.size * 4)
+        for (i in xy.indices) {
+            val bits = java.lang.Float.floatToRawIntBits(xy[i])
+            pos[i * 4] = bits.toByte()
+            pos[i * 4 + 1] = (bits ushr 8).toByte()
+            pos[i * 4 + 2] = (bits ushr 16).toByte()
+            pos[i * 4 + 3] = (bits ushr 24).toByte()
+        }
+        mem.writeBytes(0x1000, pos)
+        mem.writeBytes(0x2000, ByteArray(12) { 0xFF.toByte() })
+        mem.writeBytes(0x3000, ByteArray(24))
+        mem.write8(0x4000, 255)
+        mem.write8(0x4001, 0)
+        mem.write8(0x4002, 0)
+        mem.write8(0x4003, 255)
+        mem.write8(0x4004, 0)
+        mem.write8(0x4005, 0)
+        mem.write8(0x4006, 255)
+        mem.write8(0x4007, 255)
+        gles.bindTexture(1)
+        gles.texImage(2, 1, Gles.GL_RGBA, Gles.GL_UNSIGNED_BYTE, mem, 0x4000)
+        gles.attribPointer(0, 2, Gles.GL_FLOAT, false, 0, 0x1000)
+        gles.attribPointer(1, 4, Gles.GL_UNSIGNED_BYTE, true, 0, 0x2000)
+        gles.attribPointer(2, 2, Gles.GL_FLOAT, false, 0, 0x3000)
+        gles.drawArrays(Gles.GL_TRIANGLES, 0, 3, mem)
+        val center = gles.pixels[16 * 32 + 16]
+        assertEquals(0xFF0000, center and 0xFFFFFF)
+    }
+
+    @Test
     fun neonVmovClearsQ8() {
         val cpu = thumb(hw(0xefc0, 0x0050, 0x4770))
         assertNull(cpu.halt)

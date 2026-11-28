@@ -4,7 +4,7 @@
 
 A player named **emu**, with an apple icon. It makes a folder at `Android/data/app.emu/files/ipas`. Drop `.ipa` files in there (or use **Import IPA**) and tap one to play it. **Emu Bird** is included so there is something to launch immediately.
 
-emu runs unencrypted **32-bit** early iPhone OS / iPod touch IPAs that draw with UIKit. It does not decrypt FairPlay, so an App Store download will not start. OpenGL games can boot, but their GL scene stays blank.
+emu runs unencrypted **32-bit** early iPhone OS / iPod touch IPAs that draw with UIKit or OpenGL ES (including cocos2d sprites). It does not decrypt FairPlay, so an encrypted App Store download will not start.
 
 Project: [`emu/`](emu/) · Ready APK: [`releases/emu.apk`](releases/emu.apk) · Docs: [`emu/README.md`](emu/README.md)
 

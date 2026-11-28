@@ -130,8 +130,7 @@ class PlayerActivity : AppCompatActivity() {
 
         fun present(session: Machine) {
             bmp.setPixels(session.pixels, 0, 320, 0, 0, 320, 480)
-            val blank = session.pixels.all { (it and 0xFFFFFF) == 0 }
-            if (blank || !session.running) drawNotice(session.status)
+            if (!session.running) drawNotice(session.status)
             invalidate()
         }
 
@@ -182,11 +181,13 @@ class PlayerActivity : AppCompatActivity() {
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val m = machine ?: return true
-            if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_MOVE) {
-                if (screenRect.width() <= 0f) return true
-                val x = ((event.x - screenRect.left) / screenRect.width() * 320f).toInt()
-                val y = ((event.y - screenRect.top) / screenRect.height() * 480f).toInt()
-                if (event.action == MotionEvent.ACTION_DOWN) m.touchDown(x, y)
+            if (screenRect.width() <= 0f) return true
+            val x = ((event.x - screenRect.left) / screenRect.width() * 320f).toInt()
+            val y = ((event.y - screenRect.top) / screenRect.height() * 480f).toInt()
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> m.touchDown(x, y)
+                MotionEvent.ACTION_MOVE -> m.touchMove(x, y)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> m.touchUp(x, y)
             }
             return true
         }

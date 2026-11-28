@@ -29,6 +29,7 @@ object Ids {
     const val NSData = 0xE10001A0.toInt()
     const val EAGLContext = 0xE10001B0.toInt()
     const val CAEAGLLayer = 0xE10001C0.toInt()
+    const val UITouch = 0xE10001D0.toInt()
 }
 
 object Hook {

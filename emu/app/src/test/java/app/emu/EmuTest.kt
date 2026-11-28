@@ -322,6 +322,16 @@ class EmuTest {
     }
 
     @Test
+    fun unmappedHighCallReturns() {
+        val cpu = thumb(hw(0x4780, 0x4708)) {
+            it.r[0] = 0xFFB215E0.toInt()
+            it.r[1] = ArmCpu.SENTINEL
+        }
+        assertNull(cpu.halt)
+        assertEquals(ArmCpu.SENTINEL, cpu.pc)
+    }
+
+    @Test
     fun addressZeroWithNoReturnEndsTheSlice() {
         val mem = Memory()
         val cpu = ArmCpu(mem)

@@ -13,6 +13,8 @@ class Memory {
         return fresh
     }
 
+    fun isMapped(addr: Int): Boolean = pages.containsKey(addr and 0xFFFFF000.toInt())
+
     fun read8(addr: Int): Int {
         val p = page(addr, false) ?: return 0
         return p[addr and 0xFFF].toInt() and 0xFF

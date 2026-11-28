@@ -79,12 +79,13 @@ class ArmCpu(val mem: Memory) {
 
     fun step() {
         if (halt != null || pc == SENTINEL) return
-        if (pc == 0) {
-            if ((lr and 1.inv()) != 0) returnToCaller() else pc = SENTINEL
-            return
-        }
         if ((pc ushr 24) == 0xF0) {
             onHook?.invoke((pc - 0xF0000000.toInt()) ushr 1)
+            return
+        }
+        if (pc == 0 || !mem.isMapped(pc)) {
+            val back = lr and 1.inv()
+            if (back != 0 && mem.isMapped(back)) returnToCaller() else pc = SENTINEL
             return
         }
         if (!thumb) {

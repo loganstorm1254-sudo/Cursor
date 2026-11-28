@@ -11,8 +11,8 @@ android {
         applicationId = "app.emu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "23"
+        versionCode = 24
+        versionName = "24"
     }
 
     buildTypes {

@@ -917,7 +917,8 @@ class Machine(val ipa: IpaContents) {
             gles.batches > 0 -> "Running ${ipa.displayName}"
             else -> {
                 val hint = log.lineSequence().lastOrNull { line ->
-                    if (!line.startsWith("missing ")) line.isNotBlank()
+                    if (line.startsWith("Stopped after")) false
+                    else if (!line.startsWith("missing ")) line.isNotBlank()
                     else {
                         val rest = line.removePrefix("missing ")
                         val who = rest.substringBefore(' ')
@@ -925,7 +926,7 @@ class Machine(val ipa: IpaContents) {
                         !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
                     }
                 } ?: "waiting for a frame"
-                "23 · Running ${ipa.displayName} — $hint"
+                "24 · Running ${ipa.displayName} — $hint"
             }
         }
     }

@@ -151,6 +151,8 @@ class Machine(val ipa: IpaContents) {
             usedOpenGL = true
         }
         parseObjC(image)
+        lazyBind = image.lazyBind
+        segVm = image.segmentVmaddrs
         cpu.r[13] = 0x70000000
         cpu.lr = ArmCpu.SENTINEL
         cpu.branchTo(image.entry)
@@ -261,11 +263,23 @@ class Machine(val ipa: IpaContents) {
                 cpu.returnToCaller()
             }
             Hook.SEL_REG, Hook.SEL_NAME -> cpu.returnToCaller()
+            Hook.DYLD_BINDER -> bindLazyFromStack()
             else -> {
                 if (!dispatchDyn(id)) cpu.r[0] = 0
                 if (cpu.halt == null && (cpu.pc ushr 24) == 0xF0) cpu.returnToCaller()
             }
         }
+    }
+
+    private var lazyBind = ByteArray(0)
+    private var segVm = IntArray(0)
+
+    private fun bindLazyFromStack() {
+        val sp = cpu.r[13]
+        val offset = mem.read32(sp + 4)
+        val target = app.emu.ipa.MachO.bindLazyAt(lazyBind, offset, segVm, mem, ::resolve)
+        cpu.r[13] = sp + 8
+        if (target != 0) cpu.branchTo(target) else cpu.returnToCaller()
     }
 
     private fun heapAlloc(size: Int, zero: Boolean) {
@@ -452,6 +466,7 @@ class Machine(val ipa: IpaContents) {
         if (cls != null) return classByName[cls] ?: stub(symbol)
         if (symbol.contains("stack_chk_guard")) return 0xE4000000.toInt()
         if (symbol.contains("stack_chk_fail")) return hookAddr(Hook.STACK_FAIL)
+        if (stripped == "dyld_stub_binder") return hookAddr(Hook.DYLD_BINDER)
         return stub(symbol)
     }
 

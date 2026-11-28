@@ -97,10 +97,33 @@ class EmuTest {
     @Test
     fun armEntryUsesCpsrThumbBit() {
         val mem = Memory()
-        val arm = MachO.load(threadState(pc = 0x2000, cpsr = 0), mem) { 0 }
-        val thumb = MachO.load(threadState(pc = 0x2000, cpsr = 0x20), Memory()) { 0 }
-        assertEquals(0x2000, arm.entry)
-        assertEquals(0x2001, thumb.entry)
+        val image = MachO.load(threadState(pc = 0x2000, cpsr = 0), mem) { 0 }
+        assertEquals(0x2001, image.entry)
+    }
+
+    @Test
+    fun lazyBindContinuesPastEachDone() {
+        val opcodes = byteArrayOf(
+            0x70, 0x00,
+            0x40, '_'.code.toByte(), 'm'.code.toByte(), 'a'.code.toByte(), 'l'.code.toByte(), 'l'.code.toByte(), 'o'.code.toByte(), 'c'.code.toByte(), 0,
+            0x90.toByte(),
+            0x00,
+            0x70, 0x04,
+            0x40, '_'.code.toByte(), 'f'.code.toByte(), 'r'.code.toByte(), 'e'.code.toByte(), 'e'.code.toByte(), 0,
+            0x90.toByte(),
+            0x00
+        )
+        val file = lazyMacho(opcodes)
+        val mem = Memory()
+        MachO.load(file, mem) { name ->
+            when (name.removePrefix("_")) {
+                "malloc" -> 0x1111
+                "free" -> 0x2222
+                else -> 0
+            }
+        }
+        assertEquals(0x1111, mem.read32(0x8000))
+        assertEquals(0x2222, mem.read32(0x8004))
     }
 
     @Test
@@ -278,6 +301,43 @@ class EmuTest {
         cpu.r[13] = 0x70000000
         cpu.run(100)
         return cpu
+    }
+
+    private fun lazyMacho(opcodes: ByteArray): ByteArray {
+        val header = 28
+        val segment = 56
+        val info = 48
+        val dataAt = header + segment + info + opcodes.size
+        val file = ByteArray(dataAt + 8)
+        fun put(at: Int, value: Int) {
+            file[at] = value.toByte()
+            file[at + 1] = (value ushr 8).toByte()
+            file[at + 2] = (value ushr 16).toByte()
+            file[at + 3] = (value ushr 24).toByte()
+        }
+        put(0, 0xFEEDFACE.toInt())
+        put(4, 12)
+        put(16, 2)
+        put(20, segment + info)
+        put(header, 1)
+        put(header + 4, segment)
+        file[header + 8] = '_'.code.toByte()
+        file[header + 9] = '_'.code.toByte()
+        file[header + 10] = 'D'.code.toByte()
+        file[header + 11] = 'A'.code.toByte()
+        file[header + 12] = 'T'.code.toByte()
+        file[header + 13] = 'A'.code.toByte()
+        put(header + 24, 0x8000)
+        put(header + 28, 8)
+        put(header + 32, dataAt)
+        put(header + 36, 8)
+        val infoAt = header + segment
+        put(infoAt, 0x80000022.toInt())
+        put(infoAt + 4, info)
+        put(infoAt + 32, infoAt + info)
+        put(infoAt + 36, opcodes.size)
+        opcodes.copyInto(file, infoAt + info)
+        return file
     }
 
     private fun threadState(pc: Int, cpsr: Int): ByteArray {

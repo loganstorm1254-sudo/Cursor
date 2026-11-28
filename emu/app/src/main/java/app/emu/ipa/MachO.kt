@@ -6,7 +6,9 @@ data class MachSection(
     val seg: String,
     val sect: String,
     val addr: Int,
-    val size: Int
+    val size: Int,
+    val flags: Int = 0,
+    val reserved1: Int = 0
 )
 
 data class MachImage(
@@ -15,7 +17,9 @@ data class MachImage(
     val arch: String,
     val dylibs: List<String>,
     val sections: List<MachSection>,
-    val base: Int
+    val base: Int,
+    val lazyBind: ByteArray = ByteArray(0),
+    val segmentVmaddrs: IntArray = IntArray(0)
 )
 
 object MachO {
@@ -25,6 +29,7 @@ object MachO {
     private const val CPU_ARM64 = 0x0100000C
     private const val LC_SEGMENT = 0x1
     private const val LC_SYMTAB = 0x2
+    private const val LC_DYSYMTAB = 0xB
     private const val LC_UNIXTHREAD = 0x5
     private const val LC_LOAD_DYLIB = 0xC
     private const val LC_LOAD_WEAK_DYLIB = 0x18
@@ -47,7 +52,6 @@ object MachO {
         var off = 28
         var entry = 0
         var entryIsOffset = false
-        var entryThumb = true
         var encrypted = false
         val dylibs = mutableListOf<String>()
         val sections = mutableListOf<MachSection>()
@@ -58,6 +62,14 @@ object MachO {
         var bindSize = 0
         var lazyOff = 0
         var lazySize = 0
+        var weakOff = 0
+        var weakSize = 0
+        var symOff = 0
+        var nsyms = 0
+        var strOff = 0
+        var strSize = 0
+        var indirectOff = 0
+        var nindirect = 0
         val arch = if (cputype == CPU_ARM) "arm" else "cpu-$cputype"
         for (i in 0 until ncmds) {
             val cmd = u32(file, off)
@@ -81,7 +93,9 @@ object MachO {
                         val sg = cstr(file, s + 16, 16)
                         val addr = u32(file, s + 32)
                         val sz = u32(file, s + 36)
-                        sections.add(MachSection(sg, sn, addr, sz))
+                        val flags = u32(file, s + 56)
+                        val reserved1 = u32(file, s + 60)
+                        sections.add(MachSection(sg, sn, addr, sz, flags, reserved1))
                         s += 68
                     }
                 }
@@ -91,11 +105,17 @@ object MachO {
                 }
                 LC_UNIXTHREAD -> {
                     val count = u32(file, off + 12)
-                    if (entry == 0 && count >= 16) {
-                        entry = u32(file, off + 16 + 15 * 4)
-                        val cpsr = if (count >= 17) u32(file, off + 16 + 16 * 4) else 0x20
-                        entryThumb = (entry and 1) != 0 || (cpsr and 0x20) != 0
-                    }
+                    if (entry == 0 && count >= 16) entry = u32(file, off + 16 + 15 * 4)
+                }
+                LC_SYMTAB -> {
+                    symOff = u32(file, off + 8)
+                    nsyms = u32(file, off + 12)
+                    strOff = u32(file, off + 16)
+                    strSize = u32(file, off + 20)
+                }
+                LC_DYSYMTAB -> {
+                    indirectOff = u32(file, off + 56)
+                    nindirect = u32(file, off + 60)
                 }
                 LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64 -> if (u32(file, off + 16) != 0) encrypted = true
                 LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB -> {
@@ -107,6 +127,8 @@ object MachO {
                     rebaseSize = u32(file, off + 12)
                     bindOff = u32(file, off + 16)
                     bindSize = u32(file, off + 20)
+                    weakOff = u32(file, off + 24)
+                    weakSize = u32(file, off + 28)
                     lazyOff = u32(file, off + 32)
                     lazySize = u32(file, off + 36)
                 }
@@ -118,14 +140,22 @@ object MachO {
         if (!encrypted && rebaseSize > 0) {
             applyRebase(file, rebaseOff, rebaseSize, segments, mem, 0)
         }
-        if (!encrypted && bindSize > 0) applyBind(file, bindOff, bindSize, segments, mem, resolve)
-        if (!encrypted && lazySize > 0) applyBind(file, lazyOff, lazySize, segments, mem, resolve)
-        val thumbEntry = when {
-            entry == 0 -> 0
-            entryThumb -> entry or 1
-            else -> entry and 1.inv()
+        if (!encrypted) {
+            bindIndirect(file, sections, symOff, nsyms, strOff, strSize, indirectOff, nindirect, mem, resolve)
+            if (bindSize > 0) applyBind(file, bindOff, bindSize, segments, mem, resolve, stopOnDone = true)
+            if (weakSize > 0) applyBind(file, weakOff, weakSize, segments, mem, resolve, stopOnDone = true)
+            if (lazySize > 0) applyBind(file, lazyOff, lazySize, segments, mem, resolve, stopOnDone = false)
         }
-        return MachImage(thumbEntry, encrypted, arch, dylibs, sections, base)
+        val text = sections.find { it.sect == "__text" }
+        if (text != null && text.addr != 0 && mem.read32(entry and 1.inv()) == MH_MAGIC) entry = text.addr
+        val thumbEntry = if (entry == 0) 0 else entry or 1
+        val lazy = if (lazySize > 0 && lazyOff >= 0 && lazyOff + lazySize <= file.size) {
+            file.copyOfRange(lazyOff, lazyOff + lazySize)
+        } else ByteArray(0)
+        return MachImage(
+            thumbEntry, encrypted, arch, dylibs, sections, base, lazy,
+            segments.map { it.vmaddr }.toIntArray()
+        )
     }
 
     private data class Segment(val name: String, val vmaddr: Int, val vmsize: Int, val fileoff: Int, val filesize: Int)
@@ -192,13 +222,58 @@ object MachO {
         }
     }
 
+    fun bindLazyAt(lazy: ByteArray, offset: Int, segVmaddrs: IntArray, mem: Memory, resolve: (String) -> Int): Int {
+        if (offset < 0 || offset >= lazy.size) return 0
+        val segs = segVmaddrs.map { Segment("", it, 0, 0, 0) }
+        var bound = 0
+        applyBind(lazy, offset, lazy.size - offset, segs, mem, resolve, stopOnDone = true) { bound = it }
+        return bound
+    }
+
+    private fun bindIndirect(
+        file: ByteArray,
+        sections: List<MachSection>,
+        symOff: Int,
+        nsyms: Int,
+        strOff: Int,
+        strSize: Int,
+        indirectOff: Int,
+        nindirect: Int,
+        mem: Memory,
+        resolve: (String) -> Int
+    ) {
+        if (nindirect <= 0 || nsyms <= 0 || strSize <= 0) return
+        for (sect in sections) {
+            val type = sect.flags and 0xFF
+            if (type != 6 && type != 7) continue
+            val count = sect.size / 4
+            for (i in 0 until count) {
+                val slot = sect.reserved1 + i
+                if (slot < 0 || slot >= nindirect) continue
+                val indirectAt = indirectOff + slot * 4
+                if (indirectAt < 0 || indirectAt + 4 > file.size) continue
+                val idx = u32(file, indirectAt)
+                if ((idx and 0xF0000000.toInt()) != 0 || idx >= nsyms) continue
+                val nlistAt = symOff + idx * 12
+                if (nlistAt < 0 || nlistAt + 4 > file.size) continue
+                val strx = u32(file, nlistAt)
+                if (strx <= 0 || strx >= strSize) continue
+                val name = cstr(file, strOff + strx, 300)
+                if (name.isEmpty()) continue
+                mem.write32(sect.addr + i * 4, resolve(name))
+            }
+        }
+    }
+
     private fun applyBind(
         file: ByteArray,
         off: Int,
         size: Int,
         segs: List<Segment>,
         mem: Memory,
-        resolve: (String) -> Int
+        resolve: (String) -> Int,
+        stopOnDone: Boolean,
+        onBind: (Int) -> Unit = {}
     ) {
         if (size <= 0) return
         var i = off
@@ -215,9 +290,10 @@ object MachO {
             fun doBind() {
                 val target = resolve(name) + addend
                 mem.write32(addr, target)
+                onBind(target)
             }
             when (op and 0xF0) {
-                0x00 -> return
+                0x00 -> if (stopOnDone) return
                 0x10, 0x20, 0x30, 0x50 -> if ((op and 0xF0) == 0x20) ulebAt(file, cursor)
                 0x40 -> {
                     val start = cursor[0]

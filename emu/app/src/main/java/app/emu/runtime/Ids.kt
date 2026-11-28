@@ -60,6 +60,7 @@ object Hook {
     const val SEL_REG = 25
     const val SEL_NAME = 26
     const val BZERO = 27
+    const val DYLD_BINDER = 28
 }
 
 fun hookAddr(id: Int): Int = 0xF0000000.toInt() or (id shl 1) or 1

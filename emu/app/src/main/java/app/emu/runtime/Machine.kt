@@ -41,6 +41,7 @@ class Machine(val ipa: IpaContents) {
     private val selCache = HashMap<String, Int>()
     private val missed = HashSet<String>()
     private val initialized = HashSet<Int>()
+    private val parsing = HashSet<Int>()
     private val files = HashMap<Int, GuestFile>()
     private val blobs = HashMap<Int, ByteArray>()
     private var nextFile = 1
@@ -308,7 +309,9 @@ class Machine(val ipa: IpaContents) {
                 cpu.pc = ArmCpu.SENTINEL
             }
             Hook.GET_CLASS -> {
-                cpu.r[0] = findClass(mem.readCString(cpu.r[0])) ?: 0
+                val raw = mem.readCString(cpu.r[0])
+                val name = if (isClassName(raw)) raw else readString(cpu.r[0])
+                cpu.r[0] = findClass(name) ?: 0
                 cpu.returnToCaller()
             }
             Hook.SEL_REG, Hook.SEL_NAME -> cpu.returnToCaller()
@@ -356,6 +359,12 @@ class Machine(val ipa: IpaContents) {
             "NSClassFromString" -> cpu.r[0] = findClass(readString(cpu.r[0])) ?: 0
             "NSSelectorFromString" -> cpu.r[0] = sel(readString(cpu.r[0]))
             "uncompress" -> cpu.r[0] = uncompress(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "class_createInstance" -> {
+                val cls = realizeClass(cpu.r[0])
+                val extra = cpu.r[1].coerceAtLeast(0)
+                val size = (guest[cls]?.instanceSize ?: 16) + extra
+                cpu.r[0] = if (guest.containsKey(cls)) allocGuest(cls, size) else allocHost(cls)
+            }
             "object_getClass" -> cpu.r[0] = classOf(cpu.r[0])
             "object_getClassName", "class_getName" -> cpu.r[0] = cString(className(cpu.r[0]))
             else -> {
@@ -727,12 +736,23 @@ class Machine(val ipa: IpaContents) {
             cpu.returnToCaller()
             return
         }
+        if (superKind == 0 && (name == "alloc" || name == "new" || name == "allocWithZone:")) {
+            val cls = realizeClass(self)
+            if (stret) cpu.r[1] = cls else cpu.r[0] = cls
+            ensureInit(cls)
+            finish(lookupClass(cls, name) ?: lookupClass(Ids.NSObject, name), cls, name, stret)
+            return
+        }
         val direct = if (superStart != null) {
             if (isClassObject(self)) lookupClass(superStart, name) else lookupInstance(superStart, name)
         } else {
             lookup(self, name)
         }
         val imp = direct ?: if (isClassObject(self)) lookupClass(Ids.NSObject, name) else lookupInstance(Ids.NSObject, name)
+        finish(imp, self, name, stret)
+    }
+
+    private fun finish(imp: Imp?, self: Int, name: String, stret: Boolean) {
         when (imp) {
             is GuestImp -> cpu.branchTo(imp.addr)
             is HostImp -> {
@@ -875,12 +895,15 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun parseObjC(image: app.emu.ipa.MachImage) {
-        val list = image.sections.find { it.sect == "__objc_classlist" } ?: return
-        val count = list.size / 4
-        for (i in 0 until count) {
-            val cls = mem.read32(list.addr + i * 4)
-            if (cls != 0) parseClass(cls)
+        for (sec in image.sections) {
+            if (!sec.sect.contains("classlist")) continue
+            val count = sec.size / 4
+            for (i in 0 until count) {
+                val cls = mem.read32(sec.addr + i * 4)
+                if (cls != 0) parseClass(cls)
+            }
         }
+        for (addr in image.objcClasses) parseClass(addr)
     }
 
     private fun parseCategories(image: app.emu.ipa.MachImage) {
@@ -897,36 +920,157 @@ class Machine(val ipa: IpaContents) {
         }
     }
 
+    private class Ro(val name: String, val size: Int, val methods: Int)
+
     private fun parseClass(cls: Int) {
-        if (cls == 0 || guest.containsKey(cls) || isHostClass(cls)) return
+        if (cls == 0 || guest.containsKey(cls) || isHostClass(cls) || (cls ushr 24) == 0xF0) return
+        if (!parsing.add(cls)) return
+        try {
+            val ro = findRo(cls)
+            if (ro != null) adoptModern(cls, ro) else adoptFragile(cls)
+        } finally {
+            parsing.remove(cls)
+        }
+    }
+
+    private fun adoptModern(cls: Int, ro: Ro) {
         val isa = mem.read32(cls)
         var superPtr = mem.read32(cls + 4)
-        val ro = mem.read32(cls + 16)
-        if (ro == 0) return
-        val namePtr = mem.read32(ro + 16)
-        val name = mem.readCString(namePtr)
-        if (name.isEmpty()) return
         if (superPtr != 0 && superPtr != cls && !guest.containsKey(superPtr) && !isHostClass(superPtr) && looksLikeClass(superPtr)) {
             parseClass(superPtr)
         }
         if (superPtr == 0 || (!guest.containsKey(superPtr) && !isHostClass(superPtr))) superPtr = Ids.NSObject
-        val size = mem.read32(ro + 8).coerceAtLeast(4)
-        val methods = readMethods(mem.read32(ro + 20))
-        val g = GuestClass(name, cls, superPtr, size, methods, mutableMapOf())
+        val methods = readMethods(ro.methods)
+        if (methods.isEmpty()) methods.putAll(scrapeMethods(cls))
+        val g = GuestClass(ro.name, cls, superPtr, ro.size, methods, mutableMapOf())
         guest[cls] = g
-        classByName.putIfAbsent(name, cls)
-        if (isa != 0 && !isHostClass(isa)) {
-            val mro = mem.read32(isa + 16)
-            if (mro != 0) g.classMethods.putAll(readMethods(mem.read32(mro + 20)))
+        if (ro.name != "Object") classByName.putIfAbsent(ro.name, cls)
+        val meta = findRo(isa)
+        if (meta != null) g.classMethods.putAll(readMethods(meta.methods))
+    }
+
+    private fun adoptFragile(cls: Int) {
+        val name = mem.readCString(mem.read32(cls + 8))
+        val size = mem.read32(cls + 20)
+        if (!isClassName(name) || size !in 4..65536) return
+        val methods = mutableMapOf<String, Int>()
+        val lists = mem.read32(cls + 28)
+        if (plausibleMethodList(lists)) methods.putAll(readMethods(lists))
+        else if (lists != 0) {
+            for (i in 0 until 16) {
+                val ml = mem.read32(lists + i * 4)
+                if (ml == 0) break
+                if (plausibleMethodList(ml)) methods.putAll(readMethods(ml))
+            }
         }
+        if (methods.isEmpty()) return
+        var superPtr = mem.read32(cls + 4)
+        if (superPtr == 0 || (!guest.containsKey(superPtr) && !isHostClass(superPtr))) superPtr = Ids.NSObject
+        guest[cls] = GuestClass(name, cls, superPtr, size, methods, mutableMapOf())
+        classByName.putIfAbsent(name, cls)
+    }
+
+    private fun findRo(cls: Int): Ro? {
+        if (cls == 0 || isHostClass(cls) || isHostObj(cls)) return null
+        for (slot in intArrayOf(16, 12, 20, 24)) {
+            val p = mem.read32(cls + slot) and 3.inv()
+            readRo(p)?.let { return it }
+            if (p != 0) readRo(mem.read32(p + 8) and 3.inv())?.let { return it }
+        }
+        return null
+    }
+
+    private fun readRo(ro: Int): Ro? {
+        if (ro == 0 || isHostClass(ro) || isHostObj(ro) || (ro ushr 24) == 0xF0) return null
+        val size = mem.read32(ro + 8)
+        if (size !in 4..65536) return null
+        for (nameOff in intArrayOf(16, 20, 12, 24)) {
+            val name = mem.readCString(mem.read32(ro + nameOff))
+            if (!isClassName(name)) continue
+            val methods = mem.read32(ro + nameOff + 4)
+            if (methods != 0 && !plausibleMethodList(methods)) continue
+            return Ro(name, size, methods)
+        }
+        return null
+    }
+
+    private fun plausibleMethodList(list: Int): Boolean {
+        if (list == 0 || isHostClass(list) || (list ushr 24) == 0xF0) return false
+        val raw = mem.read32(list)
+        val count = mem.read32(list + 4)
+        if (count !in 0..8000) return false
+        if (count == 0) return true
+        val entsize = raw and 0xFFFF
+        if (raw >= 0 && entsize != 0 && entsize !in 8..32) return false
+        val name = if (raw < 0) {
+            val p = list + 8
+            mem.readCString(p + mem.read32(p))
+        } else {
+            mem.readCString(mem.read32(list + 8))
+        }
+        return isSelector(name)
+    }
+
+    private fun isClassName(s: String): Boolean {
+        if (s.length !in 2..80) return false
+        val c0 = s[0]
+        if (!(c0.isUpperCase() || c0 == '_')) return false
+        return s.all { it.isLetterOrDigit() || it == '_' }
+    }
+
+    private fun isSelector(s: String): Boolean {
+        if (s.length !in 1..180) return false
+        if (!s[0].isLetter() && s[0] != '_') return false
+        return s.all { it.isLetterOrDigit() || it == '_' || it == ':' }
+    }
+
+    private fun scrapeMethods(cls: Int): MutableMap<String, Int> {
+        val out = mutableMapOf<String, Int>()
+        for (off in 8..48 step 4) {
+            val p = mem.read32(cls + off) and 3.inv()
+            if (plausibleMethodList(p)) out.putAll(readMethods(p))
+            if (p != 0) {
+                for (inner in 0..24 step 4) {
+                    val q = mem.read32(p + inner) and 3.inv()
+                    if (plausibleMethodList(q)) out.putAll(readMethods(q))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun realizeClass(ptr: Int): Int {
+        if (ptr == 0) return 0
+        if (isHostClass(ptr) || guest.containsKey(ptr)) return ptr
+        classFromStub(ptr)?.let { return it }
+        parseClass(ptr)
+        if (guest.containsKey(ptr)) return ptr
+        val inner = mem.read32(ptr)
+        if (inner != 0 && inner != ptr) {
+            if (isHostClass(inner)) return inner
+            parseClass(inner)
+            if (guest.containsKey(inner)) return inner
+        }
+        val methods = scrapeMethods(ptr)
+        guest[ptr] = GuestClass("Object", ptr, Ids.NSObject, 256, methods, mutableMapOf())
+        return ptr
+    }
+
+    private fun classFromStub(ptr: Int): Int? {
+        if ((ptr ushr 24) != 0xF0) return null
+        val id = (ptr - 0xF0000000.toInt()) ushr 1
+        val symbol = dynId[id] ?: return null
+        val marker = "OBJC_CLASS_\$_"
+        val at = symbol.indexOf(marker)
+        if (at < 0) return null
+        val name = symbol.substring(at + marker.length).substringBefore('\u0000')
+        if (!isClassName(name)) return null
+        return classByName[name] ?: hostClass(name)
     }
 
     private fun looksLikeClass(ptr: Int): Boolean {
-        if (ptr == 0 || isHostClass(ptr) || isHostObj(ptr)) return false
-        val ro = mem.read32(ptr + 16)
-        if (ro == 0 || isHostClass(ro) || isHostObj(ro)) return false
-        val name = mem.readCString(mem.read32(ro + 16))
-        return name.length in 1..96 && name.all { it.isLetterOrDigit() || it == '_' || it == '$' }
+        if (ptr == 0 || isHostClass(ptr) || isHostObj(ptr) || (ptr ushr 24) == 0xF0) return false
+        return findRo(ptr) != null
     }
 
     private fun hostClass(name: String): Int {

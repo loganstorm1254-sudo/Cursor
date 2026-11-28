@@ -66,6 +66,8 @@ class Machine(val ipa: IpaContents) {
     private val appeared = HashSet<Int>()
     private val contexts = HashMap<Int, BitmapContext>()
     private var nextCtx = 1
+    private val props = HashMap<Int, MutableMap<String, Int>>()
+    private var nsNull = 0
     private val shaderOk = HashSet<Int>()
     private val programOk = HashSet<Int>()
 
@@ -101,10 +103,12 @@ class Machine(val ipa: IpaContents) {
         Ids.UIViewController to Ids.UIResponder,
         Ids.UINavigationController to Ids.UIViewController,
         Ids.NSNotificationCenter to Ids.NSObject,
+        Ids.NSNull to Ids.NSObject,
+        Ids.NSMutableString to Ids.NSString,
         Ids.NSObject to 0
     )
 
-    private val classByName = mapOf(
+    private val classByName = hashMapOf(
         "NSObject" to Ids.NSObject,
         "UIResponder" to Ids.UIResponder,
         "UIView" to Ids.UIView,
@@ -136,8 +140,12 @@ class Machine(val ipa: IpaContents) {
         "UITouch" to Ids.UITouch,
         "UIViewController" to Ids.UIViewController,
         "UINavigationController" to Ids.UINavigationController,
-        "NSNotificationCenter" to Ids.NSNotificationCenter
+        "NSNotificationCenter" to Ids.NSNotificationCenter,
+        "NSNull" to Ids.NSNull,
+        "NSMutableString" to Ids.NSMutableString
     )
+
+    private var nextHostClass = 0xE1001000.toInt()
 
     private val instanceMethods = HashMap<Int, MutableMap<String, () -> Unit>>()
     private val classMethods = HashMap<Int, MutableMap<String, () -> Unit>>()
@@ -175,6 +183,7 @@ class Machine(val ipa: IpaContents) {
             usedOpenGL = true
         }
         parseObjC(image)
+        parseCategories(image)
         lazyBind = image.lazyBind
         segVm = image.segmentVmaddrs
         cpu.r[13] = 0x70000000
@@ -341,6 +350,8 @@ class Machine(val ipa: IpaContents) {
             "NSClassFromString" -> cpu.r[0] = findClass(readString(cpu.r[0])) ?: 0
             "NSSelectorFromString" -> cpu.r[0] = sel(readString(cpu.r[0]))
             "uncompress" -> cpu.r[0] = uncompress(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
+            "object_getClass" -> cpu.r[0] = classOf(cpu.r[0])
+            "object_getClassName", "class_getName" -> cpu.r[0] = cString(className(cpu.r[0]))
             else -> {
                 if (name.startsWith("CG")) dispatchCg(name, sp)
                 else if (name.startsWith("gl") || name.contains("EAGL") || name.contains("GLES")) {
@@ -739,7 +750,12 @@ class Machine(val ipa: IpaContents) {
 
     private fun lookup(self: Int, name: String): Imp? {
         if (isHostClass(self) || guest.containsKey(self)) return lookupClass(self, name)
+        if (!isHostObj(self) && looksLikeClass(self)) {
+            parseClass(self)
+            if (guest.containsKey(self)) return lookupClass(self, name)
+        }
         val isa = if (isHostObj(self)) objs[self] ?: 0 else mem.read32(self)
+        if (!isHostClass(isa) && !guest.containsKey(isa) && looksLikeClass(isa)) parseClass(isa)
         return lookupInstance(isa, name)
     }
 
@@ -774,7 +790,8 @@ class Machine(val ipa: IpaContents) {
             stripped.startsWith("OBJC_METACLASS_\$_") -> stripped.removePrefix("OBJC_METACLASS_\$_")
             else -> null
         }
-        if (cls != null) return classByName[cls] ?: stub(symbol)
+        if (cls != null) return classByName[cls] ?: hostClass(cls)
+        if (stripped.contains("CFConstantStringClassReference")) return Ids.NSString
         if (symbol.contains("stack_chk_guard")) return 0xE4000000.toInt()
         if (symbol.contains("stack_chk_fail")) return hookAddr(Hook.STACK_FAIL)
         if (stripped == "dyld_stub_binder") return hookAddr(Hook.DYLD_BINDER)
@@ -802,22 +819,59 @@ class Machine(val ipa: IpaContents) {
         }
     }
 
+    private fun parseCategories(image: app.emu.ipa.MachImage) {
+        val list = image.sections.find { it.sect == "__objc_catlist" } ?: return
+        val count = list.size / 4
+        for (i in 0 until count) {
+            val cat = mem.read32(list.addr + i * 4)
+            if (cat == 0) continue
+            val cls = mem.read32(cat + 4)
+            if (looksLikeClass(cls)) parseClass(cls)
+            val g = guest[cls] ?: continue
+            g.methods.putAll(readMethods(mem.read32(cat + 8)))
+            g.classMethods.putAll(readMethods(mem.read32(cat + 12)))
+        }
+    }
+
     private fun parseClass(cls: Int) {
         if (cls == 0 || guest.containsKey(cls) || isHostClass(cls)) return
         val isa = mem.read32(cls)
-        val superPtr = mem.read32(cls + 4)
+        var superPtr = mem.read32(cls + 4)
         val ro = mem.read32(cls + 16)
         if (ro == 0) return
         val namePtr = mem.read32(ro + 16)
         val name = mem.readCString(namePtr)
+        if (name.isEmpty()) return
+        if (superPtr != 0 && superPtr != cls && !guest.containsKey(superPtr) && !isHostClass(superPtr) && looksLikeClass(superPtr)) {
+            parseClass(superPtr)
+        }
+        if (superPtr == 0 || (!guest.containsKey(superPtr) && !isHostClass(superPtr))) superPtr = Ids.NSObject
         val size = mem.read32(ro + 8).coerceAtLeast(4)
         val methods = readMethods(mem.read32(ro + 20))
         val g = GuestClass(name, cls, superPtr, size, methods, mutableMapOf())
         guest[cls] = g
+        classByName.putIfAbsent(name, cls)
         if (isa != 0 && !isHostClass(isa)) {
             val mro = mem.read32(isa + 16)
             if (mro != 0) g.classMethods.putAll(readMethods(mem.read32(mro + 20)))
         }
+    }
+
+    private fun looksLikeClass(ptr: Int): Boolean {
+        if (ptr == 0 || isHostClass(ptr) || isHostObj(ptr)) return false
+        val ro = mem.read32(ptr + 16)
+        if (ro == 0 || isHostClass(ro) || isHostObj(ro)) return false
+        val name = mem.readCString(mem.read32(ro + 16))
+        return name.length in 1..96 && name.all { it.isLetterOrDigit() || it == '_' || it == '$' }
+    }
+
+    private fun hostClass(name: String): Int {
+        classByName[name]?.let { return it }
+        val id = nextHostClass
+        nextHostClass += 0x10
+        classByName[name] = id
+        superOf[id] = Ids.NSObject
+        return id
     }
 
     private fun readMethods(list: Int): MutableMap<String, Int> {
@@ -856,9 +910,99 @@ class Machine(val ipa: IpaContents) {
         return mem.readCString(p)
     }
 
+    private fun allocate(cls: Int): Int {
+        val g = guest[cls]
+        return if (g != null) allocGuest(cls, g.instanceSize) else allocHost(cls)
+    }
+
+    private fun classOf(obj: Int): Int {
+        if (obj == 0) return 0
+        if (isHostClass(obj) || guest.containsKey(obj)) return obj
+        if (isHostObj(obj)) return objs[obj] ?: 0
+        if (looksLikeClass(obj)) {
+            parseClass(obj)
+            if (guest.containsKey(obj)) return obj
+        }
+        return mem.read32(obj)
+    }
+
+    private fun methodImp(cls: Int, name: String): Int {
+        val imp = lookupInstance(cls, name)
+        return if (imp is GuestImp) imp.addr else 0
+    }
+
+    private fun perform(target: Int, name: String, a2: Int, a3: Int) {
+        when (val imp = lookup(target, name)) {
+            is GuestImp -> cpu.r[0] = callGuest(imp.addr, target, sel(name), a2, a3)
+            is HostImp -> {
+                cpu.r[0] = target
+                cpu.r[2] = a2
+                cpu.r[3] = a3
+                imp.fn()
+            }
+            null -> cpu.r[0] = 0
+        }
+    }
+
+    private fun writeKey(self: Int, key: String, value: Int) {
+        if (key.isEmpty()) return
+        val setter = "set" + key.replaceFirstChar { it.uppercaseChar() } + ":"
+        val imp = lookup(self, setter)
+        if (imp is GuestImp) callGuest(imp.addr, self, sel(setter), value, 0)
+        else props.getOrPut(self) { HashMap() }[key] = value
+    }
+
+    private fun readKey(self: Int, key: String): Int {
+        if (key.isEmpty()) return 0
+        val imp = lookup(self, key)
+        if (imp is GuestImp) return callGuest(imp.addr, self, sel(key), 0, 0)
+        return props[self]?.get(key) ?: 0
+    }
+
+    private fun sameText(a: Int, b: Int): Boolean {
+        val left = strings[a] ?: cfText(a) ?: return false
+        val right = strings[b] ?: cfText(b) ?: return false
+        return left == right
+    }
+
+    private fun cfText(p: Int): String? {
+        val len = mem.read32(p + 12)
+        val chars = mem.read32(p + 8)
+        if (chars == 0 || len !in 0..100_000) return null
+        if (mem.read32(p) != Ids.NSString && mem.read32(p + 4) != 0x7C8) return null
+        return mem.readCString(chars).take(len)
+    }
+
+    private fun cString(text: String): Int {
+        val p = heap
+        heap += text.length + 1
+        mem.writeCString(p, text)
+        return p
+    }
+
+    private fun enumerate(collection: Int, state: Int, buffer: Int) {
+        if (state == 0 || buffer == 0 || mem.read32(state) != 0) {
+            cpu.r[0] = 0
+            return
+        }
+        val items = lists[collection].orEmpty()
+        mem.write32(state, 1)
+        mem.write32(state + 4, buffer)
+        mem.write32(state + 8, state + 16)
+        items.forEachIndexed { i, obj -> mem.write32(buffer + i * 4, obj) }
+        cpu.r[0] = items.size
+    }
+
     private fun readString(p: Int): String {
         if (p == 0) return ""
         strings[p]?.let { return it }
+        val flags = mem.read32(p + 4)
+        val chars = mem.read32(p + 8)
+        val len = mem.read32(p + 12)
+        val isa = mem.read32(p)
+        if (chars != 0 && len in 0..100_000 && (isa == Ids.NSString || flags == 0x7C8)) {
+            return mem.readCString(chars).take(len)
+        }
         return mem.readCString(p)
     }
 
@@ -895,7 +1039,10 @@ class Machine(val ipa: IpaContents) {
     private fun className(self: Int): String {
         if (isHostClass(self)) return classByName.entries.firstOrNull { it.value == self }?.key ?: "Class"
         if (guest.containsKey(self)) return guest[self]!!.name
+        if (!isHostObj(self) && looksLikeClass(self)) parseClass(self)
+        if (guest.containsKey(self)) return guest[self]!!.name
         val isa = if (isHostObj(self)) objs[self] ?: 0 else mem.read32(self)
+        if (!isHostClass(isa) && looksLikeClass(isa)) parseClass(isa)
         guest[isa]?.let { return it.name }
         return classByName.entries.firstOrNull { it.value == isa }?.key ?: "Object"
     }
@@ -918,10 +1065,8 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun registerMethods() {
-        onClass(Ids.NSObject, "alloc") {
-            val cls = cpu.r[0]
-            cpu.r[0] = if (guest.containsKey(cls)) allocGuest(cls, guest[cls]!!.instanceSize) else allocHost(cls)
-        }
+        onClass(Ids.NSObject, "alloc") { cpu.r[0] = allocate(cpu.r[0]) }
+        onClass(Ids.NSObject, "allocWithZone:") { cpu.r[0] = allocate(cpu.r[0]) }
         onClass(Ids.NSObject, "new") {
             val cls = cpu.r[0]
             val obj = if (guest.containsKey(cls)) allocGuest(cls, guest[cls]!!.instanceSize) else allocHost(cls)
@@ -940,15 +1085,34 @@ class Machine(val ipa: IpaContents) {
         }
         on(Ids.NSObject, "isKindOfClass:") { cpu.r[0] = 1 }
         on(Ids.NSObject, "performSelector:") { invoke(cpu.r[0], selName(cpu.r[2])) }
-        on(Ids.NSObject, "performSelector:withObject:") {
-            val target = cpu.r[0]
-            val name = selName(cpu.r[2])
-            val arg = cpu.r[3]
-            when (val imp = lookup(target, name)) {
-                is GuestImp -> callGuest(imp.addr, target, sel(name), arg, 0)
-                is HostImp -> { cpu.r[0] = target; cpu.r[2] = arg; imp.fn() }
-                null -> cpu.r[0] = 0
-            }
+        on(Ids.NSObject, "performSelector:withObject:") { perform(cpu.r[0], selName(cpu.r[2]), cpu.r[3], 0) }
+        on(Ids.NSObject, "performSelector:withObject:withObject:") {
+            perform(cpu.r[0], selName(cpu.r[2]), cpu.r[3], mem.read32(cpu.r[13]))
+        }
+        on(Ids.NSObject, "methodForSelector:") { cpu.r[0] = methodImp(classOf(cpu.r[0]), selName(cpu.r[2])) }
+        onClass(Ids.NSObject, "instanceMethodForSelector:") { cpu.r[0] = methodImp(cpu.r[0], selName(cpu.r[2])) }
+        onClass(Ids.NSObject, "instancesRespondToSelector:") {
+            cpu.r[0] = if (lookupInstance(cpu.r[0], selName(cpu.r[2])) != null) 1 else 0
+        }
+        onClass(Ids.NSObject, "superclass") {
+            val c = cpu.r[0]
+            cpu.r[0] = guest[c]?.superPtr ?: superOf[c] ?: 0
+        }
+        on(Ids.NSObject, "copy") { }
+        on(Ids.NSObject, "mutableCopy") { }
+        on(Ids.NSObject, "hash") { }
+        on(Ids.NSObject, "isEqual:") { cpu.r[0] = if (cpu.r[0] == cpu.r[2] || sameText(cpu.r[0], cpu.r[2])) 1 else 0 }
+        on(Ids.NSObject, "isMemberOfClass:") { cpu.r[0] = if (classOf(cpu.r[0]) == cpu.r[2]) 1 else 0 }
+        on(Ids.NSObject, "forwardingTargetForSelector:") { cpu.r[0] = 0 }
+        on(Ids.NSObject, "methodSignatureForSelector:") { cpu.r[0] = 0 }
+        on(Ids.NSObject, "doesNotRecognizeSelector:") { }
+        on(Ids.NSObject, "setValue:forKey:") { writeKey(cpu.r[0], readString(cpu.r[3]), cpu.r[2]) }
+        on(Ids.NSObject, "valueForKey:") { cpu.r[0] = readKey(cpu.r[0], readString(cpu.r[2])) }
+        on(Ids.NSObject, "setValue:forUndefinedKey:") { }
+        on(Ids.NSObject, "valueForUndefinedKey:") { cpu.r[0] = 0 }
+        onClass(Ids.NSNull, "null") {
+            if (nsNull == 0) nsNull = allocHost(Ids.NSNull)
+            cpu.r[0] = nsNull
         }
 
         on(Ids.UIView, "initWithFrame:") { applyFrame(cpu.r[0], cpu.r[13]); cpu.r[0] = cpu.r[0] }
@@ -1134,16 +1298,92 @@ class Machine(val ipa: IpaContents) {
         onClass(Ids.NSString, "stringWithUTF8String:") { cpu.r[0] = makeString(mem.readCString(cpu.r[2])) }
         onClass(Ids.NSString, "stringWithString:") { cpu.r[0] = makeString(readString(cpu.r[2])) }
         onClass(Ids.NSString, "stringWithFormat:") { cpu.r[0] = makeString(readString(cpu.r[2])) }
-        on(Ids.NSString, "UTF8String") {
-            val text = strings[cpu.r[0]] ?: ""
-            val p = heap
-            heap += text.length + 1
-            mem.writeCString(p, text)
-            cpu.r[0] = p
-        }
-        on(Ids.NSString, "length") { cpu.r[0] = (strings[cpu.r[0]] ?: "").length }
+        on(Ids.NSString, "UTF8String") { cpu.r[0] = cString(readString(cpu.r[0])) }
+        on(Ids.NSString, "cString") { cpu.r[0] = cString(readString(cpu.r[0])) }
+        on(Ids.NSString, "cStringUsingEncoding:") { cpu.r[0] = cString(readString(cpu.r[0])) }
+        on(Ids.NSString, "length") { cpu.r[0] = readString(cpu.r[0]).length }
         on(Ids.NSString, "isEqualToString:") {
             cpu.r[0] = if (readString(cpu.r[0]) == readString(cpu.r[2])) 1 else 0
+        }
+        on(Ids.NSString, "hasPrefix:") { cpu.r[0] = if (readString(cpu.r[0]).startsWith(readString(cpu.r[2]))) 1 else 0 }
+        on(Ids.NSString, "hasSuffix:") { cpu.r[0] = if (readString(cpu.r[0]).endsWith(readString(cpu.r[2]))) 1 else 0 }
+        on(Ids.NSString, "characterAtIndex:") {
+            val s = readString(cpu.r[0])
+            val i = cpu.r[2]
+            cpu.r[0] = if (i in s.indices) s[i].code else 0
+        }
+        on(Ids.NSString, "intValue") { cpu.r[0] = readString(cpu.r[0]).toIntOrNull() ?: 0 }
+        on(Ids.NSString, "floatValue") { cpu.r[0] = (readString(cpu.r[0]).toFloatOrNull() ?: 0f).toRawBits() }
+        on(Ids.NSString, "doubleValue") {
+            val bits = (readString(cpu.r[0]).toDoubleOrNull() ?: 0.0).toRawBits()
+            cpu.r[0] = bits.toInt()
+            cpu.r[1] = (bits ushr 32).toInt()
+        }
+        on(Ids.NSString, "boolValue") {
+            val s = readString(cpu.r[0]).lowercase()
+            cpu.r[0] = if (s == "1" || s == "yes" || s == "true" || (s.toIntOrNull() ?: 0) != 0) 1 else 0
+        }
+        on(Ids.NSString, "lowercaseString") { cpu.r[0] = makeString(readString(cpu.r[0]).lowercase()) }
+        on(Ids.NSString, "uppercaseString") { cpu.r[0] = makeString(readString(cpu.r[0]).uppercase()) }
+        on(Ids.NSString, "stringByAppendingString:") {
+            cpu.r[0] = makeString(readString(cpu.r[0]) + readString(cpu.r[2]))
+        }
+        on(Ids.NSString, "stringByAppendingPathComponent:") {
+            val a = readString(cpu.r[0]).trimEnd('/')
+            val b = readString(cpu.r[2]).trimStart('/')
+            cpu.r[0] = makeString(if (a.isEmpty()) b else "$a/$b")
+        }
+        on(Ids.NSString, "stringByAppendingPathExtension:") {
+            val ext = readString(cpu.r[2])
+            val base = readString(cpu.r[0])
+            cpu.r[0] = makeString(if (ext.isEmpty()) base else "$base.$ext")
+        }
+        on(Ids.NSString, "stringByDeletingPathExtension") {
+            val s = readString(cpu.r[0])
+            val slash = s.lastIndexOf('/')
+            val dot = s.lastIndexOf('.')
+            cpu.r[0] = makeString(if (dot > slash) s.substring(0, dot) else s)
+        }
+        on(Ids.NSString, "stringByDeletingLastPathComponent") {
+            val s = readString(cpu.r[0]).trimEnd('/')
+            val slash = s.lastIndexOf('/')
+            cpu.r[0] = makeString(if (slash <= 0) "" else s.substring(0, slash))
+        }
+        on(Ids.NSString, "lastPathComponent") {
+            cpu.r[0] = makeString(readString(cpu.r[0]).trimEnd('/').substringAfterLast('/'))
+        }
+        on(Ids.NSString, "pathExtension") {
+            val file = readString(cpu.r[0]).substringAfterLast('/')
+            cpu.r[0] = makeString(if (file.contains('.')) file.substringAfterLast('.') else "")
+        }
+        on(Ids.NSString, "substringFromIndex:") {
+            val s = readString(cpu.r[0])
+            val i = cpu.r[2].coerceIn(0, s.length)
+            cpu.r[0] = makeString(s.substring(i))
+        }
+        on(Ids.NSString, "substringToIndex:") {
+            val s = readString(cpu.r[0])
+            val i = cpu.r[2].coerceIn(0, s.length)
+            cpu.r[0] = makeString(s.substring(0, i))
+        }
+        on(Ids.NSString, "substringWithRange:") {
+            val s = readString(cpu.r[0])
+            val loc = mem.read32(cpu.r[13]).coerceIn(0, s.length)
+            val end = (loc + mem.read32(cpu.r[13] + 4)).coerceIn(loc, s.length)
+            cpu.r[0] = makeString(s.substring(loc, end))
+        }
+        on(Ids.NSString, "rangeOfString:") {
+            val hay = readString(cpu.r[1])
+            val needle = readString(cpu.r[3])
+            val at = if (needle.isEmpty()) -1 else hay.indexOf(needle)
+            mem.write32(cpu.r[0], if (at < 0) 0x7FFFFFFF else at)
+            mem.write32(cpu.r[0] + 4, if (at < 0) 0 else needle.length)
+        }
+        on(Ids.NSString, "componentsSeparatedByString:") {
+            val parts = readString(cpu.r[0]).split(readString(cpu.r[2]))
+            val arr = allocHost(Ids.NSArray)
+            lists[arr] = parts.map { makeString(it) }.toMutableList()
+            cpu.r[0] = arr
         }
 
         onClass(Ids.NSMutableArray, "array") { cpu.r[0] = allocHost(Ids.NSMutableArray).also { lists[it] = mutableListOf() } }
@@ -1155,6 +1395,12 @@ class Machine(val ipa: IpaContents) {
             cpu.r[0] = if (list != null && i in list.indices) list[i] else 0
         }
         on(Ids.NSMutableArray, "addObject:") { lists.getOrPut(cpu.r[0]) { mutableListOf() }.add(cpu.r[2]) }
+        on(Ids.NSArray, "countByEnumeratingWithState:objects:count:") { enumerate(cpu.r[0], cpu.r[2], cpu.r[3]) }
+        on(Ids.NSArray, "firstObject") { cpu.r[0] = lists[cpu.r[0]]?.firstOrNull() ?: 0 }
+        on(Ids.NSArray, "lastObject") { cpu.r[0] = lists[cpu.r[0]]?.lastOrNull() ?: 0 }
+        on(Ids.NSArray, "containsObject:") {
+            cpu.r[0] = if (lists[cpu.r[0]]?.contains(cpu.r[2]) == true) 1 else 0
+        }
         onClass(Ids.NSMutableDictionary, "dictionary") {
             cpu.r[0] = allocHost(Ids.NSMutableDictionary).also { dicts[it] = mutableMapOf() }
         }

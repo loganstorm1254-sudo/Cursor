@@ -33,6 +33,8 @@ object Ids {
     const val UIViewController = 0xE10001E0.toInt()
     const val UINavigationController = 0xE10001F0.toInt()
     const val NSNotificationCenter = 0xE1000200.toInt()
+    const val NSNull = 0xE1000210.toInt()
+    const val NSMutableString = 0xE1000220.toInt()
 }
 
 object Hook {

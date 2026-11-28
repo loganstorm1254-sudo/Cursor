@@ -35,12 +35,11 @@ class LibraryActivity : AppCompatActivity() {
         folder = File(getExternalFilesDir(null), "ipas")
         folder.mkdirs()
         File(folder, "README.txt").writeText(
-            "Put .ipa files in this folder.\n" +
-                "emu lists them and you pick which one to play.\n" +
-                "Best results: unencrypted 32-bit IPAs for early iPhone OS and iPod touch\n" +
-                "that draw with UIKit (views, images, timers, touches).\n" +
-                "App Store IPAs are FairPlay-encrypted. emu does not decrypt them.\n" +
-                "Unencrypted OpenGL ES games (cocos2d sprites included) are drawn.\n"
+            "Put decrypted .ipa files in this folder.\n" +
+                "emu lists them. Tap one and touchHLE 0.3.0 runs it.\n" +
+                "touchHLE opens its own screen with that IPA. Tap the game there to boot.\n" +
+                "Best results: unencrypted 32-bit IPAs for iPhone OS 2.x, 3.x, and iOS 4.0.x.\n" +
+                "App Store IPAs are FairPlay-encrypted. emu does not decrypt them.\n"
         )
         val sample = File(folder, SampleIpa.NAME)
         if (!sample.exists()) sample.writeBytes(SampleIpa.build())
@@ -64,7 +63,7 @@ class LibraryActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) }
         })
         title.addView(TextView(this).apply {
-            text = "emu 28"
+            text = "emu 29"
             setTextColor(0xFFF5F5F7.toInt())
             textSize = 34f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -83,7 +82,7 @@ class LibraryActivity : AppCompatActivity() {
             typeface = Typeface.MONOSPACE
         })
         root.addView(TextView(this).apply {
-            text = "Copy an .ipa into that folder, or import one. Tap a title to play it."
+            text = "Copy an .ipa into that folder, or import one. Tap a title. touchHLE opens that game — tap it there to boot."
             setTextColor(0xFF8E8E93.toInt())
             textSize = 13f
             setPadding(0, dp(8), 0, dp(12))

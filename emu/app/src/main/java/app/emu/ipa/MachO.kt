@@ -41,6 +41,32 @@ object MachO {
     private const val LC_DYLD_INFO_ONLY = 0x80000022.toInt()
     private const val LC_MAIN = 0x80000028.toInt()
 
+    /** True when the ARM slice has a non-zero FairPlay cryptid. Does not map the binary. */
+    fun encrypted(bytes: ByteArray): Boolean {
+        if (bytes.size < 28) return false
+        val file = try {
+            pickSlice(bytes).bytes
+        } catch (_: Exception) {
+            return false
+        }
+        if (file.size < 28) return false
+        val magic = u32(file, 0)
+        if (magic != MH_MAGIC && magic != MH_MAGIC_64) return false
+        val ncmds = u32(file, 16)
+        var off = if (magic == MH_MAGIC_64) 32 else 28
+        repeat(ncmds) {
+            if (off + 8 > file.size) return false
+            val cmd = u32(file, off)
+            val size = u32(file, off + 4)
+            if (size < 8 || off + size > file.size) return false
+            if ((cmd == LC_ENCRYPTION_INFO || cmd == LC_ENCRYPTION_INFO_64) && u32(file, off + 16) != 0) {
+                return true
+            }
+            off += size
+        }
+        return false
+    }
+
     fun load(bytes: ByteArray, mem: Memory, resolve: (String) -> Int): MachImage {
         val slice = pickSlice(bytes)
         val file = slice.bytes

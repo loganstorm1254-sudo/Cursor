@@ -234,6 +234,11 @@ class EmuTest {
         machine.boot()
         assertTrue(machine.status.contains("FairPlay"))
         assertTrue(machine.pixels.all { (it and 0xFFFFFF) == 0 })
+        assertTrue(MachO.encrypted(macho))
+        assertTrue(!MachO.encrypted(SampleIpa.build().let { ipa ->
+            val contents = IpaZip.read(ipa)
+            contents.files.getValue(contents.appDir + contents.executableName)
+        }))
     }
 
     @Test

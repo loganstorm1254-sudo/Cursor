@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music9"
+BEACON_BUILD = "2026-11-28-music10"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -5902,14 +5902,10 @@ async def context_steal_emojis(interaction: discord.Interaction, message: discor
 # Optional: youtube_cookies.txt for yt-dlp fallback.
 # ============================================================
 
-# SoundCloud/CDN streams often 403 without a browser-like User-Agent.
-FFMPEG_BEFORE = (
-    "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin "
-    "-headers \"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\\r\\n"
-    "Accept: */*\\r\\n\""
-)
+# Local-file playback (downloaded first) — avoids silent CDN/stream issues.
+FFMPEG_BEFORE = "-nostdin"
 FFMPEG_OPTIONS = "-vn"
+MUSIC_TMP_DIR = os.path.join(BASE_DIR, "music_cache")
 
 _YOUTUBE_ID_RE = re.compile(
     r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/)|/watch\?v=)([A-Za-z0-9_-]{11})"
@@ -6250,10 +6246,21 @@ class GuildMusicPlayer:
         self.text_channel_id = None
         self.panel_message_id = None
         self.manual_stop = False
+        self.temp_file = None
 
     def clear(self):
         self.queue.clear()
         self.current = None
+        self._cleanup_temp()
+
+    def _cleanup_temp(self):
+        path = self.temp_file
+        self.temp_file = None
+        if path and os.path.isfile(path):
+            try:
+                os.remove(path)
+            except Exception:
+                pass
 
 
 music_players = {}
@@ -6392,22 +6399,70 @@ def _ensure_opus_loaded() -> None:
     )
 
 
-def _make_audio_source(stream_url: str):
-    """Build an audio source that actually produces audible Discord packets."""
-    # FFmpegOpusAudio does not need Python opus encode; more reliable on Linux.
-    try:
-        return discord.FFmpegOpusAudio(
-            stream_url,
-            before_options=FFMPEG_BEFORE,
-            options=FFMPEG_OPTIONS,
-        )
-    except Exception:
-        source = discord.FFmpegPCMAudio(
-            stream_url,
-            before_options=FFMPEG_BEFORE,
-            options=FFMPEG_OPTIONS,
-        )
-        return discord.PCMVolumeTransformer(source, volume=1.0)
+def _make_audio_source(file_path: str):
+    """Play a local audio file as PCM with volume boost (audible in Discord)."""
+    source = discord.FFmpegPCMAudio(
+        file_path,
+        before_options=FFMPEG_BEFORE,
+        options=FFMPEG_OPTIONS,
+    )
+    # Slight boost — SoundCloud masters are often quiet in Discord VC
+    return discord.PCMVolumeTransformer(source, volume=1.8)
+
+
+def _download_track_file(webpage_url: str, guild_id: int) -> str:
+    """Download audio to disk with yt-dlp so ffmpeg reads a real local file."""
+    if yt_dlp is None:
+        raise RuntimeError("yt-dlp not installed")
+    os.makedirs(MUSIC_TMP_DIR, exist_ok=True)
+    # Unique path without extension — yt-dlp adds the real one
+    stamp = f"{guild_id}_{int(time.time())}_{secrets.token_hex(4)}"
+    outtmpl = os.path.join(MUSIC_TMP_DIR, stamp + ".%(ext)s")
+    opts = {
+        "format": "bestaudio/best",
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "outtmpl": outtmpl,
+        "retries": 3,
+        # Prefer a container ffmpeg always understands
+        "postprocessors": [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "192",
+            }
+        ],
+    }
+    cookies = _youtube_cookies_path()
+    if cookies:
+        opts["cookiefile"] = cookies
+
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(webpage_url, download=True)
+        if info is None:
+            raise RuntimeError("Download returned nothing.")
+        # After FFmpegExtractAudio the path is .mp3
+        prepared = ydl.prepare_filename(info)
+        mp3_path = os.path.splitext(prepared)[0] + ".mp3"
+        if os.path.isfile(mp3_path):
+            if os.path.getsize(mp3_path) < 1000:
+                raise RuntimeError("Downloaded file too small (likely empty).")
+            return mp3_path
+        # Fallback: whatever was written
+        if os.path.isfile(prepared) and os.path.getsize(prepared) > 1000:
+            return prepared
+        # Search cache dir for our stamp
+        for name in os.listdir(MUSIC_TMP_DIR):
+            if name.startswith(stamp):
+                path = os.path.join(MUSIC_TMP_DIR, name)
+                if os.path.getsize(path) > 1000:
+                    return path
+        raise RuntimeError("Download finished but file missing.")
+
+
+async def download_track_file(webpage_url: str, guild_id: int) -> str:
+    return await asyncio.to_thread(_download_track_file, webpage_url, guild_id)
 
 
 async def ensure_voice_for_music(guild, author):
@@ -6569,17 +6624,25 @@ async def music_play_current(guild_id: int):
     player.manual_stop = False
     track = player.queue.pop(0)
     player.current = track
+    player._cleanup_temp()
     ch = bot.get_channel(player.text_channel_id) if player.text_channel_id else None
 
-    stream = track.get("stream_url")
+    if ch:
+        try:
+            await ch.send(f"⬇️ Downloading **{track.get('title', 'track')}**…")
+        except Exception:
+            pass
+
     try:
-        # Always refresh — CDN links expire quickly
-        stream = await youtube_refresh_stream(track["webpage_url"])
-        track["stream_url"] = stream
+        # Download to a real file first — streaming CDN URLs often show
+        # green "speaking" with silence on Contabo/VPS networks.
+        local_file = await download_track_file(track["webpage_url"], guild_id)
+        player.temp_file = local_file
+        track["local_file"] = local_file
     except Exception as e:
         if ch:
             try:
-                await ch.send(f"❌ Couldn't play **{track.get('title', 'track')}**: `{e}`")
+                await ch.send(f"❌ Couldn't download **{track.get('title', 'track')}**: `{e}`")
             except Exception:
                 pass
         await music_play_current(guild_id)
@@ -6597,6 +6660,7 @@ async def music_play_current(guild_id: int):
                     except Exception:
                         pass
             p = get_music_player(guild_id)
+            p._cleanup_temp()
             if p.manual_stop:
                 p.manual_stop = False
                 return
@@ -6615,9 +6679,10 @@ async def music_play_current(guild_id: int):
             player.manual_stop = False
 
         _ensure_opus_loaded()
-        source = _make_audio_source(stream)
+        source = _make_audio_source(local_file)
         vc.play(source, after=_after)
     except Exception as e:
+        player._cleanup_temp()
         if ch:
             try:
                 await ch.send(f"❌ FFmpeg play failed: `{e}`")
@@ -6626,17 +6691,14 @@ async def music_play_current(guild_id: int):
         await music_play_current(guild_id)
         return
 
-    # Brief check — if ffmpeg dies instantly, surface it
-    await asyncio.sleep(1.2)
+    await asyncio.sleep(1.0)
     if not vc.is_connected():
         return
     if not vc.is_playing() and not vc.is_paused() and player.current is track:
+        player._cleanup_temp()
         if ch:
             try:
-                await ch.send(
-                    "❌ Audio stopped immediately (stream blocked or ffmpeg failed). "
-                    "Try another song name."
-                )
+                await ch.send("❌ Audio stopped immediately. Try another song.")
             except Exception:
                 pass
         return
@@ -6645,7 +6707,7 @@ async def music_play_current(guild_id: int):
         try:
             view = MusicControlsView(guild_id)
             msg = await ch.send(
-                embed=music_panel_embed(track, guild, status="Playing"),
+                embed=music_panel_embed(track, guild, status="Playing · turn up bot User Volume"),
                 view=view,
             )
             player.panel_message_id = msg.id

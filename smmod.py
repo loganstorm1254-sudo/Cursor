@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music15"
+BEACON_BUILD = "2026-11-28-music16"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -5940,43 +5940,100 @@ def _http_json(url: str, timeout: float = 12.0) -> dict:
     return json.loads(raw.decode("utf-8", errors="replace"))
 
 
-def _track_score(title: str, duration, query: str, target_duration=None) -> float:
+def _norm_text(s: str) -> str:
+    s = (s or "").lower()
+    s = re.sub(r"\(.*?remaster.*?\)", " ", s)
+    s = re.sub(r"\[.*?remaster.*?\]", " ", s)
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = re.sub(r"\[[^\]]*\]", " ", s)
+    s = re.sub(r"[^a-z0-9\s]", " ", s)
+    return " ".join(s.split())
+
+
+def _wants_alt_version(query: str) -> bool:
+    q = (query or "").lower()
+    return any(
+        x in q
+        for x in ("remix", "nightcore", "slowed", "cover", "bootleg", "edit", "live", "karaoke")
+    )
+
+
+def _looks_like_alt_version(title: str) -> bool:
     title_l = (title or "").lower()
+    return any(bit in title_l for bit in _BAD_TITLE_BITS)
+
+
+def _track_score(
+    title: str,
+    duration,
+    query: str,
+    target_duration=None,
+    artist: str = "",
+    track_name: str = "",
+    uploader: str = "",
+) -> float:
+    title_l = (title or "").lower()
+    up_l = (uploader or "").lower()
     q = (query or "").lower()
     try:
         dur = float(duration or 0)
     except Exception:
         dur = 0.0
     score = 0.0
+
     if 150 <= dur <= 360:
-        score += 80
-    elif 120 <= dur < 150 or 360 < dur <= 480:
-        score += 40
+        score += 50
     elif 0 < dur < 70:
-        score -= 150
+        score -= 200
     elif dur > 600:
-        score -= 40
-    allow_alt = any(x in q for x in ("remix", "nightcore", "slowed", "cover", "bootleg", "edit", "live"))
-    if not allow_alt:
-        for bit in _BAD_TITLE_BITS:
-            if bit in title_l:
-                score -= 70
+        score -= 50
+
+    if not _wants_alt_version(query) and _looks_like_alt_version(title):
+        score -= 200
+
+    # Official artist / track tokens must show up
+    art_n = _norm_text(artist)
+    trk_n = _norm_text(track_name)
+    title_n = _norm_text(title)
+    up_n = _norm_text(uploader)
+    if art_n:
+        art_hits = sum(1 for w in art_n.split() if len(w) > 2 and (w in title_n or w in up_n))
+        score += art_hits * 25
+        if art_n in title_n or art_n in up_n:
+            score += 40
+    if trk_n:
+        trk_hits = sum(1 for w in trk_n.split() if len(w) > 2 and w in title_n)
+        score += trk_hits * 20
+        if trk_n in title_n:
+            score += 50
+
     for word in q.split():
         if len(word) > 2 and word in title_l:
-            score += 8
+            score += 4
+
+    # Duration must stay close to the catalog OG length
     if target_duration:
         try:
             td = float(target_duration)
             if td > 0 and dur > 0:
                 diff = abs(dur - td)
-                if diff <= 8:
-                    score += 60
-                elif diff <= 20:
-                    score += 30
-                elif diff > 60:
-                    score -= 40
+                if diff <= 5:
+                    score += 120
+                elif diff <= 12:
+                    score += 70
+                elif diff <= 25:
+                    score += 15
+                else:
+                    score -= 80 + min(diff, 120)
         except Exception:
             pass
+
+    # Prefer lean titles (less junk after the song name)
+    extra = len(title_n.split()) - len((trk_n or "").split()) - len((art_n or "").split())
+    if extra <= 1:
+        score += 20
+    elif extra >= 5:
+        score -= 25
     return score
 
 
@@ -5984,7 +6041,7 @@ def _itunes_lookup(query: str) -> dict:
     """Official song metadata via Apple iTunes Search (no API key)."""
     q = urllib.parse.quote(query)
     data = _http_json(
-        f"https://itunes.apple.com/search?term={q}&media=music&entity=song&limit=10",
+        f"https://itunes.apple.com/search?term={q}&media=music&entity=song&limit=15",
         timeout=10.0,
     )
     results = data.get("results") or []
@@ -5995,10 +6052,15 @@ def _itunes_lookup(query: str) -> dict:
         title = it.get("trackName") or ""
         artist = it.get("artistName") or ""
         dur = (it.get("trackTimeMillis") or 0) / 1000.0
+        # Skip remix/live rows in catalog unless user asked for them
+        if not _wants_alt_version(query) and _looks_like_alt_version(title):
+            continue
+        if not _wants_alt_version(query) and "live" in title.lower():
+            continue
         label = f"{artist} - {title}"
         scored.append(
             (
-                _track_score(label, dur, query),
+                _track_score(label, dur, query, artist=artist, track_name=title),
                 {
                     "title": title,
                     "artist": artist,
@@ -6009,6 +6071,19 @@ def _itunes_lookup(query: str) -> dict:
                 },
             )
         )
+    if not scored:
+        # fall back to raw first result if everything filtered
+        it = results[0]
+        title = it.get("trackName") or ""
+        artist = it.get("artistName") or ""
+        return {
+            "title": title,
+            "artist": artist,
+            "duration": (it.get("trackTimeMillis") or 0) / 1000.0,
+            "artwork": it.get("artworkUrl100") or it.get("artworkUrl60"),
+            "preview_url": it.get("previewUrl"),
+            "query": f"{artist} {title}".strip(),
+        }
     scored.sort(key=lambda x: x[0], reverse=True)
     return scored[0][1]
 
@@ -6060,66 +6135,192 @@ def _soundcloud_playable(page: str) -> dict:
     }
 
 
-def _soundcloud_search_match(query: str, target_duration=None) -> dict:
-    """Find a full-length SoundCloud upload matching the official song."""
+def _soundcloud_search_match(
+    query: str,
+    target_duration=None,
+    artist: str = "",
+    track_name: str = "",
+) -> dict:
+    """Find the OG SoundCloud upload: same artist/title + nearly same duration."""
     if yt_dlp is None:
         raise RuntimeError("yt-dlp not installed. pip install yt-dlp")
+
+    artist = (artist or "").strip()
+    track_name = (track_name or "").strip()
+    searches = []
+    if artist and track_name:
+        searches.extend(
+            [
+                f"{artist} - {track_name}",
+                f"{artist} {track_name}",
+                f"{track_name} {artist}",
+            ]
+        )
+    searches.append(query)
+    # unique preserve order
+    seen_q = set()
+    search_list = []
+    for s in searches:
+        s = " ".join((s or "").split())
+        if s and s.lower() not in seen_q:
+            seen_q.add(s.lower())
+            search_list.append(s)
+
     opts = _ydl_sc_opts()
     opts["extract_flat"] = "in_playlist"
+    entries = []
+    seen_urls = set()
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"scsearch15:{query}", download=False)
-        entries = [e for e in (info.get("entries") or []) if e]
+        for term in search_list[:3]:
+            try:
+                info = ydl.extract_info(f"scsearch20:{term}", download=False)
+            except Exception:
+                continue
+            for e in info.get("entries") or []:
+                if not e:
+                    continue
+                page = e.get("webpage_url") or e.get("url")
+                if not page or page in seen_urls:
+                    continue
+                seen_urls.add(page)
+                entries.append(e)
+
     if not entries:
         raise RuntimeError("No SoundCloud results.")
-    ranked = sorted(
-        entries,
-        key=lambda e: _track_score(
-            e.get("title"), e.get("duration"), query, target_duration
-        ),
-        reverse=True,
-    )
+
+    def _entry_score(e):
+        return _track_score(
+            e.get("title"),
+            e.get("duration"),
+            query,
+            target_duration=target_duration,
+            artist=artist,
+            track_name=track_name,
+            uploader=e.get("uploader") or e.get("uploader_id") or "",
+        )
+
+    ranked = sorted(entries, key=_entry_score, reverse=True)
     errors = []
-    for entry in ranked[:10]:
+    strict_dur = target_duration is not None
+
+    for entry in ranked[:15]:
         page = entry.get("webpage_url") or entry.get("url")
         if not page:
             continue
+        title = entry.get("title") or ""
+        if not _wants_alt_version(query) and _looks_like_alt_version(title):
+            continue
         try:
-            if entry.get("duration") is not None and float(entry["duration"]) < 70:
-                continue
+            dur = float(entry.get("duration") or 0)
         except Exception:
-            pass
-        title_l = (entry.get("title") or "").lower()
-        if any(b in title_l for b in ("remix", "nightcore", "slowed", "tiktok", " edit")):
-            if not any(x in query.lower() for x in ("remix", "edit", "slowed")):
-                continue
-        try:
-            meta = _soundcloud_playable(page)
+            dur = 0.0
+        if 0 < dur < 70:
+            continue
+        # Hard duration gate for OG matching
+        if strict_dur:
             try:
-                if meta.get("duration") is not None and float(meta["duration"]) < 70:
+                td = float(target_duration)
+                if dur > 0 and abs(dur - td) > 18:
                     continue
             except Exception:
                 pass
+        # Require artist or track tokens in title/uploader
+        blob = _norm_text(
+            f"{title} {entry.get('uploader') or ''} {entry.get('uploader_id') or ''}"
+        )
+        if artist:
+            art_words = [w for w in _norm_text(artist).split() if len(w) > 2]
+            if art_words and not any(w in blob for w in art_words):
+                continue
+        if track_name:
+            trk_words = [w for w in _norm_text(track_name).split() if len(w) > 2]
+            if trk_words:
+                hits = sum(1 for w in trk_words if w in blob)
+                if hits < max(1, len(trk_words) // 2):
+                    continue
+        try:
+            meta = _soundcloud_playable(page)
+            try:
+                md = float(meta.get("duration") or 0)
+            except Exception:
+                md = 0.0
+            if 0 < md < 70:
+                continue
+            if strict_dur and md > 0:
+                try:
+                    td = float(target_duration)
+                    if abs(md - td) > 18:
+                        continue
+                except Exception:
+                    pass
+            if not _wants_alt_version(query) and _looks_like_alt_version(meta.get("title") or ""):
+                continue
+            # Keep real upload title so we don't fake OG when it's wrong
+            meta["_match_score"] = _entry_score(entry)
             return meta
         except Exception as e:
             errors.append(str(e)[:60])
             continue
+
+    # Looser second pass (duration ±35s) if nothing passed the hard gate
+    if strict_dur:
+        for entry in ranked[:15]:
+            page = entry.get("webpage_url") or entry.get("url")
+            if not page:
+                continue
+            title = entry.get("title") or ""
+            if not _wants_alt_version(query) and _looks_like_alt_version(title):
+                continue
+            try:
+                dur = float(entry.get("duration") or 0)
+                td = float(target_duration)
+                if dur > 0 and abs(dur - td) > 35:
+                    continue
+            except Exception:
+                pass
+            try:
+                meta = _soundcloud_playable(page)
+                if not _wants_alt_version(query) and _looks_like_alt_version(meta.get("title") or ""):
+                    continue
+                return meta
+            except Exception as e:
+                errors.append(str(e)[:60])
+                continue
+
     raise RuntimeError(
-        "No full playable SoundCloud match. "
-        + (" | ".join(errors[:2]) if errors else "Try a more specific name.")
+        "Couldn't find the original upload on SoundCloud. "
+        "Try `Artist - Song` more exactly. "
+        + (" | ".join(errors[:2]) if errors else "")
     )
 
 
+def _apply_catalog_label(meta: dict, cat: dict) -> dict:
+    """Only relabel as catalog OG when duration matches closely."""
+    try:
+        md = float(meta.get("duration") or 0)
+        td = float(cat.get("duration") or 0)
+    except Exception:
+        md, td = 0.0, 0.0
+    if cat.get("artist") and cat.get("title") and td > 0 and md > 0 and abs(md - td) <= 18:
+        meta["title"] = f"{cat['artist']} - {cat['title']}"
+        meta["duration"] = td
+    elif cat.get("artist") and cat.get("title"):
+        # Keep SC title visible so it's obvious what is playing
+        meta["title"] = f"{meta.get('title') or 'Unknown'}  ·  looking for: {cat['artist']} - {cat['title']}"
+    if cat.get("artwork"):
+        meta["thumbnail"] = cat["artwork"]
+    return meta
+
+
 def _resolve_track_sync(query: str) -> dict:
-    """Resolve song name or Spotify track URL → playable SoundCloud audio."""
+    """Resolve song name or Spotify track URL → OG SoundCloud audio."""
     query = (query or "").strip()
     if not query:
         raise ValueError("empty query")
 
-    # Direct SoundCloud URL
     if "soundcloud.com/" in query.lower():
         return _soundcloud_playable(query)
 
-    # Spotify track URL → title via oembed → catalog + SoundCloud
     if "open.spotify.com/" in query.lower() or "spotify:track:" in query.lower():
         if query.lower().startswith("spotify:track:"):
             sid = query.split(":")[-1]
@@ -6130,42 +6331,44 @@ def _resolve_track_sync(query: str) -> dict:
             raise RuntimeError(f"Spotify link failed: {e}") from e
         try:
             cat = _itunes_lookup(sp_title)
-            search_q = cat["query"]
-            target_dur = cat.get("duration")
         except Exception:
-            search_q = sp_title
-            target_dur = None
-            cat = {"title": sp_title, "artist": "", "artwork": None}
-        meta = _soundcloud_search_match(search_q, target_duration=target_dur)
-        if cat.get("artwork") and not meta.get("thumbnail"):
-            meta["thumbnail"] = cat["artwork"]
-        if cat.get("artist") and cat.get("title"):
-            meta["title"] = f"{cat['artist']} - {cat['title']}"
+            cat = {
+                "title": sp_title,
+                "artist": "",
+                "duration": None,
+                "artwork": None,
+                "query": sp_title,
+            }
+        meta = _soundcloud_search_match(
+            cat.get("query") or sp_title,
+            target_duration=cat.get("duration"),
+            artist=cat.get("artist") or "",
+            track_name=cat.get("title") or sp_title,
+        )
+        meta = _apply_catalog_label(meta, cat)
         meta["_source"] = "spotify→soundcloud"
         return meta
 
-    # Reject YouTube links explicitly
     if "youtube.com/" in query.lower() or "youtu.be/" in query.lower():
         raise RuntimeError(
             "YouTube is disabled. Use a **song name** or a **Spotify track** link."
         )
 
-    # Song name → iTunes official metadata → SoundCloud full audio
     errors = []
     try:
         cat = _itunes_lookup(query)
-        meta = _soundcloud_search_match(cat["query"], target_duration=cat.get("duration"))
-        if cat.get("artwork"):
-            meta["thumbnail"] = cat["artwork"]
-        meta["title"] = f"{cat['artist']} - {cat['title']}"
-        if cat.get("duration"):
-            meta["duration"] = cat["duration"]
+        meta = _soundcloud_search_match(
+            cat["query"],
+            target_duration=cat.get("duration"),
+            artist=cat.get("artist") or "",
+            track_name=cat.get("title") or "",
+        )
+        meta = _apply_catalog_label(meta, cat)
         meta["_source"] = "itunes→soundcloud"
         return meta
     except Exception as e:
         errors.append(f"catalog: {e}")
 
-    # Plain SoundCloud search fallback
     try:
         meta = _soundcloud_search_match(query)
         meta["_source"] = "soundcloud"
@@ -6173,7 +6376,6 @@ def _resolve_track_sync(query: str) -> dict:
     except Exception as e:
         errors.append(f"soundcloud: {e}")
 
-    # Last resort: 30s iTunes preview so *something* plays
     try:
         cat = _itunes_lookup(query)
         if cat.get("preview_url"):
@@ -6190,7 +6392,7 @@ def _resolve_track_sync(query: str) -> dict:
         errors.append(f"preview: {e}")
 
     raise RuntimeError(
-        "Couldn't find a playable track. Try `Artist - Song` or a Spotify track link.\n"
+        "Couldn't find the original playable track. Try `Artist - Song`.\n"
         + " | ".join(errors[-2:])
     )
 

@@ -40,6 +40,7 @@ class Machine(val ipa: IpaContents) {
     private val prefs = HashMap<String, String>()
     private val selCache = HashMap<String, Int>()
     private val missed = HashSet<String>()
+    private val initialized = HashSet<Int>()
     private val files = HashMap<Int, GuestFile>()
     private val blobs = HashMap<Int, ByteArray>()
     private var nextFile = 1
@@ -188,6 +189,7 @@ class Machine(val ipa: IpaContents) {
         segVm = image.segmentVmaddrs
         cpu.r[13] = 0x70000000
         cpu.lr = ArmCpu.SENTINEL
+        callLoads()
         cpu.branchTo(image.entry)
         cpu.run(8_000_000, haltOnCap = false)
         running = cpu.halt == null
@@ -252,8 +254,12 @@ class Machine(val ipa: IpaContents) {
 
     private fun onHook(id: Int) {
         when (id) {
-            Hook.MSG_SEND, Hook.MSG_SEND_SUPER -> msgSend(false)
-            Hook.MSG_SEND_STRET -> msgSend(true)
+            Hook.MSG_SEND -> deliver(false, 0)
+            Hook.MSG_SEND_STRET -> deliver(true, 0)
+            Hook.MSG_SEND_SUPER -> deliver(false, 1)
+            Hook.MSG_SEND_SUPER2 -> deliver(false, 2)
+            Hook.MSG_SEND_SUPER_STRET -> deliver(true, 1)
+            Hook.MSG_SEND_SUPER2_STRET -> deliver(true, 2)
             Hook.STORE_STRONG -> {
                 mem.write32(cpu.r[0], cpu.r[1]); cpu.returnToCaller()
             }
@@ -692,7 +698,9 @@ class Machine(val ipa: IpaContents) {
             cpu.halt != null -> cpu.halt!!
             gles.batches > 0 -> "Running ${ipa.displayName}"
             else -> {
-                val hint = log.lineSequence().lastOrNull { it.isNotBlank() } ?: "the director has not drawn a frame"
+                val hint = log.lineSequence().firstOrNull { it.startsWith("missing ") }
+                    ?: log.lineSequence().lastOrNull { it.isNotBlank() }
+                    ?: "the director has not drawn a frame"
                 "Running ${ipa.displayName} — $hint"
             }
         }
@@ -703,16 +711,29 @@ class Machine(val ipa: IpaContents) {
         gles.copyTo(pixels)
     }
 
-    private fun msgSend(stret: Boolean) {
-        val self = if (stret) cpu.r[1] else cpu.r[0]
+    private fun deliver(stret: Boolean, superKind: Int) {
+        var self = if (stret) cpu.r[1] else cpu.r[0]
         val selPtr = if (stret) cpu.r[2] else cpu.r[1]
+        var superStart: Int? = null
+        if (superKind != 0) {
+            val declared = mem.read32(self + 4)
+            self = mem.read32(self)
+            if (stret) cpu.r[1] = self else cpu.r[0] = self
+            superStart = if (superKind == 2) superclassOf(declared) else declared
+        }
         val name = selName(selPtr)
-        if (self == 0) {
+        if (self == 0 || name.isEmpty()) {
             cpu.r[0] = 0
             cpu.returnToCaller()
             return
         }
-        when (val imp = lookup(self, name)) {
+        val direct = if (superStart != null) {
+            if (isClassObject(self)) lookupClass(superStart, name) else lookupInstance(superStart, name)
+        } else {
+            lookup(self, name)
+        }
+        val imp = direct ?: if (isClassObject(self)) lookupClass(Ids.NSObject, name) else lookupInstance(Ids.NSObject, name)
+        when (imp) {
             is GuestImp -> cpu.branchTo(imp.addr)
             is HostImp -> {
                 imp.fn()
@@ -721,11 +742,47 @@ class Machine(val ipa: IpaContents) {
             }
             null -> {
                 val cls = className(self)
-                if (missed.add("$cls $name")) note("unrecognized -[$cls $name]")
+                if (missed.add("$cls $name")) note("missing $cls $name")
                 if (name.startsWith("set") || name == "init" || name.startsWith("init")) cpu.r[0] = self
                 else if (!stret) cpu.r[0] = 0
                 cpu.returnToCaller()
             }
+        }
+    }
+
+    private fun isClassObject(p: Int): Boolean {
+        if (isHostClass(p) || guest.containsKey(p)) return true
+        if (isHostObj(p)) return false
+        return looksLikeClass(p)
+    }
+
+    private fun superclassOf(cls: Int): Int {
+        if (cls == 0) return 0
+        if (!guest.containsKey(cls) && !isHostClass(cls) && looksLikeClass(cls)) parseClass(cls)
+        val sup = guest[cls]?.superPtr ?: superOf[cls] ?: 0
+        return if (sup == cls) 0 else sup
+    }
+
+    private fun callLoads() {
+        for (g in guest.values.toList()) {
+            val imp = g.classMethods["load"] ?: continue
+            callGuest(imp, g.addr, sel("load"), 0, 0, 1_000_000)
+            if (cpu.halt != null) {
+                note("load ${g.name}")
+                cpu.halt = null
+            }
+        }
+    }
+
+    private fun ensureInit(cls: Int) {
+        if (cls == 0 || isHostClass(cls) || !guest.containsKey(cls) || !initialized.add(cls)) return
+        val sup = guest[cls]!!.superPtr
+        if (guest.containsKey(sup)) ensureInit(sup)
+        val imp = guest[cls]!!.classMethods["initialize"] ?: return
+        callGuest(imp, cls, sel("initialize"), 0, 0, 1_000_000)
+        if (cpu.halt != null) {
+            note("initialize ${guest[cls]!!.name}")
+            cpu.halt = null
         }
     }
 
@@ -749,13 +806,20 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun lookup(self: Int, name: String): Imp? {
-        if (isHostClass(self) || guest.containsKey(self)) return lookupClass(self, name)
+        if (isHostClass(self) || guest.containsKey(self)) {
+            ensureInit(self)
+            return lookupClass(self, name)
+        }
         if (!isHostObj(self) && looksLikeClass(self)) {
             parseClass(self)
-            if (guest.containsKey(self)) return lookupClass(self, name)
+            if (guest.containsKey(self)) {
+                ensureInit(self)
+                return lookupClass(self, name)
+            }
         }
         val isa = if (isHostObj(self)) objs[self] ?: 0 else mem.read32(self)
         if (!isHostClass(isa) && !guest.containsKey(isa) && looksLikeClass(isa)) parseClass(isa)
+        ensureInit(isa)
         return lookupInstance(isa, name)
     }
 
@@ -1602,10 +1666,10 @@ class Machine(val ipa: IpaContents) {
     private val hookByName = mapOf(
         "objc_msgSend" to Hook.MSG_SEND,
         "objc_msgSendSuper" to Hook.MSG_SEND_SUPER,
-        "objc_msgSendSuper2" to Hook.MSG_SEND_SUPER,
+        "objc_msgSendSuper2" to Hook.MSG_SEND_SUPER2,
         "objc_msgSend_stret" to Hook.MSG_SEND_STRET,
-        "objc_msgSendSuper_stret" to Hook.MSG_SEND_STRET,
-        "objc_msgSendSuper2_stret" to Hook.MSG_SEND_STRET,
+        "objc_msgSendSuper_stret" to Hook.MSG_SEND_SUPER_STRET,
+        "objc_msgSendSuper2_stret" to Hook.MSG_SEND_SUPER2_STRET,
         "objc_storeStrong" to Hook.STORE_STRONG,
         "objc_storeWeak" to Hook.STORE_STRONG,
         "objc_retain" to Hook.RETAIN,

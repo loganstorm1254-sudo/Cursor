@@ -8,17 +8,13 @@ Drop `.ipa` files in that folder (or use **Import IPA**). They show up on the sh
 
 ## What actually runs
 
-emu is a 32-bit early-iOS runtime:
+Picked games boot in touchHLE 0.3.0 (arm64). Tap the title on the emu shelf, then tap it again on the touchHLE screen. That screen exists because the Android build of touchHLE has no command line.
 
-- Thumb-2 interpreter
-- Objective-C message dispatch
-- a small UIKit (windows, views, images, labels, colors, timers, display links, touches)
+touchHLE is the iPhone OS 2.x / 3.x and iOS 4.0.x high-level emulator: `UIApplicationMain`, UIKit, OpenGL ES, and OpenAL. A missing startup symbol, `dlsym`, or Objective-C method returns through that runtime (zero or nil) and is logged, instead of aborting the boot.
 
-Emu Bird is a real armv7 IPA. Its gravity, pipes, and tap-to-flap are guest code calling that UIKit. It is an original sample, not somebody else's game.
+Emu Bird is a real armv7 IPA that ships in the folder. It is an original sample, not somebody else's game.
 
-An App Store IPA is FairPlay-encrypted. emu does not decrypt those. The iPod screen says so, instead of sitting there black. A decrypted 32-bit copy draws with UIKit or OpenGL ES, including the fixed-function and cocos2d sprite path. Emu Bird is the title that plays immediately.
-
-Best results: an **unencrypted 32-bit** IPA that draws with UIKit, the kind of build early iPhone OS and iPod touch apps used.
+An App Store IPA is FairPlay-encrypted. emu does not decrypt those. The message says so before touchHLE starts. Best results: a **decrypted** early iPhone or iPod touch IPA.
 
 ## Install
 

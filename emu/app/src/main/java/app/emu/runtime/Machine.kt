@@ -917,7 +917,7 @@ class Machine(val ipa: IpaContents) {
                         !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
                     }
                 } ?: "waiting for a frame"
-                "18 · Running ${ipa.displayName} — $hint"
+                "19 · Running ${ipa.displayName} — $hint"
             }
         }
     }
@@ -999,8 +999,19 @@ class Machine(val ipa: IpaContents) {
                         cpu.r[0] = if (sel.startsWith("is") || sel.startsWith("can") || sel.startsWith("has")) 0 else self
                     }
                     else -> {
-                        if (missed.add("$cls $sel")) note("missing $cls $sel")
-                        cpu.r[0] = if (sel.startsWith("set") || sel.startsWith("init")) self else if (stret) cpu.r[0] else 0
+                        val recovered = if (isViewLoop(sel)) recoverImp(sel) else 0
+                        if (recovered != 0) {
+                            keepMethod(self, sel, recovered)
+                            cpu.branchTo(recovered)
+                            return
+                        }
+                        if (sel == "start") {
+                            armView(self)
+                            cpu.r[0] = self
+                        } else {
+                            if (missed.add("$cls $sel")) note("missing $cls $sel")
+                            cpu.r[0] = if (sel.startsWith("set") || sel.startsWith("init")) self else if (stret) cpu.r[0] else 0
+                        }
                     }
                 }
                 cpu.returnToCaller()
@@ -1295,7 +1306,7 @@ class Machine(val ipa: IpaContents) {
         val guessed = mem.readCString(mem.read32(ptr + 8)).takeIf { isClassName(it) } ?: "Object"
         val methods = scrapeMethods(ptr)
         val classMethods = classMethodsOf(mem.read32(ptr))
-        guest[ptr] = GuestClass(guessed, ptr, Ids.NSObject, 256, methods, classMethods)
+        guest[ptr] = GuestClass(guessed, ptr, Ids.NSObject, 4096, methods, classMethods)
         if (guessed != "Object") classByName.putIfAbsent(guessed, ptr)
         return ptr
     }
@@ -1556,6 +1567,24 @@ class Machine(val ipa: IpaContents) {
         appear(roots[win] ?: 0)
     }
 
+    private fun isViewLoop(sel: String): Boolean {
+        return sel == "start" || sel == "stop" || sel == "setup" || sel == "drawView:" || sel == "layoutSubviews"
+    }
+
+    private fun keepMethod(self: Int, sel: String, imp: Int) {
+        val isa = when {
+            guest.containsKey(self) -> self
+            isHostObj(self) -> objs[self] ?: return
+            else -> mem.read32(self)
+        }
+        guest[isa]?.methods?.putIfAbsent(sel, imp)
+    }
+
+    private fun armView(view: Int) {
+        if (view == 0 || links.any { it.target == view }) return
+        links.add(Link(view, "drawView:", true, allocHost(Ids.CADisplayLink)))
+    }
+
     private fun isAdClass(name: String): Boolean {
         return name.startsWith("GAD") || name.startsWith("AdMob") || name.startsWith("DFP") ||
             name.contains("Interstitial") || name.contains("AdView") || name.contains("BannerView")
@@ -1566,6 +1595,7 @@ class Machine(val ipa: IpaContents) {
         if (gles.batches > 0 && links.any { it.active }) return
         val cls = guest.values.firstOrNull { it.methods.containsKey("drawView:") }
             ?: guest.values.firstOrNull { it.name.contains("EAGL") }
+            ?: guest.values.firstOrNull { it.name == "Object" && singletons.containsKey(it.addr) }
             ?: return
         rescan(cls)
         var view = 0
@@ -1799,6 +1829,7 @@ class Machine(val ipa: IpaContents) {
             links.add(Link(cpu.r[2], selName(cpu.r[3]), false, obj))
             cpu.r[0] = obj
         }
+        on(Ids.CADisplayLink, "setFrameInterval:") { }
         on(Ids.CADisplayLink, "addToRunLoop:forMode:") {
             links.firstOrNull { it.obj == cpu.r[0] }?.active = true
         }

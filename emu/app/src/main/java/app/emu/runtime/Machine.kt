@@ -211,7 +211,10 @@ class Machine(val ipa: IpaContents) {
             }
         }
         for (link in links) if (link.active) invoke(link.target, link.sel)
-        if (gles.batches == 0 || links.none { it.active }) pumpDirector()
+        if (gles.batches == 0 || links.none { it.active }) {
+            pumpDirector()
+            pumpEagl()
+        }
         if (cpu.halt != null) running = false
         presentFrame()
         refreshStatus()
@@ -242,7 +245,10 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun invoke(target: Int, name: String, arg: Int = 0) {
-        when (val imp = lookup(target, name)) {
+        val found = lookup(target, name) ?: if (name == "drawView:" || name == "start" || name == "setup") {
+            recoverImp(name).takeIf { it != 0 }?.let { GuestImp(it) }
+        } else null
+        when (val imp = found) {
             is GuestImp -> callGuest(imp.addr, target, sel(name), arg, 0)
             is HostImp -> {
                 cpu.r[0] = target
@@ -661,6 +667,7 @@ class Machine(val ipa: IpaContents) {
                 ?: bindSel(cls, "applicationDidBecomeActive:", false).takeIf { it != 0 }
             if (active != null && cpu.halt == null) callGuest(active, obj, sel("applicationDidBecomeActive:"), uiApp, 0, 4_000_000)
             pumpDirector()
+            pumpEagl()
         } else {
             val known = guest.values.map { it.name }.filter { it.length > 1 && it != "Object" }.distinct().take(6)
             val suffix = if (known.isEmpty()) "" else " (" + known.joinToString() + ")"
@@ -900,10 +907,16 @@ class Machine(val ipa: IpaContents) {
             cpu.halt != null -> cpu.halt!!
             gles.batches > 0 -> "Running ${ipa.displayName}"
             else -> {
-                val hint = log.lineSequence().firstOrNull { it.startsWith("missing ") }
-                    ?: log.lineSequence().lastOrNull { it.isNotBlank() }
-                    ?: "the director has not drawn a frame"
-                "Running ${ipa.displayName} — $hint"
+                val hint = log.lineSequence().lastOrNull { line ->
+                    if (!line.startsWith("missing ")) line.isNotBlank()
+                    else {
+                        val rest = line.removePrefix("missing ")
+                        val who = rest.substringBefore(' ')
+                        val what = rest.substringAfter(' ', "")
+                        !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
+                    }
+                } ?: "waiting for a frame"
+                "17 · Running ${ipa.displayName} — $hint"
             }
         }
     }
@@ -955,19 +968,26 @@ class Machine(val ipa: IpaContents) {
             }
             null -> {
                 val cls = className(self)
-                if (name == "setWindow:") installWindow(self, cpu.r[2])
-                else if (name == "window") cpu.r[0] = props[self]?.get("window") ?: keyWindow
-                else if (name == "setRootViewController:") {
-                    roots[self] = cpu.r[2]
-                    appear(cpu.r[2])
-                } else if (isAdClass(cls)) {
-                    cpu.r[0] = if (name.startsWith("is") || name.startsWith("can") || name.startsWith("has")) 0 else self
-                } else {
-                    if (missed.add("$cls $name")) note("missing $cls $name")
-                    if (!(name.startsWith("set") || name == "init" || name.startsWith("init")) && !stret) cpu.r[0] = 0
-                }
-                if (name.startsWith("set") || name == "init" || name.startsWith("init") || name == "window") {
-                    if (name != "window") cpu.r[0] = self
+                val sel = name.takeWhile { it.code in 32..126 }.trim()
+                val windowSel = sel.equals("setWindow:", true) || sel.equals("setWindow", true)
+                when {
+                    windowSel -> {
+                        installWindow(self, cpu.r[2])
+                        cpu.r[0] = self
+                    }
+                    sel == "window" -> cpu.r[0] = props[self]?.get("window") ?: keyWindow
+                    sel == "setRootViewController:" -> {
+                        roots[self] = cpu.r[2]
+                        appear(cpu.r[2])
+                        cpu.r[0] = self
+                    }
+                    isAdClass(cls) -> {
+                        cpu.r[0] = if (sel.startsWith("is") || sel.startsWith("can") || sel.startsWith("has")) 0 else self
+                    }
+                    else -> {
+                        if (missed.add("$cls $sel")) note("missing $cls $sel")
+                        cpu.r[0] = if (sel.startsWith("set") || sel.startsWith("init")) self else if (stret) cpu.r[0] else 0
+                    }
                 }
                 cpu.returnToCaller()
             }
@@ -1488,8 +1508,29 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun isAdClass(name: String): Boolean {
-        if (name.contains("AppController") || name.contains("AppDelegate") || name.contains("Director")) return false
-        return name.startsWith("GAD") || name.startsWith("AdMob") || name.contains("Interstitial") || name.contains("AdView")
+        return name.startsWith("GAD") || name.startsWith("AdMob") || name.startsWith("DFP") ||
+            name.contains("Interstitial") || name.contains("AdView") || name.contains("BannerView")
+    }
+
+    private fun pumpEagl() {
+        if (cpu.halt != null) return
+        if (gles.batches > 0 && links.any { it.active }) return
+        val cls = guest.values.firstOrNull { it.methods.containsKey("drawView:") }
+            ?: guest.values.firstOrNull { it.name.contains("EAGL") }
+            ?: return
+        rescan(cls)
+        var view = 0
+        val inst = bindSel(cls, "instance", true)
+        if (inst != 0) view = callGuest(inst, cls.addr, sel("instance"), 0, 0, 1_000_000, noteCap = false)
+        if (view == 0) view = guestOrder.lastOrNull { !isHostObj(it) && mem.read32(it) == cls.addr } ?: 0
+        if (view == 0 || cpu.halt != null) return
+        if (links.none { it.active }) {
+            val start = bindSel(cls, "start", false)
+            if (start != 0) callGuest(start, view, sel("start"), 0, 0, 2_000_000, noteCap = false)
+        }
+        if (cpu.halt != null || links.any { it.active }) return
+        val draw = bindSel(cls, "drawView:", false)
+        if (draw != 0) callGuest(draw, view, sel("drawView:"), 0, 0, 8_000_000, noteCap = false)
     }
 
     private fun note(line: String) {

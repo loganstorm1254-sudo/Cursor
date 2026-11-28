@@ -17,6 +17,58 @@ import org.junit.Test
 
 class EmuTest {
     @Test
+    fun armSumFromGcc() {
+        val cpu = runArm(
+            word(
+                0xe3500000.toInt(), 0xd3a00000.toInt(), 0xd12fff1e.toInt(), 0xe1a02000.toInt(),
+                0xe3a00000.toInt(), 0xe3a01001.toInt(), 0xe0800001.toInt(), 0xe2811001.toInt(),
+                0xe1510002.toInt(), 0xdafffffb.toInt(), 0xe12fff1e.toInt()
+            ),
+            r0 = 10
+        )
+        assertNull(cpu.halt)
+        assertEquals(55, cpu.r[0])
+        assertEquals(ArmCpu.SENTINEL, cpu.pc)
+    }
+
+    @Test
+    fun armVfpAndInterworking() {
+        val fadd = runArm(word(0xee300a20.toInt(), 0xee200a20.toInt(), 0xe12fff1e.toInt()), s0 = 1.5f, s1 = 2f)
+        assertNull(fadd.halt)
+        assertEquals(7f, fadd.getS(0), 0.001f)
+
+        val neg = runArm(word(0xe3500000.toInt(), 0xb2600000.toInt(), 0xe12fff1e.toInt()), r0 = -5)
+        assertEquals(5, neg.r[0])
+
+        val mem = Memory()
+        val cpu = ArmCpu(mem)
+        val arm = word(0xe92d4000.toInt(), 0xfa0003fd.toInt(), 0xe2800001.toInt(), 0xe8bd8000.toInt())
+        val thumb = hw(0x2007, 0x4770)
+        mem.writeBytes(0x2000, arm)
+        mem.writeBytes(0x3000, thumb)
+        cpu.pc = 0x2000
+        cpu.thumb = false
+        cpu.lr = ArmCpu.SENTINEL
+        cpu.r[13] = 0x70000000
+        cpu.run(100)
+        assertNull(cpu.halt)
+        assertEquals(8, cpu.r[0])
+    }
+
+    @Test
+    fun armPushAndLiteralPool() {
+        val pushed = runArm(
+            word(0xe92d4010.toInt(), 0xe1a04000.toInt(), 0xe2844001.toInt(), 0xe1a00004.toInt(), 0xe8bd8010.toInt()),
+            r0 = 41
+        )
+        assertNull(pushed.halt)
+        assertEquals(42, pushed.r[0])
+
+        val load = runArm(word(0xe59f0000.toInt(), 0xe12fff1e.toInt(), 0x11223344))
+        assertEquals(0x11223344, load.r[0])
+    }
+
+    @Test
     fun thumbSumFromGcc() {
         // gcc -mthumb -mcpu=cortex-a9 -O2
         val cpu = run(
@@ -168,12 +220,15 @@ class EmuTest {
         return -1
     }
 
-    private fun run(code: ByteArray, r0: Int = 0, s0: Float = 0f, s1: Float = 0f): ArmCpu {
+    private fun runArm(code: ByteArray, r0: Int = 0, s0: Float = 0f, s1: Float = 0f): ArmCpu =
+        run(code, r0, s0, s1, thumb = false)
+
+    private fun run(code: ByteArray, r0: Int = 0, s0: Float = 0f, s1: Float = 0f, thumb: Boolean = true): ArmCpu {
         val mem = Memory()
         val cpu = ArmCpu(mem)
         mem.writeBytes(0x1000, code)
         cpu.pc = 0x1000
-        cpu.thumb = true
+        cpu.thumb = thumb
         cpu.lr = ArmCpu.SENTINEL
         cpu.r[0] = r0
         cpu.r[13] = 0x70000000
@@ -181,6 +236,17 @@ class EmuTest {
         cpu.setS(1, s1)
         cpu.run(10_000)
         return cpu
+    }
+
+    private fun word(vararg words: Int): ByteArray {
+        val out = ByteArray(words.size * 4)
+        for (i in words.indices) {
+            out[i * 4] = (words[i] and 0xFF).toByte()
+            out[i * 4 + 1] = ((words[i] ushr 8) and 0xFF).toByte()
+            out[i * 4 + 2] = ((words[i] ushr 16) and 0xFF).toByte()
+            out[i * 4 + 3] = ((words[i] ushr 24) and 0xFF).toByte()
+        }
+        return out
     }
 
     private fun hw(vararg words: Int): ByteArray {

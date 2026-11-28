@@ -81,7 +81,17 @@ class ArmCpu(val mem: Memory) {
             return
         }
         if (!thumb) {
-            halt = "ARM mode at ${pc.hex4()} is not supported. Early iPhone apps are Thumb."
+            val insn = pc
+            val op = mem.read32(pc)
+            pc += 4
+            literalPc = { it + 8 }
+            try {
+                execArm(op, insn)
+            } catch (e: Throwable) {
+                halt = "Fault at ${insn.hex4()}: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                literalPc = null
+            }
             return
         }
         val wasIt = it != 0
@@ -153,7 +163,8 @@ class ArmCpu(val mem: Memory) {
         setNZ(result)
     }
 
-    private fun pcImm(insn: Int): Int = (insn + 4) and 3.inv()
+    private var literalPc: ((Int) -> Int)? = null
+    private fun pcImm(insn: Int): Int = literalPc?.invoke(insn) ?: ((insn + 4) and 3.inv())
 
     private fun reg(i: Int, insn: Int): Int = if (i == 15) pcImm(insn) else r[i]
 
@@ -940,6 +951,280 @@ class ArmCpu(val mem: Memory) {
                 else fc = true
             }
         }
+    }
+
+    private fun armReg(i: Int, insn: Int): Int = if (i == 15) insn + 8 else r[i]
+
+    private fun armShift(value: Int, kind: Int, amount: Int, byReg: Boolean, setCarry: Boolean): Int {
+        if (!byReg && amount == 0 && kind != 0) {
+            return when (kind) {
+                1 -> {
+                    if (setCarry) c = value < 0
+                    0
+                }
+                2 -> {
+                    if (setCarry) c = value < 0
+                    value shr 31
+                }
+                else -> {
+                    val cin = if (c) 1 else 0
+                    if (setCarry) c = (value and 1) != 0
+                    (value ushr 1) or (cin shl 31)
+                }
+            }
+        }
+        if (amount == 0) return value
+        return shiftImm(value, kind, amount and 0xFF, setCarry)
+    }
+
+    private fun execArm(op: Int, insn: Int) {
+        val cond = op ushr 28
+        if (cond == 0xF) {
+            execArmUncond(op, insn)
+            return
+        }
+        if (!condPass(cond)) return
+        when ((op ushr 25) and 7) {
+            0, 1 -> execArmDataFamily(op, insn)
+            2, 3 -> execArmMem(op, insn)
+            4 -> execArmBlock(op, insn)
+            5 -> execArmBranch(op, insn, false)
+            else -> if (!execVfp((op ushr 16) and 0xFFFF, op and 0xFFFF, insn)) {
+                halt = "Unknown ARM %08x at %s".format(op, insn.hex4())
+            }
+        }
+    }
+
+    private fun execArmUncond(op: Int, insn: Int) {
+        if (((op ushr 25) and 7) == 5) {
+            execArmBranch(op, insn, true)
+            return
+        }
+        if (!execVfp((op ushr 16) and 0xFFFF, op and 0xFFFF, insn)) {
+            halt = "Unknown ARM %08x at %s".format(op, insn.hex4())
+        }
+    }
+
+    private fun execArmDataFamily(op: Int, insn: Int) {
+        if ((op and 0x0FFFFFF0) == 0x012FFF10) {
+            branchTo(r[op and 0xF])
+            return
+        }
+        if ((op and 0x0FFFFFF0) == 0x012FFF30) {
+            val target = r[op and 0xF]
+            r[14] = insn + 4
+            branchTo(target)
+            return
+        }
+        if ((op and 0x0FFF0FF0) == 0x016F0F10) {
+            val rm = r[op and 0xF]
+            r[(op ushr 12) and 0xF] = if (rm == 0) 32 else Integer.numberOfLeadingZeros(rm)
+            return
+        }
+        if ((op and (1 shl 25)) == 0 && (op and 0x0FC000F0) == 0x00000090) {
+            execArmMul(op)
+            return
+        }
+        if ((op and (1 shl 25)) == 0 && (op and 0x0E000090) == 0x00000090 && (op and 0x60) != 0) {
+            execArmHalf(op, insn)
+            return
+        }
+        if ((op and 0x0FB00FF0) == 0x01000090) {
+            val addr = r[(op ushr 16) and 0xF]
+            val rd = (op ushr 12) and 0xF
+            val rm = op and 0xF
+            if ((op and (1 shl 22)) != 0) {
+                val old = mem.read8(addr)
+                mem.write8(addr, r[rm])
+                r[rd] = old
+            } else {
+                val old = mem.read32(addr)
+                mem.write32(addr, r[rm])
+                r[rd] = old
+            }
+            return
+        }
+        execArmData(op, insn)
+    }
+
+    private fun execArmMul(op: Int) {
+        val rm = r[op and 0xF]
+        val rs = r[(op ushr 8) and 0xF]
+        val rd = (op ushr 16) and 0xF
+        val rn = (op ushr 12) and 0xF
+        val accumulate = (op and (1 shl 21)) != 0
+        val set = (op and (1 shl 20)) != 0
+        if ((op and (1 shl 23)) != 0) {
+            val unsigned = (op and (1 shl 22)) == 0
+            val product = if (unsigned) {
+                (rm.toLong() and 0xFFFFFFFFL) * (rs.toLong() and 0xFFFFFFFFL)
+            } else rm.toLong() * rs.toLong()
+            val acc = if (accumulate) {
+                ((r[rd].toLong() and 0xFFFFFFFFL) shl 32) or (r[rn].toLong() and 0xFFFFFFFFL)
+            } else 0L
+            val result = product + acc
+            r[rn] = result.toInt()
+            r[rd] = (result ushr 32).toInt()
+            return
+        }
+        val result = rm * rs + if (accumulate) r[rn] else 0
+        r[rd] = result
+        if (set) logicFlags(result)
+    }
+
+    private fun execArmHalf(op: Int, insn: Int) {
+        val p = (op ushr 24) and 1
+        val u = (op ushr 23) and 1
+        val imm = (op ushr 22) and 1
+        val w = (op ushr 21) and 1
+        val load = (op ushr 20) and 1
+        val rn = (op ushr 16) and 0xF
+        val rd = (op ushr 12) and 0xF
+        val kind = (op ushr 5) and 3
+        val off = if (imm == 1) (((op ushr 8) and 0xF) shl 4) or (op and 0xF) else r[op and 0xF]
+        val base = armReg(rn, insn)
+        val delta = if (u == 1) off else -off
+        val addr = if (p == 1) base + delta else base
+        if (load == 1) {
+            val value = when (kind) {
+                1 -> mem.read16(addr)
+                2 -> mem.read8(addr).toByte().toInt()
+                else -> mem.read16(addr).toShort().toInt()
+            }
+            if ((p == 0 || w == 1) && rn != 15) r[rn] = base + delta
+            writeReg(rd, value)
+        } else {
+            when (kind) {
+                1 -> mem.write16(addr, r[rd])
+                3 -> {
+                    mem.write32(addr, r[rd])
+                    mem.write32(addr + 4, r[(rd + 1) and 0xF])
+                }
+                else -> mem.write32(addr, r[rd])
+            }
+            if ((p == 0 || w == 1) && rn != 15) r[rn] = base + delta
+        }
+    }
+
+    private fun execArmData(op: Int, insn: Int) {
+        val immediate = (op and (1 shl 25)) != 0
+        val opcode = (op ushr 21) and 0xF
+        val set = (op and (1 shl 20)) != 0
+        val rn = (op ushr 16) and 0xF
+        val rd = (op ushr 12) and 0xF
+        if (opcode in 8..11 && !set) return
+        val (shifter, _) = armOperand(op, insn, immediate, set && opcode !in 2..7)
+        val lhs = armReg(rn, insn)
+        val compare = opcode in 8..11
+        val result = when (opcode) {
+            0 -> lhs and shifter
+            1 -> lhs xor shifter
+            2 -> if (set) subFlags(lhs, shifter) else lhs - shifter
+            3 -> if (set) subFlags(shifter, lhs) else shifter - lhs
+            4 -> if (set) addFlags(lhs, shifter) else lhs + shifter
+            5 -> if (set) addFlags(lhs, shifter, if (c) 1 else 0) else lhs + shifter + if (c) 1 else 0
+            6 -> if (set) subFlags(lhs, shifter, if (c) 1 else 0) else lhs - shifter - (if (c) 0 else 1)
+            7 -> if (set) subFlags(shifter, lhs, if (c) 1 else 0) else shifter - lhs - (if (c) 0 else 1)
+            8 -> lhs and shifter
+            9 -> lhs xor shifter
+            10 -> subFlags(lhs, shifter)
+            11 -> addFlags(lhs, shifter)
+            12 -> lhs or shifter
+            13 -> shifter
+            14 -> lhs and shifter.inv()
+            else -> shifter.inv()
+        }
+        if (set && opcode !in 2..7 && opcode !in 10..11) logicFlags(result)
+        if (!compare) {
+            if (rd == 15) branchTo(result) else r[rd] = result
+        }
+    }
+
+    private fun armOperand(op: Int, insn: Int, immediate: Boolean, setCarry: Boolean): Pair<Int, Boolean> {
+        if (immediate) {
+            val imm = op and 0xFF
+            val rot = ((op ushr 8) and 0xF) * 2
+            val value = imm.rotateRight(rot)
+            if (setCarry && rot != 0) c = value < 0
+            return value to true
+        }
+        val rm = armReg(op and 0xF, insn)
+        val kind = (op ushr 5) and 3
+        val byReg = (op and 0x10) != 0
+        val amount = if (byReg) r[(op ushr 8) and 0xF] and 0xFF else (op ushr 7) and 0x1F
+        return armShift(rm, kind, amount, byReg, setCarry) to true
+    }
+
+    private fun execArmMem(op: Int, insn: Int) {
+        val regOff = (op and (1 shl 25)) != 0
+        val pre = (op and (1 shl 24)) != 0
+        val up = (op and (1 shl 23)) != 0
+        val byte = (op and (1 shl 22)) != 0
+        val writeback = (op and (1 shl 21)) != 0
+        val load = (op and (1 shl 20)) != 0
+        val rn = (op ushr 16) and 0xF
+        val rd = (op ushr 12) and 0xF
+        val off = if (!regOff) {
+            op and 0xFFF
+        } else {
+            val rm = armReg(op and 0xF, insn)
+            armShift(rm, (op ushr 5) and 3, (op ushr 7) and 0x1F, false, false)
+        }
+        val base = armReg(rn, insn)
+        val delta = if (up) off else -off
+        val addr = if (pre) base + delta else base
+        val stored = if (rd == 15) insn + 8 else r[rd]
+        if (load) {
+            val value = if (byte) mem.read8(addr) else mem.read32(addr)
+            if ((!pre || writeback) && rn != 15 && rn != rd) r[rn] = base + delta
+            writeReg(rd, value)
+        } else {
+            if (byte) mem.write8(addr, stored) else mem.write32(addr, stored)
+            if ((!pre || writeback) && rn != 15) r[rn] = base + delta
+        }
+    }
+
+    private fun execArmBlock(op: Int, insn: Int) {
+        val pre = (op and (1 shl 24)) != 0
+        val up = (op and (1 shl 23)) != 0
+        val writeback = (op and (1 shl 21)) != 0
+        val load = (op and (1 shl 20)) != 0
+        val rn = (op ushr 16) and 0xF
+        val list = op and 0xFFFF
+        val count = Integer.bitCount(list)
+        if (count == 0) return
+        val base = r[rn]
+        val start = when {
+            !pre && up -> base
+            pre && up -> base + 4
+            pre && !up -> base - count * 4
+            else -> base - (count - 1) * 4
+        }
+        var addr = start
+        var pcLoad: Int? = null
+        for (i in 0..15) if ((list and (1 shl i)) != 0) {
+            if (load) {
+                val value = mem.read32(addr)
+                if (i == 15) pcLoad = value else r[i] = value
+            } else {
+                val value = if (i == 15) insn + 8 else r[i]
+                mem.write32(addr, value)
+            }
+            addr += 4
+        }
+        if (writeback && rn != 15 && !(load && (list and (1 shl rn)) != 0)) {
+            r[rn] = if (up) base + count * 4 else base - count * 4
+        }
+        if (pcLoad != null) branchTo(pcLoad)
+    }
+
+    private fun execArmBranch(op: Int, insn: Int, blx: Boolean) {
+        var imm = op and 0xFFFFFF
+        if ((imm and 0x800000) != 0) imm = imm or 0xFF000000.toInt()
+        val h = if (blx) (op ushr 24) and 1 else 0
+        val target = insn + 8 + (imm shl 2) + (h shl 1)
+        if (blx || (op and (1 shl 24)) != 0) r[14] = insn + 4
+        if (blx) branchTo(target or 1) else pc = target
     }
 
     data class Snap(

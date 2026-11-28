@@ -667,8 +667,15 @@ class Machine(val ipa: IpaContents) {
             val active = cls.methods["applicationDidBecomeActive:"]
                 ?: bindSel(cls, "applicationDidBecomeActive:", false).takeIf { it != 0 }
             if (active != null && cpu.halt == null) callGuest(active, obj, sel("applicationDidBecomeActive:"), uiApp, 0, 4_000_000)
-            pumpDirector()
-            pumpEagl()
+            if (cpu.halt != null && cpu.halt?.startsWith("The app called exit") != true) {
+                note(cpu.halt!!)
+                cpu.halt = null
+            }
+            phoneRunLoop()
+            if (cpu.halt != null && cpu.halt?.startsWith("The app called exit") != true) {
+                note(cpu.halt!!)
+                cpu.halt = null
+            }
         } else {
             val known = guest.values.map { it.name }.filter { it.length > 1 && it != "Object" }.distinct().take(6)
             val suffix = if (known.isEmpty()) "" else " (" + known.joinToString() + ")"
@@ -680,7 +687,7 @@ class Machine(val ipa: IpaContents) {
 
     private fun findDelegate(): GuestClass? {
         val named = objcString(cpu.r[3]).ifEmpty { objcString(cpu.r[2]) }
-        if (named.isNotEmpty()) guestByName(named)?.let { return it }
+        if (named.isNotEmpty()) findClass(named)?.let { guest[it] }?.let { return it }
         val plist = ipa.info["NSPrincipalClass"] as? String ?: ""
         if (plist.isNotEmpty()) guestByName(plist)?.let { return it }
         for (candidate in listOf("AppController", "AppDelegate", "ApplicationDelegate", "MyAppDelegate")) {
@@ -926,7 +933,7 @@ class Machine(val ipa: IpaContents) {
                         !who.startsWith("GAD") && !who.contains("Interstitial") && !what.startsWith("set")
                     }
                 } ?: "waiting for a frame"
-                "24 · Running ${ipa.displayName} — $hint"
+                "25 · Running ${ipa.displayName} — $hint"
             }
         }
     }
@@ -1203,11 +1210,7 @@ class Machine(val ipa: IpaContents) {
 
     private fun adoptModern(cls: Int, ro: Ro) {
         val isa = mem.read32(cls)
-        var superPtr = mem.read32(cls + 4)
-        if (superPtr != 0 && superPtr != cls && !guest.containsKey(superPtr) && !isHostClass(superPtr) && looksLikeClass(superPtr)) {
-            parseClass(superPtr)
-        }
-        if (superPtr == 0 || (!guest.containsKey(superPtr) && !isHostClass(superPtr))) superPtr = Ids.NSObject
+        val superPtr = linkedSuper(mem.read32(cls + 4), cls)
         val methods = readMethods(ro.methods)
         if (methods.isEmpty()) methods.putAll(scrapeMethods(cls))
         val g = GuestClass(ro.name, cls, superPtr, ro.size, methods, mutableMapOf())
@@ -1223,8 +1226,7 @@ class Machine(val ipa: IpaContents) {
         val size = if (sizeRaw in 4..65536) sizeRaw else 256
         val methods = readMethodLists(mem.read32(cls + 28))
         if (methods.isEmpty()) methods.putAll(scrapeMethods(cls))
-        var superPtr = mem.read32(cls + 4)
-        if (superPtr == 0 || (!guest.containsKey(superPtr) && !isHostClass(superPtr))) superPtr = Ids.NSObject
+        val superPtr = linkedSuper(mem.read32(cls + 4), cls)
         val g = GuestClass(name, cls, superPtr, size, methods, classMethodsOf(mem.read32(cls)))
         guest[cls] = g
         classByName.putIfAbsent(name, cls)
@@ -1318,6 +1320,17 @@ class Machine(val ipa: IpaContents) {
         guest[ptr] = GuestClass(guessed, ptr, Ids.NSObject, 4096, methods, classMethods)
         if (guessed != "Object") classByName.putIfAbsent(guessed, ptr)
         return ptr
+    }
+
+    private fun linkedSuper(ptr: Int, self: Int): Int {
+        if (ptr == 0 || ptr == self || ptr == 0xFFFFFFFF.toInt()) return Ids.NSObject
+        classFromStub(ptr)?.let { return it }
+        if (isHostClass(ptr) || guest.containsKey(ptr)) return ptr
+        if (looksLikeClass(ptr)) {
+            parseClass(ptr)
+            if (guest.containsKey(ptr)) return ptr
+        }
+        return Ids.NSObject
     }
 
     private fun classFromStub(ptr: Int): Int? {
@@ -1551,7 +1564,42 @@ class Machine(val ipa: IpaContents) {
         return p
     }
 
-    private fun findClass(name: String): Int? = classByName[name] ?: guest.values.firstOrNull { it.name == name }?.addr
+    private fun findClass(name: String): Int? {
+        if (name.isEmpty()) return null
+        classByName[name]?.let { return it }
+        guest.values.firstOrNull { it.name == name }?.let { return it.addr }
+        if (!isClassName(name)) return null
+        val addr = findClassInImage(name)
+        return if (addr != 0) addr else null
+    }
+
+    /** After the delegate returns, the phone's run loop fires the view the app just created. */
+    private fun phoneRunLoop() {
+        pumpDirector()
+        if (links.none { it.active }) {
+            val view = launchedView()
+            if (view != 0) armView(view)
+        }
+        val link = links.firstOrNull { it.active } ?: run {
+            pumpEagl()
+            return
+        }
+        invoke(link.target, link.sel)
+    }
+
+    private fun launchedView(): Int {
+        val root = roots[keyWindow] ?: 0
+        val installed = if (root != 0) props[root]?.get("view") ?: 0 else 0
+        if (installed != 0) return installed
+        for (obj in guestOrder.asReversed()) {
+            val g = guest[classOf(obj)] ?: continue
+            rescan(g)
+            if (g.methods.containsKey("drawView:") || g.methods.containsKey("start") || g.name.contains("EAGL")) {
+                return obj
+            }
+        }
+        return 0
+    }
 
     private fun className(self: Int): String {
         if (isHostClass(self)) return classByName.entries.firstOrNull { it.value == self }?.key ?: "Class"

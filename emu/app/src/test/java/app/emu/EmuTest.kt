@@ -322,6 +322,17 @@ class EmuTest {
     }
 
     @Test
+    fun nullCallReturnsInsteadOfExecutingAddressZero() {
+        val cpu = thumb(hw(0x4780, 0x4708)) {
+            it.r[0] = 0
+            it.r[1] = ArmCpu.SENTINEL
+            it.mem.write32(0, 0xFFF80000.toInt())
+        }
+        assertNull(cpu.halt)
+        assertEquals(ArmCpu.SENTINEL, cpu.pc)
+    }
+
+    @Test
     fun vmovReachesHighDoubles() {
         val into = thumb(hw(0xec41, 0x1b30, 0x4770)) { it.r[1] = 0x11223344 }
         assertNull(into.halt)

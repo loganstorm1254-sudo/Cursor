@@ -44,8 +44,10 @@ class ArmCpu(val mem: Memory) {
     }
 
     fun branchTo(addr: Int) {
-        thumb = (addr and 1) == 1
-        pc = addr and 1.inv()
+        var target = addr
+        if ((target and 1.inv()) == 0 && (lr and 1.inv()) != 0) target = lr
+        thumb = (target and 1) == 1
+        pc = target and 1.inv()
     }
 
     fun returnToCaller() = branchTo(lr)
@@ -77,6 +79,10 @@ class ArmCpu(val mem: Memory) {
 
     fun step() {
         if (halt != null || pc == SENTINEL) return
+        if (pc == 0) {
+            if ((lr and 1.inv()) != 0) returnToCaller() else halt = "Unknown ARM 00000000 at 00000000"
+            return
+        }
         if ((pc ushr 24) == 0xF0) {
             onHook?.invoke((pc - 0xF0000000.toInt()) ushr 1)
             return

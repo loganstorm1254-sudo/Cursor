@@ -399,8 +399,7 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun dispatchGl(name: String, sp: Int) {
-        fun f(reg: Int) = Float.fromBits(cpu.r[reg])
-        fun fs(offset: Int) = Float.fromBits(mem.read32(sp + offset))
+        fun f(i: Int) = cpu.getS(i)
         when (name) {
             "glClearColor" -> gles.clearColor(f(0), f(1), f(2), f(3))
             "glClearColorf", "glClear" -> if (name == "glClear") gles.clear(cpu.r[0]) else gles.clearColor(f(0), f(1), f(2), f(3))
@@ -446,7 +445,7 @@ class Machine(val ipa: IpaContents) {
             "glColorPointer" -> gles.colorPointer(cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3])
             "glMatrixMode" -> gles.matrixMode(cpu.r[0])
             "glLoadIdentity" -> gles.loadIdentity()
-            "glOrthof", "glOrtho" -> gles.orthof(f(0), f(1), f(2), f(3), fs(0), fs(4))
+            "glOrthof", "glOrtho" -> gles.orthof(f(0), f(1), f(2), f(3), f(4), f(5))
             "glLoadMatrixf" -> gles.loadMatrix(mem, cpu.r[0])
             "glMultMatrixf" -> gles.multMatrix(mem, cpu.r[0])
             "glTranslatef" -> gles.translate(f(0), f(1), f(2))
@@ -567,8 +566,8 @@ class Machine(val ipa: IpaContents) {
             "CGBitmapContextGetData" -> cpu.r[0] = contexts[cpu.r[0]]?.data ?: 0
             "CGContextRelease" -> contexts.remove(cpu.r[0])
             "CGContextClearRect" -> clearContext(contexts[cpu.r[0]])
-            "CGContextTranslateCTM" -> contexts[cpu.r[0]]?.let { it.transY = Float.fromBits(cpu.r[2]) }
-            "CGContextScaleCTM" -> contexts[cpu.r[0]]?.let { it.scaleY = Float.fromBits(cpu.r[2]) }
+            "CGContextTranslateCTM" -> contexts[cpu.r[0]]?.let { it.transY = cpu.getS(1) }
+            "CGContextScaleCTM" -> contexts[cpu.r[0]]?.let { it.scaleY = cpu.getS(1) }
             "CGContextDrawImage" -> {
                 val image = images[mem.read32(sp + 16)]
                     ?: images[mem.read32(sp + 4)]
@@ -932,7 +931,7 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun refreshStatus() {
-        status = if (cpu.halt != null) cpu.halt!! else "26 · Running ${ipa.displayName}"
+        status = if (cpu.halt != null) cpu.halt!! else "27 · Running ${ipa.displayName}"
     }
 
     private fun presentFrame() {
@@ -1773,8 +1772,8 @@ class Machine(val ipa: IpaContents) {
         }
         on(Ids.UIView, "setCenter:") {
             val v = view(cpu.r[0])
-            val cx = Float.fromBits(cpu.r[2])
-            val cy = Float.fromBits(cpu.r[3])
+            val cx = cpu.getS(0)
+            val cy = cpu.getS(1)
             v.x = cx - v.w / 2f
             v.y = cy - v.h / 2f
         }
@@ -1785,7 +1784,7 @@ class Machine(val ipa: IpaContents) {
         }
         on(Ids.UIView, "removeFromSuperview") { }
         on(Ids.UIView, "setHidden:") { view(cpu.r[0]).hidden = cpu.r[2] != 0 }
-        on(Ids.UIView, "setAlpha:") { view(cpu.r[0]).alpha = Float.fromBits(cpu.r[2]) }
+        on(Ids.UIView, "setAlpha:") { view(cpu.r[0]).alpha = cpu.getS(0) }
         on(Ids.UIView, "bounds") {
             val v = views[cpu.r[1]]
             writeRect(
@@ -1853,11 +1852,7 @@ class Machine(val ipa: IpaContents) {
         onClass(Ids.UIColor, "grayColor") { cpu.r[0] = solid(0xFF8E8E93.toInt()) }
         onClass(Ids.UIColor, "clearColor") { cpu.r[0] = solid(0) }
         onClass(Ids.UIColor, "colorWithRed:green:blue:alpha:") {
-            val sp = cpu.r[13]
-            cpu.r[0] = solid(pack(
-                Float.fromBits(cpu.r[2]), Float.fromBits(cpu.r[3]),
-                Float.fromBits(mem.read32(sp)), Float.fromBits(mem.read32(sp + 4))
-            ))
+            cpu.r[0] = solid(pack(cpu.getS(0), cpu.getS(1), cpu.getS(2), cpu.getS(3)))
         }
         onClass(Ids.UIColor, "colorWithWhite:alpha:") {
             val w = cpu.getS(0)

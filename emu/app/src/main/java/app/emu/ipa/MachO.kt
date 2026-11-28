@@ -20,7 +20,8 @@ data class MachImage(
     val base: Int,
     val lazyBind: ByteArray = ByteArray(0),
     val segmentVmaddrs: IntArray = IntArray(0),
-    val objcClasses: IntArray = IntArray(0)
+    val objcClasses: IntArray = IntArray(0),
+    val objcClassNames: Array<String> = emptyArray()
 )
 
 object MachO {
@@ -151,10 +152,11 @@ object MachO {
         val lazy = if (lazySize > 0 && lazyOff >= 0 && lazyOff + lazySize <= file.size) {
             file.copyOfRange(lazyOff, lazyOff + lazySize)
         } else ByteArray(0)
+        val classes = definedClasses(file, symOff, nsyms, strOff, strSize)
         return MachImage(
             thumbEntry, encrypted, arch, dylibs, sections, base, lazy,
             segments.map { it.vmaddr }.toIntArray(),
-            definedClasses(file, symOff, nsyms, strOff, strSize)
+            classes.addrs, classes.names
         )
     }
 
@@ -355,10 +357,14 @@ object MachO {
         ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
             ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
 
-    private fun definedClasses(file: ByteArray, symOff: Int, nsyms: Int, strOff: Int, strSize: Int): IntArray {
-        if (nsyms <= 0 || strSize <= 0 || symOff < 0) return IntArray(0)
-        val out = ArrayList<Int>()
+    private class ClassSyms(val addrs: IntArray, val names: Array<String>)
+
+    private fun definedClasses(file: ByteArray, symOff: Int, nsyms: Int, strOff: Int, strSize: Int): ClassSyms {
+        if (nsyms <= 0 || strSize <= 0 || symOff < 0) return ClassSyms(IntArray(0), emptyArray())
+        val addrs = ArrayList<Int>()
+        val names = ArrayList<String>()
         val limit = nsyms.coerceAtMost(400_000)
+        val marker = "OBJC_CLASS_\$_"
         for (i in 0 until limit) {
             val at = symOff + i * 12
             if (at < 0 || at + 12 > file.size) break
@@ -366,12 +372,17 @@ object MachO {
             val ntype = file[at + 4].toInt() and 0xFF
             if ((ntype and 0x0e) != 0x0e) continue
             if (strx <= 0 || strx >= strSize) continue
-            val name = cstr(file, strOff + strx, 240)
-            if (!name.contains("OBJC_CLASS_\$_") || name.contains("METACLASS")) continue
+            val symbol = cstr(file, strOff + strx, 240)
+            val mark = symbol.indexOf(marker)
+            if (mark < 0 || symbol.contains("METACLASS")) continue
             val addr = u32(file, at + 8)
-            if (addr != 0) out.add(addr)
+            val name = symbol.substring(mark + marker.length)
+            if (addr != 0 && name.isNotEmpty()) {
+                addrs.add(addr)
+                names.add(name)
+            }
         }
-        return out.toIntArray()
+        return ClassSyms(addrs.toIntArray(), names.toTypedArray())
     }
 
     private fun cstr(b: ByteArray, o: Int, max: Int): String {

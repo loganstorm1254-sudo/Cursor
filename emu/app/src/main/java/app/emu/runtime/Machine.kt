@@ -184,6 +184,7 @@ class Machine(val ipa: IpaContents) {
         if (frameworks.any { it.contains("OpenGLES") || it.contains("GLKit") || it.contains("OpenGL") }) {
             usedOpenGL = true
         }
+        imageSections = image.sections
         parseObjC(image)
         parseCategories(image)
         lazyBind = image.lazyBind
@@ -325,6 +326,7 @@ class Machine(val ipa: IpaContents) {
 
     private var lazyBind = ByteArray(0)
     private var segVm = IntArray(0)
+    private var imageSections: List<app.emu.ipa.MachSection> = emptyList()
 
     private fun bindLazyFromStack() {
         val sp = cpu.r[13]
@@ -647,30 +649,116 @@ class Machine(val ipa: IpaContents) {
     }
 
     private fun uiApplicationMain() {
-        val name = readString(cpu.r[3]).ifEmpty { "AppDelegate" }
-        val cls = guest.values.firstOrNull { it.name == name }
-            ?: guest.values.firstOrNull { it.methods.containsKey("application:didFinishLaunchingWithOptions:") }
-            ?: guest.values.firstOrNull { it.methods.containsKey("applicationDidFinishLaunching:") }
+        val cls = findDelegate()
         if (cls != null) {
             val obj = allocGuest(cls.addr, cls.instanceSize)
             appDelegate = obj
-            val launch = cls.methods["application:didFinishLaunchingWithOptions:"]
-                ?: cls.methods["applicationDidFinishLaunching:"]
-            val launchName = if (cls.methods.containsKey("application:didFinishLaunchingWithOptions:")) {
-                "application:didFinishLaunchingWithOptions:"
-            } else {
-                "applicationDidFinishLaunching:"
-            }
-            if (launch != null) callGuest(launch, obj, sel(launchName), uiApp, 0, 12_000_000)
+            val launch = launchOf(cls)
+            if (launch != null) callGuest(launch.second, obj, sel(launch.first), uiApp, 0, 12_000_000)
             postActive()
             val active = cls.methods["applicationDidBecomeActive:"]
             if (active != null && cpu.halt == null) callGuest(active, obj, sel("applicationDidBecomeActive:"), uiApp, 0, 4_000_000)
             kickAnimation()
         } else {
-            note("No UIApplication delegate named $name")
+            val known = guest.values.map { it.name }.filter { it.length > 1 && it != "Object" }.distinct().take(6)
+            val suffix = if (known.isEmpty()) "" else " (" + known.joinToString() + ")"
+            note("No UIApplication delegate$suffix")
         }
         cpu.r[0] = 0
         cpu.pc = ArmCpu.SENTINEL
+    }
+
+    private fun findDelegate(): GuestClass? {
+        val named = objcString(cpu.r[3]).ifEmpty { objcString(cpu.r[2]) }
+        if (named.isNotEmpty()) guestByName(named)?.let { return it }
+        val plist = ipa.info["NSPrincipalClass"] as? String ?: ""
+        if (plist.isNotEmpty()) guestByName(plist)?.let { return it }
+        for (candidate in listOf("AppController", "AppDelegate", "ApplicationDelegate", "MyAppDelegate")) {
+            guestByName(candidate)?.let { return it }
+        }
+        guest.values.firstOrNull { hasLaunch(it) }?.let { return it }
+        guest.values.firstOrNull {
+            it.name.endsWith("AppController") || it.name.endsWith("AppDelegate") ||
+                (it.name.endsWith("Delegate") && it.methods.keys.any { key -> key.startsWith("application") })
+        }?.let { return it }
+        for (candidate in listOf(named, plist, "AppController", "AppDelegate")) {
+            if (candidate.isEmpty()) continue
+            val addr = findClassInImage(candidate)
+            if (addr != 0) guest[addr]?.let { return it }
+        }
+        return null
+    }
+
+    private fun guestByName(name: String): GuestClass? =
+        guest.values.firstOrNull { it.name == name }
+
+    private fun hasLaunch(cls: GuestClass): Boolean = launchOf(cls) != null
+
+    private fun launchOf(cls: GuestClass): Pair<String, Int>? {
+        for (key in listOf(
+            "application:didFinishLaunchingWithOptions:",
+            "applicationDidFinishLaunching:",
+            "application:didFinishLaunching:"
+        )) {
+            cls.methods[key]?.let { return key to it }
+        }
+        val fuzzy = cls.methods.entries.firstOrNull { it.key.contains("didFinishLaunching") }
+        return fuzzy?.let { it.key to it.value }
+    }
+
+    private fun findClassInImage(name: String): Int {
+        guestByName(name)?.let { return it.addr }
+        val bytes = name.encodeToByteArray()
+        val hits = ArrayList<Int>()
+        for (sec in imageSections) {
+            if (sec.size < bytes.size + 1 || sec.size > 12_000_000) continue
+            var i = sec.addr
+            val end = sec.addr + sec.size - bytes.size
+            while (i <= end) {
+                var ok = mem.read8(i + bytes.size) == 0
+                var b = 0
+                while (ok && b < bytes.size) {
+                    if (mem.read8(i + b) != (bytes[b].toInt() and 0xFF)) ok = false
+                    b++
+                }
+                if (ok) hits.add(i)
+                i++
+            }
+        }
+        for (nameAddr in hits) {
+            for (slot in pointerSlots(nameAddr)) {
+                for (nameOff in intArrayOf(16, 20, 12, 24)) {
+                    val ro = slot - nameOff
+                    for (classSlot in pointerSlots(ro)) {
+                        for (dataOff in intArrayOf(16, 12, 20, 24)) {
+                            val cls = classSlot - dataOff
+                            if (cls == 0 || guest.containsKey(cls)) continue
+                            val methodsPtr = mem.read32(ro + nameOff + 4)
+                            val methods = if (plausibleMethodList(methodsPtr)) readMethods(methodsPtr) else scrapeMethods(cls)
+                            val size = mem.read32(ro + 8).let { if (it in 4..65536) it else 256 }
+                            guest[cls] = GuestClass(name, cls, Ids.NSObject, size, methods, mutableMapOf())
+                            classByName.putIfAbsent(name, cls)
+                            return cls
+                        }
+                    }
+                }
+            }
+        }
+        return 0
+    }
+
+    private fun pointerSlots(target: Int): List<Int> {
+        if (target == 0) return emptyList()
+        val hits = ArrayList<Int>()
+        for (sec in imageSections) {
+            val words = sec.size / 4
+            if (words <= 0 || words > 3_000_000) continue
+            for (i in 0 until words) {
+                val addr = sec.addr + i * 4
+                if (mem.read32(addr) == target) hits.add(addr)
+            }
+        }
+        return hits
     }
 
     private fun postActive() {
@@ -903,7 +991,16 @@ class Machine(val ipa: IpaContents) {
                 if (cls != 0) parseClass(cls)
             }
         }
-        for (addr in image.objcClasses) parseClass(addr)
+        for (i in image.objcClasses.indices) {
+            val addr = image.objcClasses[i]
+            parseClass(addr)
+            if (!guest.containsKey(addr)) {
+                val name = image.objcClassNames.getOrNull(i) ?: continue
+                if (!isClassName(name)) continue
+                guest[addr] = GuestClass(name, addr, Ids.NSObject, 256, scrapeMethods(addr), mutableMapOf())
+                classByName.putIfAbsent(name, addr)
+            }
+        }
     }
 
     private fun parseCategories(image: app.emu.ipa.MachImage) {
@@ -1208,10 +1305,17 @@ class Machine(val ipa: IpaContents) {
         val chars = mem.read32(p + 8)
         val len = mem.read32(p + 12)
         val isa = mem.read32(p)
-        if (chars != 0 && len in 0..100_000 && (isa == Ids.NSString || flags == 0x7C8)) {
-            return mem.readCString(chars).take(len)
+        val flag = flags and 0x7FF
+        if (chars != 0 && len in 0..100_000 && (isa == Ids.NSString || flag == 0x7C8 || flag == 0x7D0)) {
+            val text = mem.readCString(chars)
+            return if (len == 0) text else text.take(len)
         }
         return mem.readCString(p)
+    }
+
+    private fun objcString(p: Int): String {
+        val text = readString(p)
+        return if (isClassName(text)) text else ""
     }
 
     private fun makeString(text: String): Int {

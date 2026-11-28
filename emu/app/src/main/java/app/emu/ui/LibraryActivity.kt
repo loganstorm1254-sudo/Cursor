@@ -90,9 +90,7 @@ class LibraryActivity : AppCompatActivity() {
         })
         val row = LinearLayout(this)
         row.addView(button("Import IPA") { importIpa.launch(arrayOf("*/*")) })
-        row.addView(button("Rescan") { reload() }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginStart = dp(10)
-        })
+        row.addView(button("Rescan", gapStart = dp(10)) { reload() })
         root.addView(row)
         empty = TextView(this).apply {
             text = "No IPAs yet."
@@ -171,12 +169,16 @@ class LibraryActivity : AppCompatActivity() {
         return null
     }
 
-    private fun button(label: String, click: () -> Unit) = TextView(this).apply {
+    private fun button(label: String, gapStart: Int = 0, click: () -> Unit) = TextView(this).apply {
         text = label
         setTextColor(0xFF000000.toInt())
         setBackgroundColor(0xFFF5F5F7.toInt())
         textSize = 14f
         setPadding(dp(16), dp(10), dp(16), dp(10))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = gapStart }
         setOnClickListener { click() }
     }
 

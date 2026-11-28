@@ -10,13 +10,13 @@
 # - On trigger: punish, wipe server structure, restore from backup, then re-backup
 # Free: sticky, polls, reminders, basic XP, economy, AI image generation, emoji steal, Oval /code, decoy channel, music
 # Premium: temprole, autoresponder, invite tracker
-# Music: /music YouTube URL or search (needs yt-dlp + ffmpeg) + control panel
+# Music: /music song name (SoundCloud first — works on VPS) + control panel
 # ============================================================
 
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music7"
+BEACON_BUILD = "2026-11-28-music8"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -2515,7 +2515,7 @@ On trigger:
 `/dirt` or `*dirt` - DIRT.
 `/generate` or `*generate <prompt>` - Cartoon AI image (moderated). Example: astronaut cat.
 `/code` or `*code <paste your code>` - Oval Coder finds errors and returns a fixed version.
-`/music` or `*music <song or YouTube URL>` - Search YouTube and play in voice. Control panel appears with Skip / Pause / Resume / Stop / Queue.
+`/music` or `*music <song name>` - Play music in voice (SoundCloud). Control panel: Skip / Pause / Resume / Stop / Queue.
 `/emojisteal` — **paste** a custom emoji (User App works in any server). Or type a name if Beacon is in that server. Right-click message → Apps → Steal emojis.
 
 """
@@ -6108,41 +6108,97 @@ def _ydl_extract_with_fallbacks(target: str, need_stream: bool = True) -> dict:
 
 def _cookies_help_text() -> str:
     return (
-        "Your VPS IP is blocked by YouTube. Fix once:\n"
-        "1) On your PC install Chrome extension **Get cookies.txt LOCALLY**\n"
-        "2) Open youtube.com while logged in → export cookies\n"
-        "3) Upload as `/root/smmod/youtube_cookies.txt`\n"
-        "4) `pm2 restart beacon` then try `*music` again"
+        "Tip: use a **song name** (`*music never gonna give you up`) — "
+        "no cookies needed. YouTube links need cookies on this VPS."
     )
 
 
-def _resolve_track_sync(query: str) -> dict:
-    """Resolve song name / YouTube URL. Cookies preferred on blocked VPS IPs."""
+def _soundcloud_resolve(query: str) -> dict:
+    """Search SoundCloud; skip DRM tracks until one plays. Works on VPS IPs."""
+    if yt_dlp is None:
+        raise RuntimeError("yt-dlp not installed")
     query = (query or "").strip()
     if not query:
         raise ValueError("empty query")
 
-    video_id = (
-        _extract_youtube_id(query)
-        if _looks_like_url(query) or re.fullmatch(r"[A-Za-z0-9_-]{11}", query)
-        else None
-    )
+    # Direct SoundCloud URL
+    if "soundcloud.com/" in query.lower():
+        target = query
+        with yt_dlp.YoutubeDL(_ydl_base_opts()) as ydl:
+            info = ydl.extract_info(target, download=False)
+            if not info or not info.get("url"):
+                raise RuntimeError("Couldn't get SoundCloud stream.")
+            return {
+                "title": info.get("title") or "Unknown",
+                "webpage_url": info.get("webpage_url") or query,
+                "duration": info.get("duration"),
+                "thumbnail": info.get("thumbnail"),
+                "uploader": info.get("uploader") or info.get("uploader_id") or "",
+                "stream_url": info.get("url"),
+                "_source": "soundcloud:url",
+            }
+
+    opts = _ydl_base_opts()
+    opts["ignoreerrors"] = True
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"scsearch10:{query}", download=False)
+        entries = [e for e in (info.get("entries") or []) if e]
+        if not entries:
+            raise RuntimeError("No SoundCloud results.")
+        errors = []
+        for entry in entries:
+            page = entry.get("webpage_url") or entry.get("url")
+            if not page:
+                continue
+            try:
+                full = ydl.extract_info(page, download=False)
+                if not full or not full.get("url"):
+                    raise RuntimeError("no stream url")
+                return {
+                    "title": full.get("title") or entry.get("title") or "Unknown",
+                    "webpage_url": full.get("webpage_url") or page,
+                    "duration": full.get("duration") or entry.get("duration"),
+                    "thumbnail": full.get("thumbnail") or entry.get("thumbnail"),
+                    "uploader": full.get("uploader")
+                    or full.get("uploader_id")
+                    or entry.get("uploader")
+                    or "",
+                    "stream_url": full.get("url"),
+                    "_source": "soundcloud:search",
+                }
+            except Exception as e:
+                errors.append(str(e)[:80])
+                continue
+        raise RuntimeError(
+            "SoundCloud results were DRM-blocked. Try another song name. "
+            + (" | ".join(errors[:2]) if errors else "")
+        )
+
+
+def _resolve_track_sync(query: str) -> dict:
+    """Resolve song. SoundCloud first (no cookies). YouTube optional."""
+    query = (query or "").strip()
+    if not query:
+        raise ValueError("empty query")
+
+    is_yt = bool(
+        _looks_like_url(query)
+        and ("youtube.com" in query.lower() or "youtu.be" in query.lower())
+    ) or bool(re.fullmatch(r"[A-Za-z0-9_-]{11}", query))
+    is_sc = "soundcloud.com/" in query.lower()
+    video_id = _extract_youtube_id(query) if is_yt else None
     errors = []
-    cookies = _youtube_cookies_path()
 
-    # 1) If cookies exist, yt-dlp+web first (only reliable path on Contabo-like IPs)
-    if cookies:
+    # 1) SoundCloud — works on Contabo without cookies (song names + SC links)
+    if not is_yt or is_sc:
         try:
-            target = (
-                f"https://www.youtube.com/watch?v={video_id}"
-                if video_id
-                else (query if _looks_like_url(query) else f"ytsearch1:{query}")
-            )
-            return _ydl_extract_with_fallbacks(target, need_stream=True)
+            return _soundcloud_resolve(query if not is_yt else query)
         except Exception as e:
-            errors.append(f"yt-dlp+cookies: {e}")
+            errors.append(f"soundcloud: {e}")
+            if is_sc:
+                raise RuntimeError(f"SoundCloud failed: {e}") from e
 
-    # 2) Piped — try several search hits (some video IDs 500 on Piped)
+    # 2) Piped YouTube (sometimes works)
     try:
         candidates = [video_id] if video_id else _piped_search_video_ids(query)
         last = None
@@ -6158,19 +6214,26 @@ def _resolve_track_sync(query: str) -> dict:
     except Exception as e:
         errors.append(f"piped: {e}")
 
-    # 3) yt-dlp without cookies (usually fails on VPS)
-    if not cookies:
-        try:
-            target = (
-                f"https://www.youtube.com/watch?v={video_id}"
-                if video_id
-                else (query if _looks_like_url(query) else f"ytsearch1:{query}")
-            )
-            return _ydl_extract_with_fallbacks(target, need_stream=True)
-        except Exception as e:
-            errors.append(f"yt-dlp: {e}")
+    # 3) yt-dlp YouTube (cookies help a lot on VPS)
+    try:
+        target = (
+            f"https://www.youtube.com/watch?v={video_id}"
+            if video_id
+            else (query if _looks_like_url(query) else f"ytsearch1:{query}")
+        )
+        return _ydl_extract_with_fallbacks(target, need_stream=True)
+    except Exception as e:
+        errors.append(f"yt-dlp: {e}")
 
-    raise RuntimeError(_cookies_help_text())
+    if is_yt:
+        raise RuntimeError(
+            "That YouTube link is blocked on this VPS.\n"
+            "Easier: `*music song name` (uses SoundCloud, no setup)."
+        )
+    raise RuntimeError(
+        "Couldn't find a playable track. Try another song name.\n"
+        + _cookies_help_text()
+    )
 
 
 class GuildMusicPlayer:
@@ -6523,12 +6586,10 @@ async def music_play_current(guild_id: int):
 async def do_music_play(guild, author, channel, query, send):
     query = (query or "").strip()
     if not query:
-        cookies = _youtube_cookies_path()
         return await send(
-            "Usage: `/music song:` or `*music <song name or YouTube URL>`\n"
-            "Join a voice channel first.\n"
-            f"YouTube cookies: **{'loaded ✅' if cookies else 'missing ❌ — required on this VPS'}**\n"
-            + (_cookies_help_text() if not cookies else "")
+            "Usage: `*music <song name>` (easiest — no setup)\n"
+            "Also: SoundCloud links, or YouTube links if cookies are set.\n"
+            "Join a voice channel first. Control panel appears when it plays."
         )
 
     try:
@@ -6670,15 +6731,14 @@ async def music_cmd(ctx, *, query: str = None):
 
 @bot.command(name="musicsetup", aliases=["ytcookies", "musiccookies"])
 async def music_setup_cmd(ctx):
-    cookies = _youtube_cookies_path()
     await ctx.send(
-        f"YouTube cookies: **{'loaded ✅ (`' + cookies + '`)' if cookies else 'missing ❌'}**\n"
-        + (_cookies_help_text() if not cookies else "Try `*music never gonna give you up`")
+        "**Easiest:** `*music never gonna give you up` — uses SoundCloud, no cookies.\n"
+        "YouTube links are optional and often blocked on this VPS."
     )
 
 
-@tree.command(name="music", description="Search YouTube and play a song (control panel included)")
-@app_commands.describe(song="Song name or YouTube URL")
+@tree.command(name="music", description="Play a song by name (SoundCloud) — control panel included")
+@app_commands.describe(song="Song name (easiest) or SoundCloud/YouTube URL")
 async def slash_music(interaction: discord.Interaction, song: str):
     await interaction.response.defer()
     await do_music_play(

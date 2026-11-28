@@ -16,7 +16,7 @@
 TOKEN = ""  # paste bot token, or set DISCORD_TOKEN
 PREFIX = "*"
 # Bumped when shipping features — verify with *ping
-BEACON_BUILD = "2026-11-28-music5"
+BEACON_BUILD = "2026-11-28-music6"
 
 DASHBOARD_PORT = 5000
 DASHBOARD_HTML_FILE = "/home/logsto/smmod/dashboard.html"
@@ -5897,15 +5897,27 @@ async def context_steal_emojis(interaction: discord.Interaction, message: discor
 
 
 # ============================================================
-# MUSIC — /music YouTube search + play (yt-dlp + ffmpeg)
-# pip install -U yt-dlp "discord.py[voice]" --break-system-packages
-# Optional: put Netscape cookies at youtube_cookies.txt (same folder)
+# MUSIC — /music YouTube search + play
+# VPS IPs often get YouTube bot-blocked, so Piped API is primary.
+# Optional: youtube_cookies.txt for yt-dlp fallback.
 # ============================================================
 
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin"
 FFMPEG_OPTIONS = "-vn"
 
-# Prefer clients that often skip the VPS "not a bot" wall.
+_YOUTUBE_ID_RE = re.compile(
+    r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/)|/watch\?v=)([A-Za-z0-9_-]{11})"
+)
+
+# Public Piped API instances (tried in order). Datacenter-safe YouTube proxy.
+_PIPED_APIS = (
+    "https://api.piped.private.coffee",
+    "https://pipedapi.ducks.party",
+    "https://pipedapi.kavin.rocks",
+    "https://pipedapi.adminforge.de",
+    "https://pipedapi.leptons.xyz",
+)
+
 _YOUTUBE_CLIENT_TRIES = (
     "android_vr",
     "tv",
@@ -5916,7 +5928,7 @@ _YOUTUBE_CLIENT_TRIES = (
 )
 
 
-def _youtube_cookies_path() -> str | None:
+def _youtube_cookies_path():
     path = os.path.join(BASE_DIR, "youtube_cookies.txt")
     if os.path.isfile(path) and os.path.getsize(path) > 0:
         return path
@@ -5924,6 +5936,98 @@ def _youtube_cookies_path() -> str | None:
     if env and os.path.isfile(env):
         return env
     return None
+
+
+def _extract_youtube_id(text: str):
+    if not text:
+        return None
+    text = text.strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", text):
+        return text
+    m = _YOUTUBE_ID_RE.search(text)
+    if m:
+        return m.group(1)
+    m = re.search(r"[?&]v=([A-Za-z0-9_-]{11})", text)
+    return m.group(1) if m else None
+
+
+def _http_json(url: str, timeout: float = 12.0) -> dict:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (compatible; BeaconMusic/1.0)",
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+    return json.loads(raw.decode("utf-8", errors="replace"))
+
+
+def _pick_piped_stream_url(payload: dict):
+    """Prefer audio-only; fall back to muxed progressive (ffmpeg -vn)."""
+    audio = [s for s in (payload.get("audioStreams") or []) if s.get("url")]
+    if audio:
+        def _abr(s):
+            q = str(s.get("quality") or "")
+            m = re.search(r"(\d+)", q)
+            return int(m.group(1)) if m else int(s.get("bitrate") or 0)
+
+        audio.sort(key=_abr, reverse=True)
+        return audio[0]["url"]
+    muxed = [
+        s
+        for s in (payload.get("videoStreams") or [])
+        if s.get("url") and not s.get("videoOnly")
+    ]
+    if muxed:
+        return muxed[0]["url"]
+    if payload.get("hls"):
+        return payload["hls"]
+    return None
+
+
+def _piped_streams(video_id: str) -> dict:
+    errors = []
+    for base in _PIPED_APIS:
+        try:
+            data = _http_json(f"{base.rstrip('/')}/streams/{video_id}")
+            stream = _pick_piped_stream_url(data)
+            if not stream:
+                raise RuntimeError("no audio/muxed stream")
+            return {
+                "title": data.get("title") or "Unknown",
+                "webpage_url": f"https://www.youtube.com/watch?v={video_id}",
+                "duration": data.get("duration"),
+                "thumbnail": data.get("thumbnailUrl"),
+                "uploader": data.get("uploader") or "",
+                "stream_url": stream,
+                "_source": f"piped:{base}",
+            }
+        except Exception as e:
+            errors.append(f"{base}: {e}")
+            continue
+    raise RuntimeError("Piped failed: " + " | ".join(errors[-3:]))
+
+
+def _piped_search_video_id(query: str) -> str:
+    errors = []
+    q = urllib.parse.quote(query)
+    for base in _PIPED_APIS:
+        try:
+            data = _http_json(f"{base.rstrip('/')}/search?q={q}&filter=videos")
+            items = data.get("items") or []
+            for item in items:
+                if item.get("type") and item.get("type") not in ("stream", "video"):
+                    continue
+                vid = _extract_youtube_id(item.get("url") or "")
+                if vid:
+                    return vid
+            raise RuntimeError("no video results")
+        except Exception as e:
+            errors.append(f"{base}: {e}")
+            continue
+    raise RuntimeError("Piped search failed: " + " | ".join(errors[-3:]))
 
 
 def _ydl_base_opts() -> dict:
@@ -5935,9 +6039,8 @@ def _ydl_base_opts() -> dict:
         "noplaylist": True,
         "skip_download": True,
         "nocheckcertificate": True,
-        "source_address": "0.0.0.0",
-        "retries": 3,
-        "fragment_retries": 3,
+        "retries": 2,
+        "fragment_retries": 2,
     }
     cookies = _youtube_cookies_path()
     if cookies:
@@ -5951,24 +6054,9 @@ def _ydl_opts_for_client(client: str) -> dict:
     return opts
 
 
-def _info_to_track_meta(info: dict, fallback_query: str) -> dict:
-    webpage = info.get("webpage_url") or info.get("original_url") or fallback_query
-    return {
-        "title": info.get("title") or "Unknown",
-        "webpage_url": webpage,
-        "duration": info.get("duration"),
-        "thumbnail": info.get("thumbnail"),
-        "uploader": info.get("uploader") or info.get("channel") or "",
-        "stream_url": info.get("url"),
-    }
-
-
 def _ydl_extract_with_fallbacks(target: str, need_stream: bool = True) -> dict:
-    """Try several YouTube player clients; raise the last error if all fail."""
     if yt_dlp is None:
-        raise RuntimeError(
-            "yt-dlp is not installed. Run: pip install -U yt-dlp --break-system-packages"
-        )
+        raise RuntimeError("yt-dlp not installed")
 
     errors = []
     for client in _YOUTUBE_CLIENT_TRIES:
@@ -5987,27 +6075,56 @@ def _ydl_extract_with_fallbacks(target: str, need_stream: bool = True) -> dict:
                     info2 = ydl.extract_info(webpage, download=False)
                     if info2:
                         info = info2
+                        webpage = info.get("webpage_url") or webpage
                 if need_stream and not info.get("url"):
                     raise RuntimeError("Couldn't get an audio stream URL.")
-                meta = _info_to_track_meta(info, target)
-                meta["_client"] = client
-                return meta
+                return {
+                    "title": info.get("title") or "Unknown",
+                    "webpage_url": webpage,
+                    "duration": info.get("duration"),
+                    "thumbnail": info.get("thumbnail"),
+                    "uploader": info.get("uploader") or info.get("channel") or "",
+                    "stream_url": info.get("url"),
+                    "_source": f"yt-dlp:{client}",
+                }
         except Exception as e:
             errors.append(f"{client}: {e}")
             continue
+    raise RuntimeError("yt-dlp failed: " + " | ".join(errors[-2:]))
 
-    cookies = _youtube_cookies_path()
-    hint = (
-        "Put Netscape cookies at `youtube_cookies.txt` next to smmod.py "
-        "(export from a signed-in browser) or set YOUTUBE_COOKIES=/path/to/cookies.txt. "
-        "Also run: pip install -U yt-dlp --break-system-packages"
-        if not cookies
-        else "Cookies file present but YouTube still blocked this VPS IP — refresh cookies or use a residential proxy."
-    )
+
+def _resolve_track_sync(query: str) -> dict:
+    """Resolve song name / YouTube URL via Piped first, then yt-dlp."""
+    query = (query or "").strip()
+    if not query:
+        raise ValueError("empty query")
+
+    video_id = _extract_youtube_id(query) if _looks_like_url(query) or len(query) == 11 else None
+    errors = []
+
+    # 1) Piped (works when VPS YouTube IP is bot-blocked)
+    try:
+        if not video_id:
+            video_id = _piped_search_video_id(query)
+        return _piped_streams(video_id)
+    except Exception as e:
+        errors.append(f"piped: {e}")
+
+    # 2) yt-dlp (needs cookies on many VPS hosts)
+    try:
+        target = (
+            f"https://www.youtube.com/watch?v={video_id}"
+            if video_id
+            else (query if _looks_like_url(query) else f"ytsearch1:{query}")
+        )
+        return _ydl_extract_with_fallbacks(target, need_stream=True)
+    except Exception as e:
+        errors.append(f"yt-dlp: {e}")
+
     raise RuntimeError(
-        "YouTube blocked extraction on this server. "
-        + hint
-        + f" Attempts: {' | '.join(errors[-3:])}"
+        "Couldn't fetch that track from YouTube (VPS IP blocked). "
+        "Optional fix: export browser cookies to `youtube_cookies.txt` next to smmod.py. "
+        + " | ".join(errors[-2:])
     )
 
 
@@ -6052,22 +6169,14 @@ def _looks_like_url(text: str) -> bool:
 
 async def youtube_resolve(query: str) -> dict:
     """Resolve a YouTube URL or search query to track metadata."""
-    query = (query or "").strip()
-    if not query:
-        raise ValueError("empty query")
-    search = query if _looks_like_url(query) else f"ytsearch1:{query}"
-
-    def _extract():
-        return _ydl_extract_with_fallbacks(search, need_stream=True)
-
-    return await asyncio.to_thread(_extract)
+    return await asyncio.to_thread(_resolve_track_sync, query)
 
 
 async def youtube_refresh_stream(webpage_url: str) -> str:
-    """YouTube stream links expire — refresh before each play."""
+    """Stream links expire — refresh via Piped/yt-dlp before each play."""
 
     def _extract():
-        meta = _ydl_extract_with_fallbacks(webpage_url, need_stream=True)
+        meta = _resolve_track_sync(webpage_url)
         url = meta.get("stream_url")
         if not url:
             raise RuntimeError("Failed to refresh stream URL.")

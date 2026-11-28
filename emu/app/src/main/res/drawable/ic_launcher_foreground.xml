@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- original bitten-apple mark for emu, not Apple's artwork -->
+    <path
+        android:fillColor="#F4F4F5"
+        android:pathData="M54,34
+            C54,34 58,41 54,46
+            C40,41 29,51 29,66
+            C29,84 39,95 54,95
+            C69,95 79,84 79,66
+            C79,51 68,41 54,46
+            C50,41 54,34 54,34 Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M70,58 m -9,2 a 11,13 0 1,0 18,2 a 12,14 0 1,0 -18,-2" />
+    <path
+        android:fillColor="#D8D8DC"
+        android:pathData="M54,30
+            C58,22 68,23 66,33
+            C61,30 56,33 54,38
+            C53,33 52,31 54,30 Z" />
+    <path
+        android:fillColor="#C8C8CC"
+        android:pathData="M52,30 L55,22 L57,30 Z" />
+</vector>

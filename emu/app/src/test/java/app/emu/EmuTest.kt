@@ -1,0 +1,144 @@
+package app.emu
+
+import app.emu.cpu.ArmCpu
+import app.emu.cpu.Memory
+import app.emu.ipa.IpaZip
+import app.emu.ipa.Plist
+import app.emu.ipa.Png
+import app.emu.ipa.asPlistDict
+import app.emu.runtime.Machine
+import app.emu.runtime.SampleIpa
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EmuTest {
+    @Test
+    fun thumbSumFromGcc() {
+        // gcc -mthumb -mcpu=cortex-a9 -O2
+        val cpu = run(
+            hw(0x2800, 0xdd07, 0x1c42, 0x2301, 0x2000, 0x4418, 0x3301, 0x4293, 0xd1fb, 0x4770, 0x2000, 0x4770),
+            r0 = 10
+        )
+        assertNull(cpu.halt)
+        assertEquals(55, cpu.r[0])
+        assertEquals(ArmCpu.SENTINEL, cpu.pc)
+    }
+
+    @Test
+    fun vfpAddFromGcc() {
+        val cpu = run(hw(0xee70, 0x0aa0, 0xee30, 0x0a80, 0x4770), s0 = 1.5f, s1 = 2f)
+        assertNull(cpu.halt)
+        assertEquals(5.5f, cpu.getS(0), 0.001f)
+    }
+
+    @Test
+    fun itBlockNegatesNegatives() {
+        val neg = run(hw(0x2800, 0xbfb8, 0x4240, 0x4770), r0 = -5)
+        assertEquals(5, neg.r[0])
+        val pos = run(hw(0x2800, 0xbfb8, 0x4240, 0x4770), r0 = 5)
+        assertEquals(5, pos.r[0])
+    }
+
+    @Test
+    fun movwMovt() {
+        val cpu = run(hw(0xF241, 0x2034, 0xF6CA, 0x30CD, 0x4770))
+        assertEquals(0xABCD1234.toInt(), cpu.r[0])
+    }
+
+    @Test
+    fun binaryAndXmlPlist() {
+        val bin = Plist.parse(hex(
+            "62706c6973743030d401020304050607085f1013434642756e646c65446973706c61794e616d65" +
+                "5f1012434642756e646c654964656e74696669657254466c6167514e58456d752042697264" +
+                "5e6170702e656d752e73616d706c650910030811273c41434c5b5c0000000000000101" +
+                "00000000000000090000000000000000000000000000005e"
+        )).asPlistDict()
+        assertEquals("Emu Bird", bin["CFBundleDisplayName"])
+        assertEquals("app.emu.sample", bin["CFBundleIdentifier"])
+        assertEquals(true, bin["Flag"])
+        assertEquals(3L, bin["N"])
+        val xml = Plist.parse(
+            """
+            <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>EmuBird</string>
+            </dict></plist>
+            """.trimIndent().toByteArray()
+        ).asPlistDict()
+        assertEquals("EmuBird", xml["CFBundleExecutable"])
+    }
+
+    @Test
+    fun pngRoundTrip() {
+        val px = intArrayOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt(), 0xFFFFFFFF.toInt())
+        val back = Png.decode(Png.encode(2, 2, px))
+        assertNotNull(back)
+        assertEquals(px[0], back!!.argb[0])
+        assertEquals(px[3], back.argb[3])
+    }
+
+    @Test
+    fun sampleIpaBootsAndFlaps() {
+        val ipa = IpaZip.read(SampleIpa.build())
+        assertEquals("Emu Bird", ipa.displayName)
+        assertEquals("app.emu.bird", ipa.bundleId)
+        val machine = Machine(ipa)
+        machine.boot()
+        assertNull(machine.log.toString(), machine.cpu.halt)
+        assertTrue(machine.running)
+        val before = yellowTop(machine)
+        assertTrue("bird should be on screen, top=$before", before in 150..220)
+        machine.tick()
+        val fallen = yellowTop(machine)
+        assertTrue("gravity should drop the bird ($before -> $fallen)", fallen > before)
+        machine.touchDown(80, 200)
+        machine.tick()
+        val flapped = yellowTop(machine)
+        assertTrue("a tap should lift the bird ($fallen -> $flapped)", flapped < fallen)
+    }
+
+    private fun yellowTop(machine: Machine): Int {
+        for (y in 0 until machine.height) {
+            for (x in 0 until machine.width) {
+                val c = machine.pixels[y * machine.width + x]
+                val r = (c ushr 16) and 0xFF
+                val g = (c ushr 8) and 0xFF
+                val b = c and 0xFF
+                if (r > 200 && g > 200 && b < 80) return y
+            }
+        }
+        return -1
+    }
+
+    private fun run(code: ByteArray, r0: Int = 0, s0: Float = 0f, s1: Float = 0f): ArmCpu {
+        val mem = Memory()
+        val cpu = ArmCpu(mem)
+        mem.writeBytes(0x1000, code)
+        cpu.pc = 0x1000
+        cpu.thumb = true
+        cpu.lr = ArmCpu.SENTINEL
+        cpu.r[0] = r0
+        cpu.r[13] = 0x70000000
+        cpu.setS(0, s0)
+        cpu.setS(1, s1)
+        cpu.run(10_000)
+        return cpu
+    }
+
+    private fun hw(vararg words: Int): ByteArray {
+        val out = ByteArray(words.size * 2)
+        for (i in words.indices) {
+            out[i * 2] = (words[i] and 0xFF).toByte()
+            out[i * 2 + 1] = ((words[i] ushr 8) and 0xFF).toByte()
+        }
+        return out
+    }
+
+    private fun hex(text: String): ByteArray {
+        val out = ByteArray(text.length / 2)
+        for (i in out.indices) out[i] = text.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        return out
+    }
+}

@@ -1,0 +1,922 @@
+package app.emu.runtime
+
+import app.emu.cpu.ArmCpu
+import app.emu.cpu.Memory
+import app.emu.ipa.IpaContents
+import app.emu.ipa.MachO
+import app.emu.ipa.Png
+
+/**
+ * 32-bit early-iOS runtime: Thumb interpreter, Objective-C dispatch, and a
+ * small UIKit. Enough to boot UIView / timer / touch IPAs. It does not
+ * decrypt FairPlay and it does not rasterize OpenGL.
+ */
+class Machine(val ipa: IpaContents) {
+    val mem = Memory()
+    val cpu = ArmCpu(mem)
+    val width = 320
+    val height = 480
+    val pixels = IntArray(width * height) { 0xFF000000.toInt() }
+    val log = StringBuilder()
+
+    var status = ""
+    var running = false
+    var usedOpenGL = false
+    var encrypted = false
+    var frameworks: List<String> = emptyList()
+
+    private val guest = HashMap<Int, GuestClass>()
+    private val objs = HashMap<Int, Int>()
+    private val views = HashMap<Int, ViewState>()
+    private val colors = HashMap<Int, Int>()
+    private val strings = HashMap<Int, String>()
+    private val images = HashMap<Int, RasterRef>()
+    private val lists = HashMap<Int, MutableList<Int>>()
+    private val dicts = HashMap<Int, MutableMap<String, Int>>()
+    private val numbers = HashMap<Int, Int>()
+    private val links = mutableListOf<Link>()
+    private val timers = mutableListOf<Timer>()
+    private val prefs = HashMap<String, String>()
+    private val selCache = HashMap<String, Int>()
+    private val missed = HashSet<String>()
+    private val dynNames = HashMap<String, Int>()
+    private val dynId = HashMap<Int, String>()
+    private var nextObj = 1
+    private var nextDyn = 64
+    private var heap = 0x81000000.toInt()
+    private var selHeap = 0x82000000.toInt()
+    private var keyWindow = 0
+    private var appDelegate = 0
+    private var uiApp = 0
+
+    private val superOf = hashMapOf(
+        Ids.UIWindow to Ids.UIView,
+        Ids.UIImageView to Ids.UIView,
+        Ids.UILabel to Ids.UIView,
+        Ids.UIView to Ids.UIResponder,
+        Ids.UIApplication to Ids.UIResponder,
+        Ids.UIResponder to Ids.NSObject,
+        Ids.UIColor to Ids.NSObject,
+        Ids.UIImage to Ids.NSObject,
+        Ids.UIScreen to Ids.NSObject,
+        Ids.NSString to Ids.NSObject,
+        Ids.NSTimer to Ids.NSObject,
+        Ids.CADisplayLink to Ids.NSObject,
+        Ids.NSRunLoop to Ids.NSObject,
+        Ids.NSBundle to Ids.NSObject,
+        Ids.NSMutableArray to Ids.NSArray,
+        Ids.NSArray to Ids.NSObject,
+        Ids.NSMutableDictionary to Ids.NSDictionary,
+        Ids.NSDictionary to Ids.NSObject,
+        Ids.NSNumber to Ids.NSObject,
+        Ids.NSFileManager to Ids.NSObject,
+        Ids.UIFont to Ids.NSObject,
+        Ids.CALayer to Ids.NSObject,
+        Ids.NSUserDefaults to Ids.NSObject,
+        Ids.NSSet to Ids.NSObject,
+        Ids.NSData to Ids.NSObject,
+        Ids.NSObject to 0
+    )
+
+    private val classByName = mapOf(
+        "NSObject" to Ids.NSObject,
+        "UIResponder" to Ids.UIResponder,
+        "UIView" to Ids.UIView,
+        "UIWindow" to Ids.UIWindow,
+        "UIImageView" to Ids.UIImageView,
+        "UILabel" to Ids.UILabel,
+        "UIColor" to Ids.UIColor,
+        "UIImage" to Ids.UIImage,
+        "UIScreen" to Ids.UIScreen,
+        "UIApplication" to Ids.UIApplication,
+        "NSString" to Ids.NSString,
+        "NSTimer" to Ids.NSTimer,
+        "CADisplayLink" to Ids.CADisplayLink,
+        "NSRunLoop" to Ids.NSRunLoop,
+        "NSBundle" to Ids.NSBundle,
+        "NSArray" to Ids.NSArray,
+        "NSMutableArray" to Ids.NSMutableArray,
+        "NSDictionary" to Ids.NSDictionary,
+        "NSMutableDictionary" to Ids.NSMutableDictionary,
+        "NSNumber" to Ids.NSNumber,
+        "NSFileManager" to Ids.NSFileManager,
+        "UIFont" to Ids.UIFont,
+        "CALayer" to Ids.CALayer,
+        "NSUserDefaults" to Ids.NSUserDefaults,
+        "NSSet" to Ids.NSSet,
+        "NSData" to Ids.NSData
+    )
+
+    private val instanceMethods = HashMap<Int, MutableMap<String, () -> Unit>>()
+    private val classMethods = HashMap<Int, MutableMap<String, () -> Unit>>()
+
+    init {
+        mem.write32(0xE4000000.toInt(), 0x8BADF00D.toInt())
+        cpu.onHook = { onHook(it) }
+        uiApp = allocHost(Ids.UIApplication)
+        registerMethods()
+    }
+
+    fun boot() {
+        val exe = ipa.files[ipa.appDir + ipa.executableName]
+        if (exe == null) {
+            status = "IPA is missing ${ipa.executableName}"
+            return
+        }
+        val image = try {
+            MachO.load(exe, mem, ::resolve)
+        } catch (e: Exception) {
+            status = "Could not read the Mach-O: ${e.message}"
+            return
+        }
+        frameworks = image.dylibs.map { it.substringAfterLast("/") }
+        encrypted = image.encrypted
+        if (image.encrypted) {
+            status = "This IPA is FairPlay-encrypted. emu does not decrypt App Store apps. " +
+                "Early iPhone and iPod titles need an unencrypted 32-bit build."
+            return
+        }
+        if (image.arch == "arm64" || image.entry == 0) {
+            status = "This IPA is not a 32-bit ARM app. emu runs early iPhone and iPod touch binaries."
+            return
+        }
+        parseObjC(image)
+        cpu.r[13] = 0x70000000
+        cpu.lr = ArmCpu.SENTINEL
+        cpu.branchTo(image.entry)
+        cpu.run(2_000_000)
+        running = cpu.halt == null
+        render()
+        status = when {
+            cpu.halt != null -> cpu.halt!!
+            usedOpenGL -> "Running ${ipa.displayName}. This IPA draws with OpenGL, which emu does not rasterize, so the GL scene stays blank."
+            else -> "Running ${ipa.displayName}"
+        }
+    }
+
+    fun tick() {
+        if (!running) return
+        val due = timers.toList()
+        for (t in due) {
+            t.left--
+            if (t.left <= 0) {
+                invoke(t.target, t.sel)
+                if (t.repeats) t.left = t.every else timers.remove(t)
+            }
+        }
+        for (link in links) if (link.active) invoke(link.target, link.sel)
+        if (cpu.halt != null) {
+            running = false
+            status = cpu.halt!!
+        }
+        render()
+    }
+
+    fun touchDown(x: Int, y: Int) {
+        val del = appDelegate
+        if (del == 0) return
+        val isa = if (isHostObj(del)) objs[del] ?: 0 else mem.read32(del)
+        val imp = guest[isa]?.methods?.get("touchesBegan:withEvent:") ?: return
+        callGuest(imp, del, sel("touchesBegan:withEvent:"), 0, 0)
+    }
+
+    private fun invoke(target: Int, name: String) {
+        when (val imp = lookup(target, name)) {
+            is GuestImp -> callGuest(imp.addr, target, sel(name), 0, 0)
+            is HostImp -> {
+                cpu.r[0] = target
+                cpu.r[1] = sel(name)
+                imp.fn()
+            }
+            null -> Unit
+        }
+    }
+
+    private fun onHook(id: Int) {
+        when (id) {
+            Hook.MSG_SEND, Hook.MSG_SEND_SUPER -> msgSend(false)
+            Hook.MSG_SEND_STRET -> msgSend(true)
+            Hook.STORE_STRONG -> {
+                mem.write32(cpu.r[0], cpu.r[1]); cpu.returnToCaller()
+            }
+            Hook.RETAIN, Hook.AUTORELEASE, Hook.RETAIN_AUTO, Hook.AUTO_RETURN -> cpu.returnToCaller()
+            Hook.RELEASE -> cpu.returnToCaller()
+            Hook.UI_APP_MAIN -> uiApplicationMain()
+            Hook.MALLOC -> heapAlloc(cpu.r[0], false)
+            Hook.CALLOC -> heapAlloc(cpu.r[0] * cpu.r[1].coerceAtLeast(1), true)
+            Hook.FREE -> cpu.returnToCaller()
+            Hook.MEMCPY, Hook.MEMMOVE -> {
+                val d = cpu.r[0]; val s = cpu.r[1]; val n = cpu.r[2].coerceAtLeast(0)
+                for (i in 0 until n) mem.write8(d + i, mem.read8(s + i))
+                cpu.returnToCaller()
+            }
+            Hook.MEMSET, Hook.BZERO -> {
+                val d = cpu.r[0]
+                val n = if (id == Hook.BZERO) cpu.r[1] else cpu.r[2]
+                val v = if (id == Hook.BZERO) 0 else cpu.r[1]
+                for (i in 0 until n.coerceAtLeast(0)) mem.write8(d + i, v)
+                cpu.returnToCaller()
+            }
+            Hook.STRLEN -> {
+                val p = cpu.r[0]
+                var n = 0
+                while (p != 0 && mem.read8(p + n) != 0 && n < 1_000_000) n++
+                cpu.r[0] = n
+                cpu.returnToCaller()
+            }
+            Hook.STRCMP, Hook.MEMCMP -> {
+                cpu.r[0] = mem.readCString(cpu.r[0]).compareTo(mem.readCString(cpu.r[1]))
+                cpu.returnToCaller()
+            }
+            Hook.STRNCPY -> {
+                val d = cpu.r[0]; val s = mem.readCString(cpu.r[1]); val n = cpu.r[2]
+                val take = s.take(n)
+                mem.writeCString(d, take)
+                cpu.returnToCaller()
+            }
+            Hook.PRINTF, Hook.NSLOG -> {
+                log.append(readString(cpu.r[0])).append('\n')
+                cpu.r[0] = 0
+                cpu.returnToCaller()
+            }
+            Hook.EXIT, Hook.STACK_FAIL -> {
+                cpu.halt = if (id == Hook.EXIT) "The app called exit(${cpu.r[0]})" else "Stack guard failed"
+                cpu.pc = ArmCpu.SENTINEL
+            }
+            Hook.GET_CLASS -> {
+                cpu.r[0] = findClass(mem.readCString(cpu.r[0])) ?: 0
+                cpu.returnToCaller()
+            }
+            Hook.SEL_REG, Hook.SEL_NAME -> cpu.returnToCaller()
+            else -> {
+                cpu.r[0] = 0
+                cpu.returnToCaller()
+            }
+        }
+    }
+
+    private fun heapAlloc(size: Int, zero: Boolean) {
+        val n = size.coerceAtLeast(0)
+        if (n == 0) {
+            cpu.r[0] = 0
+        } else {
+            val p = heap
+            heap += (n + 15) and 15.inv()
+            if (zero) for (i in 0 until n) mem.write8(p + i, 0)
+            cpu.r[0] = p
+        }
+        cpu.returnToCaller()
+    }
+
+    private fun uiApplicationMain() {
+        val name = readString(cpu.r[3]).ifEmpty { "AppDelegate" }
+        val cls = guest.values.firstOrNull { it.name == name }
+            ?: guest.values.firstOrNull { it.methods.containsKey("application:didFinishLaunchingWithOptions:") }
+        if (cls != null) {
+            val obj = allocGuest(cls.addr, cls.instanceSize)
+            appDelegate = obj
+            val imp = cls.methods["application:didFinishLaunchingWithOptions:"]
+            if (imp != null) callGuest(imp, obj, sel("application:didFinishLaunchingWithOptions:"), uiApp, 0)
+        } else {
+            note("No UIApplication delegate named $name")
+        }
+        cpu.r[0] = 0
+        if (cpu.halt != null) cpu.pc = ArmCpu.SENTINEL else cpu.returnToCaller()
+    }
+
+    private fun msgSend(stret: Boolean) {
+        val self = if (stret) cpu.r[1] else cpu.r[0]
+        val selPtr = if (stret) cpu.r[2] else cpu.r[1]
+        val name = selName(selPtr)
+        if (self == 0) {
+            cpu.r[0] = 0
+            cpu.returnToCaller()
+            return
+        }
+        when (val imp = lookup(self, name)) {
+            is GuestImp -> cpu.branchTo(imp.addr)
+            is HostImp -> {
+                imp.fn()
+                if (cpu.halt != null) cpu.pc = ArmCpu.SENTINEL
+                else if ((cpu.pc ushr 24) == 0xF0) cpu.returnToCaller()
+            }
+            null -> {
+                val cls = className(self)
+                if (missed.add("$cls $name")) note("unrecognized -[$cls $name]")
+                if (name.startsWith("set") || name == "init" || name.startsWith("init")) cpu.r[0] = self
+                else if (!stret) cpu.r[0] = 0
+                cpu.returnToCaller()
+            }
+        }
+    }
+
+    private fun callGuest(imp: Int, a0: Int, a1: Int, a2: Int, a3: Int): Int {
+        val snap = cpu.snap()
+        cpu.r[0] = a0
+        cpu.r[1] = a1
+        cpu.r[2] = a2
+        cpu.r[3] = a3
+        cpu.lr = ArmCpu.SENTINEL
+        cpu.halt = null
+        cpu.branchTo(imp)
+        cpu.run(500_000)
+        val ret = cpu.r[0]
+        val why = cpu.halt
+        cpu.restore(snap)
+        if (why != null) cpu.halt = why
+        return ret
+    }
+
+    private fun lookup(self: Int, name: String): Imp? {
+        if (isHostClass(self) || guest.containsKey(self)) return lookupClass(self, name)
+        val isa = if (isHostObj(self)) objs[self] ?: 0 else mem.read32(self)
+        return lookupInstance(isa, name)
+    }
+
+    private fun lookupInstance(cls: Int, name: String): Imp? {
+        if (cls == 0) return null
+        guest[cls]?.let { g ->
+            g.methods[name]?.let { return GuestImp(it) }
+            return lookupInstance(g.superPtr, name)
+        }
+        instanceMethods[cls]?.get(name)?.let { return HostImp(it) }
+        val sup = superOf[cls] ?: return null
+        return lookupInstance(sup, name)
+    }
+
+    private fun lookupClass(cls: Int, name: String): Imp? {
+        if (cls == 0) return null
+        guest[cls]?.let { g ->
+            g.classMethods[name]?.let { return GuestImp(it) }
+            return lookupClass(g.superPtr, name)
+        }
+        classMethods[cls]?.get(name)?.let { return HostImp(it) }
+        val sup = superOf[cls] ?: return null
+        return lookupClass(sup, name)
+    }
+
+    private fun resolve(symbol: String): Int {
+        val stripped = symbol.removePrefix("_")
+        hookByName[stripped]?.let { return hookAddr(it) }
+        hookByName[symbol]?.let { return hookAddr(it) }
+        val cls = when {
+            stripped.startsWith("OBJC_CLASS_\$_") -> stripped.removePrefix("OBJC_CLASS_\$_")
+            stripped.startsWith("OBJC_METACLASS_\$_") -> stripped.removePrefix("OBJC_METACLASS_\$_")
+            else -> null
+        }
+        if (cls != null) return classByName[cls] ?: stub(symbol)
+        if (symbol.contains("stack_chk_guard")) return 0xE4000000.toInt()
+        if (symbol.contains("stack_chk_fail")) return hookAddr(Hook.STACK_FAIL)
+        return stub(symbol)
+    }
+
+    private fun stub(symbol: String): Int {
+        val existing = dynNames[symbol]
+        if (existing != null) return hookAddr(existing)
+        val id = nextDyn++
+        dynNames[symbol] = id
+        dynId[id] = symbol
+        if (symbol.contains("gl", ignoreCase = true) || symbol.contains("EAGL") || symbol.contains("GLES")) {
+            usedOpenGL = true
+        }
+        return hookAddr(id)
+    }
+
+    private fun parseObjC(image: app.emu.ipa.MachImage) {
+        val list = image.sections.find { it.sect == "__objc_classlist" } ?: return
+        val count = list.size / 4
+        for (i in 0 until count) {
+            val cls = mem.read32(list.addr + i * 4)
+            if (cls != 0) parseClass(cls)
+        }
+    }
+
+    private fun parseClass(cls: Int) {
+        if (cls == 0 || guest.containsKey(cls) || isHostClass(cls)) return
+        val isa = mem.read32(cls)
+        val superPtr = mem.read32(cls + 4)
+        val ro = mem.read32(cls + 16)
+        if (ro == 0) return
+        val namePtr = mem.read32(ro + 16)
+        val name = mem.readCString(namePtr)
+        val size = mem.read32(ro + 8).coerceAtLeast(4)
+        val methods = readMethods(mem.read32(ro + 20))
+        val g = GuestClass(name, cls, superPtr, size, methods, mutableMapOf())
+        guest[cls] = g
+        if (isa != 0 && !isHostClass(isa)) {
+            val mro = mem.read32(isa + 16)
+            if (mro != 0) g.classMethods.putAll(readMethods(mem.read32(mro + 20)))
+        }
+    }
+
+    private fun readMethods(list: Int): MutableMap<String, Int> {
+        val out = mutableMapOf<String, Int>()
+        if (list == 0) return out
+        val raw = mem.read32(list)
+        val relative = raw < 0
+        val entsize = ((raw and 0xFFFF).takeIf { it >= 8 } ?: 12)
+        val count = mem.read32(list + 4).coerceIn(0, 8000)
+        var p = list + 8
+        repeat(count) {
+            if (relative) {
+                val name = mem.readCString(p + mem.read32(p))
+                val imp = p + 8 + mem.read32(p + 8)
+                if (name.isNotEmpty()) out[name] = imp
+            } else {
+                val name = mem.readCString(mem.read32(p))
+                val imp = mem.read32(p + 8)
+                if (name.isNotEmpty() && imp != 0) out[name] = imp
+            }
+            p += entsize
+        }
+        return out
+    }
+
+    private fun sel(name: String): Int = selCache.getOrPut(name) {
+        val p = selHeap
+        selHeap += name.length + 8
+        mem.writeCString(p, name)
+        p
+    }
+
+    private fun selName(p: Int): String {
+        if (p == 0) return ""
+        selCache.entries.firstOrNull { it.value == p }?.let { return it.key }
+        return mem.readCString(p)
+    }
+
+    private fun readString(p: Int): String {
+        if (p == 0) return ""
+        strings[p]?.let { return it }
+        return mem.readCString(p)
+    }
+
+    private fun makeString(text: String): Int {
+        val o = allocHost(Ids.NSString)
+        strings[o] = text
+        return o
+    }
+
+    private fun allocHost(cls: Int): Int {
+        val p = 0xE2000000.toInt() or (nextObj shl 4)
+        nextObj++
+        objs[p] = cls
+        if (cls == Ids.UIWindow) {
+            val v = view(p)
+            v.w = width.toFloat()
+            v.h = height.toFloat()
+        }
+        return p
+    }
+
+    private fun allocGuest(isa: Int, size: Int): Int {
+        val p = heap
+        val n = size.coerceAtLeast(4)
+        heap += (n + 15) and 15.inv()
+        for (i in 0 until n step 4) mem.write32(p + i, 0)
+        mem.write32(p, isa)
+        return p
+    }
+
+    private fun findClass(name: String): Int? = classByName[name] ?: guest.values.firstOrNull { it.name == name }?.addr
+
+    private fun className(self: Int): String {
+        if (isHostClass(self)) return classByName.entries.firstOrNull { it.value == self }?.key ?: "Class"
+        if (guest.containsKey(self)) return guest[self]!!.name
+        val isa = if (isHostObj(self)) objs[self] ?: 0 else mem.read32(self)
+        guest[isa]?.let { return it.name }
+        return classByName.entries.firstOrNull { it.value == isa }?.key ?: "Object"
+    }
+
+    private fun isHostObj(p: Int) = (p and 0xFF000000.toInt()) == 0xE2000000.toInt() && objs.containsKey(p)
+    private fun isHostClass(p: Int) = (p ushr 16) == 0xE100
+
+    private fun view(p: Int) = views.getOrPut(p) { ViewState() }
+
+    private fun note(line: String) {
+        if (log.length < 4000) log.append(line).append('\n')
+    }
+
+    private fun on(cls: Int, sel: String, body: () -> Unit) {
+        instanceMethods.getOrPut(cls) { HashMap() }[sel] = body
+    }
+
+    private fun onClass(cls: Int, sel: String, body: () -> Unit) {
+        classMethods.getOrPut(cls) { HashMap() }[sel] = body
+    }
+
+    private fun registerMethods() {
+        onClass(Ids.NSObject, "alloc") {
+            val cls = cpu.r[0]
+            cpu.r[0] = if (guest.containsKey(cls)) allocGuest(cls, guest[cls]!!.instanceSize) else allocHost(cls)
+        }
+        onClass(Ids.NSObject, "new") {
+            val cls = cpu.r[0]
+            val obj = if (guest.containsKey(cls)) allocGuest(cls, guest[cls]!!.instanceSize) else allocHost(cls)
+            cpu.r[0] = obj
+        }
+        onClass(Ids.NSObject, "class") { }
+        on(Ids.NSObject, "init") { }
+        on(Ids.NSObject, "retain") { }
+        on(Ids.NSObject, "release") { }
+        on(Ids.NSObject, "autorelease") { }
+        on(Ids.NSObject, "class") { cpu.r[0] = if (isHostObj(cpu.r[0])) objs[cpu.r[0]] ?: 0 else mem.read32(cpu.r[0]) }
+        on(Ids.NSObject, "description") { cpu.r[0] = makeString("<${className(cpu.r[0])}>") }
+        on(Ids.NSObject, "respondsToSelector:") {
+            val name = selName(cpu.r[2])
+            cpu.r[0] = if (lookup(cpu.r[0], name) != null) 1 else 0
+        }
+        on(Ids.NSObject, "isKindOfClass:") { cpu.r[0] = 1 }
+        on(Ids.NSObject, "performSelector:") { invoke(cpu.r[0], selName(cpu.r[2])) }
+        on(Ids.NSObject, "performSelector:withObject:") {
+            val target = cpu.r[0]
+            val name = selName(cpu.r[2])
+            val arg = cpu.r[3]
+            when (val imp = lookup(target, name)) {
+                is GuestImp -> callGuest(imp.addr, target, sel(name), arg, 0)
+                is HostImp -> { cpu.r[0] = target; cpu.r[2] = arg; imp.fn() }
+                null -> cpu.r[0] = 0
+            }
+        }
+
+        on(Ids.UIView, "initWithFrame:") { applyFrame(cpu.r[0], cpu.r[13]); cpu.r[0] = cpu.r[0] }
+        on(Ids.UIView, "setFrame:") { applyFrame(cpu.r[0], cpu.r[13]) }
+        on(Ids.UIView, "setBounds:") {
+            val v = view(cpu.r[0])
+            val sp = cpu.r[13]
+            v.w = Float.fromBits(mem.read32(sp + 8))
+            v.h = Float.fromBits(mem.read32(sp + 12))
+        }
+        on(Ids.UIView, "setCenter:") {
+            val v = view(cpu.r[0])
+            val cx = Float.fromBits(cpu.r[2])
+            val cy = Float.fromBits(cpu.r[3])
+            v.x = cx - v.w / 2f
+            v.y = cy - v.h / 2f
+        }
+        on(Ids.UIView, "setBackgroundColor:") { view(cpu.r[0]).bg = colors[cpu.r[2]] ?: 0 }
+        on(Ids.UIView, "addSubview:") {
+            val child = cpu.r[2]
+            if (child != 0) view(cpu.r[0]).subviews.add(child)
+        }
+        on(Ids.UIView, "removeFromSuperview") { }
+        on(Ids.UIView, "setHidden:") { view(cpu.r[0]).hidden = cpu.r[2] != 0 }
+        on(Ids.UIView, "setAlpha:") { view(cpu.r[0]).alpha = cpu.getS(0) }
+        on(Ids.UIView, "setOpaque:") { }
+        on(Ids.UIView, "setClipsToBounds:") { }
+        on(Ids.UIView, "setUserInteractionEnabled:") { }
+        on(Ids.UIView, "setNeedsDisplay") { }
+        on(Ids.UIView, "setNeedsLayout") { }
+        on(Ids.UIView, "setAutoresizingMask:") { }
+        on(Ids.UIView, "setContentMode:") { }
+        on(Ids.UIView, "setTag:") { }
+        on(Ids.UIView, "layoutSubviews") { }
+        on(Ids.UIView, "layer") { cpu.r[0] = allocHost(Ids.CALayer) }
+        on(Ids.UIWindow, "makeKeyAndVisible") { keyWindow = cpu.r[0] }
+
+        onClass(Ids.UIColor, "yellowColor") { cpu.r[0] = solid(0xFFFFFF00.toInt()) }
+        onClass(Ids.UIColor, "cyanColor") { cpu.r[0] = solid(0xFF00FFFF.toInt()) }
+        onClass(Ids.UIColor, "greenColor") { cpu.r[0] = solid(0xFF34C759.toInt()) }
+        onClass(Ids.UIColor, "redColor") { cpu.r[0] = solid(0xFFFF3B30.toInt()) }
+        onClass(Ids.UIColor, "blueColor") { cpu.r[0] = solid(0xFF007AFF.toInt()) }
+        onClass(Ids.UIColor, "whiteColor") { cpu.r[0] = solid(0xFFFFFFFF.toInt()) }
+        onClass(Ids.UIColor, "blackColor") { cpu.r[0] = solid(0xFF000000.toInt()) }
+        onClass(Ids.UIColor, "grayColor") { cpu.r[0] = solid(0xFF8E8E93.toInt()) }
+        onClass(Ids.UIColor, "clearColor") { cpu.r[0] = solid(0) }
+        onClass(Ids.UIColor, "colorWithRed:green:blue:alpha:") {
+            cpu.r[0] = solid(pack(cpu.getS(0), cpu.getS(1), cpu.getS(2), cpu.getS(3)))
+        }
+        onClass(Ids.UIColor, "colorWithWhite:alpha:") {
+            val w = cpu.getS(0)
+            cpu.r[0] = solid(pack(w, w, w, cpu.getS(1)))
+        }
+
+        onClass(Ids.UIScreen, "mainScreen") { cpu.r[0] = allocHost(Ids.UIScreen) }
+        on(Ids.UIScreen, "bounds") { writeRect(cpu.r[0], 0f, 0f, width.toFloat(), height.toFloat()) }
+        on(Ids.UIScreen, "scale") { cpu.setS(0, 1f); cpu.r[0] = 0x3F800000 }
+
+        onClass(Ids.UIImage, "imageNamed:") { cpu.r[0] = loadImage(readString(cpu.r[2])) }
+        onClass(Ids.UIImage, "imageWithContentsOfFile:") { cpu.r[0] = loadImage(readString(cpu.r[2])) }
+        on(Ids.UIImageView, "initWithImage:") {
+            val img = images[cpu.r[2]]
+            val v = view(cpu.r[0])
+            if (img != null) {
+                v.image = img.pixels; v.imageW = img.w; v.imageH = img.h
+                v.w = img.w.toFloat(); v.h = img.h.toFloat()
+            }
+        }
+        on(Ids.UIImageView, "setImage:") {
+            val img = images[cpu.r[2]]
+            val v = view(cpu.r[0])
+            if (img != null) {
+                v.image = img.pixels; v.imageW = img.w; v.imageH = img.h
+            }
+        }
+        on(Ids.UILabel, "setText:") { view(cpu.r[0]).text = readString(cpu.r[2]) }
+        on(Ids.UILabel, "setTextColor:") { view(cpu.r[0]).textColor = colors[cpu.r[2]] ?: 0xFFFFFFFF.toInt() }
+        on(Ids.UILabel, "setFont:") { }
+        on(Ids.UILabel, "setTextAlignment:") { }
+        on(Ids.UILabel, "setNumberOfLines:") { }
+        onClass(Ids.UIFont, "systemFontOfSize:") { cpu.r[0] = allocHost(Ids.UIFont) }
+        onClass(Ids.UIFont, "boldSystemFontOfSize:") { cpu.r[0] = allocHost(Ids.UIFont) }
+
+        onClass(Ids.CADisplayLink, "displayLinkWithTarget:selector:") {
+            val obj = allocHost(Ids.CADisplayLink)
+            links.add(Link(cpu.r[2], selName(cpu.r[3]), false, obj))
+            cpu.r[0] = obj
+        }
+        on(Ids.CADisplayLink, "addToRunLoop:forMode:") {
+            links.firstOrNull { it.obj == cpu.r[0] }?.active = true
+        }
+        on(Ids.CADisplayLink, "invalidate") {
+            links.removeAll { it.obj == cpu.r[0] }
+        }
+        onClass(Ids.NSTimer, "scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") {
+            val seconds = cpu.getD(0)
+            val every = (seconds * 60.0).toInt().coerceAtLeast(1)
+            val repeats = mem.read32(cpu.r[13] + 4) != 0
+            timers.add(Timer(cpu.r[2], selName(cpu.r[3]), every, every, repeats))
+            cpu.r[0] = allocHost(Ids.NSTimer)
+        }
+        onClass(Ids.NSRunLoop, "mainRunLoop") { cpu.r[0] = allocHost(Ids.NSRunLoop) }
+        onClass(Ids.NSRunLoop, "currentRunLoop") { cpu.r[0] = allocHost(Ids.NSRunLoop) }
+
+        onClass(Ids.NSBundle, "mainBundle") { cpu.r[0] = allocHost(Ids.NSBundle) }
+        on(Ids.NSBundle, "bundlePath") { cpu.r[0] = makeString("/var/mobile/Applications/emu/" + ipa.displayName + ".app") }
+        on(Ids.NSBundle, "resourcePath") { cpu.r[0] = makeString("/var/mobile/Applications/emu/" + ipa.displayName + ".app") }
+        on(Ids.NSBundle, "bundleIdentifier") { cpu.r[0] = makeString(ipa.bundleId) }
+        on(Ids.NSBundle, "infoDictionary") { cpu.r[0] = allocHost(Ids.NSDictionary) }
+        on(Ids.NSBundle, "objectForInfoDictionaryKey:") {
+            val key = readString(cpu.r[2])
+            val value = ipa.info[key] as? String
+            cpu.r[0] = if (value == null) 0 else makeString(value)
+        }
+        on(Ids.NSBundle, "pathForResource:ofType:") {
+            val name = readString(cpu.r[2])
+            val type = readString(cpu.r[3])
+            val file = if (type.isEmpty() || name.endsWith(".$type")) name else "$name.$type"
+            val hit = ipa.files.keys.firstOrNull { it.substringAfterLast("/") == file || it.endsWith("/$file") }
+            cpu.r[0] = if (hit == null) 0 else makeString(hit)
+        }
+
+        onClass(Ids.NSString, "stringWithUTF8String:") { cpu.r[0] = makeString(mem.readCString(cpu.r[2])) }
+        onClass(Ids.NSString, "stringWithString:") { cpu.r[0] = makeString(readString(cpu.r[2])) }
+        onClass(Ids.NSString, "stringWithFormat:") { cpu.r[0] = makeString(readString(cpu.r[2])) }
+        on(Ids.NSString, "UTF8String") {
+            val text = strings[cpu.r[0]] ?: ""
+            val p = heap
+            heap += text.length + 1
+            mem.writeCString(p, text)
+            cpu.r[0] = p
+        }
+        on(Ids.NSString, "length") { cpu.r[0] = (strings[cpu.r[0]] ?: "").length }
+        on(Ids.NSString, "isEqualToString:") {
+            cpu.r[0] = if (readString(cpu.r[0]) == readString(cpu.r[2])) 1 else 0
+        }
+
+        onClass(Ids.NSMutableArray, "array") { cpu.r[0] = allocHost(Ids.NSMutableArray).also { lists[it] = mutableListOf() } }
+        onClass(Ids.NSArray, "array") { cpu.r[0] = allocHost(Ids.NSArray).also { lists[it] = mutableListOf() } }
+        on(Ids.NSArray, "count") { cpu.r[0] = lists[cpu.r[0]]?.size ?: 0 }
+        on(Ids.NSArray, "objectAtIndex:") {
+            val list = lists[cpu.r[0]]
+            val i = cpu.r[2]
+            cpu.r[0] = if (list != null && i in list.indices) list[i] else 0
+        }
+        on(Ids.NSMutableArray, "addObject:") { lists.getOrPut(cpu.r[0]) { mutableListOf() }.add(cpu.r[2]) }
+        onClass(Ids.NSMutableDictionary, "dictionary") {
+            cpu.r[0] = allocHost(Ids.NSMutableDictionary).also { dicts[it] = mutableMapOf() }
+        }
+        onClass(Ids.NSDictionary, "dictionary") {
+            cpu.r[0] = allocHost(Ids.NSDictionary).also { dicts[it] = mutableMapOf() }
+        }
+        on(Ids.NSDictionary, "objectForKey:") { cpu.r[0] = dicts[cpu.r[0]]?.get(readString(cpu.r[2])) ?: 0 }
+        on(Ids.NSMutableDictionary, "setObject:forKey:") {
+            dicts.getOrPut(cpu.r[0]) { mutableMapOf() }[readString(cpu.r[3])] = cpu.r[2]
+        }
+        onClass(Ids.NSNumber, "numberWithInt:") { cpu.r[0] = allocHost(Ids.NSNumber).also { numbers[it] = cpu.r[2] } }
+        onClass(Ids.NSNumber, "numberWithBool:") { cpu.r[0] = allocHost(Ids.NSNumber).also { numbers[it] = cpu.r[2] } }
+        on(Ids.NSNumber, "intValue") { cpu.r[0] = numbers[cpu.r[0]] ?: 0 }
+        on(Ids.NSNumber, "boolValue") { cpu.r[0] = if ((numbers[cpu.r[0]] ?: 0) != 0) 1 else 0 }
+        onClass(Ids.NSFileManager, "defaultManager") { cpu.r[0] = allocHost(Ids.NSFileManager) }
+        on(Ids.NSFileManager, "fileExistsAtPath:") {
+            val path = readString(cpu.r[2]).substringAfterLast("/")
+            cpu.r[0] = if (ipa.files.keys.any { it.substringAfterLast("/") == path }) 1 else 0
+        }
+        onClass(Ids.NSUserDefaults, "standardUserDefaults") { cpu.r[0] = allocHost(Ids.NSUserDefaults) }
+        on(Ids.NSUserDefaults, "setObject:forKey:") { prefs[readString(cpu.r[3])] = readString(cpu.r[2]) }
+        on(Ids.NSUserDefaults, "objectForKey:") { cpu.r[0] = prefs[readString(cpu.r[2])]?.let { makeString(it) } ?: 0 }
+        on(Ids.NSUserDefaults, "stringForKey:") { cpu.r[0] = prefs[readString(cpu.r[2])]?.let { makeString(it) } ?: 0 }
+        on(Ids.NSUserDefaults, "boolForKey:") { cpu.r[0] = if (prefs[readString(cpu.r[2])] == "1") 1 else 0 }
+        on(Ids.NSUserDefaults, "integerForKey:") { cpu.r[0] = prefs[readString(cpu.r[2])]?.toIntOrNull() ?: 0 }
+        on(Ids.NSUserDefaults, "synchronize") { cpu.r[0] = 1 }
+    }
+
+    private fun applyFrame(self: Int, sp: Int) {
+        val v = view(self)
+        v.x = Float.fromBits(mem.read32(sp))
+        v.y = Float.fromBits(mem.read32(sp + 4))
+        v.w = Float.fromBits(mem.read32(sp + 8))
+        v.h = Float.fromBits(mem.read32(sp + 12))
+    }
+
+    private fun writeRect(dest: Int, x: Float, y: Float, w: Float, h: Float) {
+        if (dest == 0) return
+        mem.write32(dest, x.toRawBits())
+        mem.write32(dest + 4, y.toRawBits())
+        mem.write32(dest + 8, w.toRawBits())
+        mem.write32(dest + 12, h.toRawBits())
+    }
+
+    private fun solid(argb: Int): Int {
+        colors.entries.firstOrNull { it.value == argb }?.let { return it.key }
+        val o = allocHost(Ids.UIColor)
+        colors[o] = argb
+        return o
+    }
+
+    private fun pack(r: Float, g: Float, b: Float, a: Float): Int {
+        fun c(v: Float) = (v.coerceIn(0f, 1f) * 255f).toInt()
+        return (c(a) shl 24) or (c(r) shl 16) or (c(g) shl 8) or c(b)
+    }
+
+    private fun loadImage(name: String): Int {
+        val base = name.removePrefix("/").substringAfterLast("/")
+        val options = listOf(base, "$base.png", base.removeSuffix(".png"), "$base@2x.png")
+        val bytes = ipa.files.entries.firstOrNull { e ->
+            val file = e.key.substringAfterLast("/")
+            options.any { it == file || file.startsWith(it) }
+        }?.value ?: return 0
+        val raster = Png.decode(bytes) ?: return 0
+        val obj = allocHost(Ids.UIImage)
+        images[obj] = RasterRef(raster.w, raster.h, raster.argb)
+        return obj
+    }
+
+    private fun render() {
+        pixels.fill(0xFF000000.toInt())
+        if (keyWindow != 0) draw(keyWindow, 0f, 0f)
+    }
+
+    private fun draw(id: Int, ox: Float, oy: Float) {
+        val v = views[id] ?: return
+        if (v.hidden || v.alpha <= 0f) return
+        val x = ox + v.x
+        val y = oy + v.y
+        fill(x, y, v.w, v.h, v.bg)
+        val img = v.image
+        if (img != null && v.imageW > 0 && v.imageH > 0) {
+            blit(img, v.imageW, v.imageH, x, y, v.w, v.h)
+        }
+        val text = v.text
+        if (!text.isNullOrEmpty()) drawText(text, x + 2f, y + 2f, v.textColor)
+        for (child in v.subviews) draw(child, x, y)
+    }
+
+    private fun fill(x: Float, y: Float, w: Float, h: Float, color: Int) {
+        if (w <= 0f || h <= 0f || color == 0) return
+        val x0 = x.toInt().coerceIn(0, width)
+        val y0 = y.toInt().coerceIn(0, height)
+        val x1 = (x + w).toInt().coerceIn(0, width)
+        val y1 = (y + h).toInt().coerceIn(0, height)
+        for (yy in y0 until y1) {
+            val row = yy * width
+            for (xx in x0 until x1) pixels[row + xx] = color
+        }
+    }
+
+    private fun blit(src: IntArray, sw: Int, sh: Int, x: Float, y: Float, w: Float, h: Float) {
+        val x0 = x.toInt().coerceIn(0, width)
+        val y0 = y.toInt().coerceIn(0, height)
+        val x1 = (x + w).toInt().coerceIn(0, width)
+        val y1 = (y + h).toInt().coerceIn(0, height)
+        for (yy in y0 until y1) {
+            val sy = (((yy - y) / h) * sh).toInt().coerceIn(0, sh - 1)
+            for (xx in x0 until x1) {
+                val sx = (((xx - x) / w) * sw).toInt().coerceIn(0, sw - 1)
+                val c = src[sy * sw + sx]
+                if ((c ushr 24) != 0) pixels[yy * width + xx] = c
+            }
+        }
+    }
+
+    private fun drawText(text: String, x: Float, y: Float, color: Int) {
+        var cx = x.toInt()
+        val cy = y.toInt()
+        for (ch in text) {
+            val glyph = FONT[ch] ?: FONT[ch.uppercaseChar()]
+            if (glyph != null) {
+                for (row in glyph.indices) {
+                    val bits = glyph[row]
+                    for (col in 0 until 5) {
+                        if ((bits shr (4 - col)) and 1 == 1) {
+                            val px = cx + col
+                            val py = cy + row
+                            if (px in 0 until width && py in 0 until height) pixels[py * width + px] = color
+                        }
+                    }
+                }
+            }
+            cx += 6
+        }
+    }
+
+    private val hookByName = mapOf(
+        "objc_msgSend" to Hook.MSG_SEND,
+        "objc_msgSendSuper" to Hook.MSG_SEND_SUPER,
+        "objc_msgSendSuper2" to Hook.MSG_SEND_SUPER,
+        "objc_msgSend_stret" to Hook.MSG_SEND_STRET,
+        "objc_msgSendSuper_stret" to Hook.MSG_SEND_STRET,
+        "objc_msgSendSuper2_stret" to Hook.MSG_SEND_STRET,
+        "objc_storeStrong" to Hook.STORE_STRONG,
+        "objc_storeWeak" to Hook.STORE_STRONG,
+        "objc_retain" to Hook.RETAIN,
+        "objc_release" to Hook.RELEASE,
+        "objc_autorelease" to Hook.AUTORELEASE,
+        "objc_retainAutoreleasedReturnValue" to Hook.RETAIN_AUTO,
+        "objc_autoreleaseReturnValue" to Hook.AUTO_RETURN,
+        "objc_retainAutoreleaseReturnValue" to Hook.RETAIN,
+        "objc_unsafeClaimAutoreleasedReturnValue" to Hook.RETAIN_AUTO,
+        "UIApplicationMain" to Hook.UI_APP_MAIN,
+        "malloc" to Hook.MALLOC,
+        "free" to Hook.FREE,
+        "calloc" to Hook.CALLOC,
+        "memcpy" to Hook.MEMCPY,
+        "memset" to Hook.MEMSET,
+        "memmove" to Hook.MEMMOVE,
+        "memcmp" to Hook.MEMCMP,
+        "strlen" to Hook.STRLEN,
+        "strcmp" to Hook.STRCMP,
+        "strncmp" to Hook.STRCMP,
+        "strncpy" to Hook.STRNCPY,
+        "strcpy" to Hook.STRNCPY,
+        "printf" to Hook.PRINTF,
+        "NSLog" to Hook.NSLOG,
+        "exit" to Hook.EXIT,
+        "abort" to Hook.EXIT,
+        "bzero" to Hook.BZERO,
+        "objc_getClass" to Hook.GET_CLASS,
+        "objc_lookUpClass" to Hook.GET_CLASS,
+        "sel_registerName" to Hook.SEL_REG,
+        "sel_getName" to Hook.SEL_NAME,
+        "__stack_chk_fail" to Hook.STACK_FAIL
+    )
+
+    private class GuestClass(
+        val name: String,
+        val addr: Int,
+        val superPtr: Int,
+        val instanceSize: Int,
+        val methods: MutableMap<String, Int>,
+        val classMethods: MutableMap<String, Int>
+    )
+
+    private class ViewState {
+        var x = 0f
+        var y = 0f
+        var w = 0f
+        var h = 0f
+        var bg = 0
+        var hidden = false
+        var alpha = 1f
+        var text: String? = null
+        var textColor = 0xFFFFFFFF.toInt()
+        var image: IntArray? = null
+        var imageW = 0
+        var imageH = 0
+        val subviews = mutableListOf<Int>()
+    }
+
+    private class RasterRef(val w: Int, val h: Int, val pixels: IntArray)
+    private class Link(val target: Int, val sel: String, var active: Boolean, val obj: Int)
+    private class Timer(val target: Int, val sel: String, var left: Int, val every: Int, val repeats: Boolean)
+    private class GuestImp(val addr: Int) : Imp
+    private class HostImp(val fn: () -> Unit) : Imp
+    private interface Imp
+
+    companion object {
+        private val FONT: Map<Char, IntArray> = mapOf(
+            '0' to intArrayOf(14, 17, 17, 17, 14),
+            '1' to intArrayOf(4, 12, 4, 4, 14),
+            '2' to intArrayOf(14, 1, 14, 16, 14),
+            '3' to intArrayOf(14, 1, 6, 1, 14),
+            '4' to intArrayOf(18, 18, 31, 2, 2),
+            '5' to intArrayOf(31, 16, 14, 1, 14),
+            '6' to intArrayOf(14, 16, 30, 17, 14),
+            '7' to intArrayOf(31, 1, 2, 4, 4),
+            '8' to intArrayOf(14, 17, 14, 17, 14),
+            '9' to intArrayOf(14, 17, 15, 1, 14),
+            'A' to intArrayOf(14, 17, 31, 17, 17),
+            'B' to intArrayOf(30, 17, 30, 17, 30),
+            'C' to intArrayOf(14, 17, 16, 17, 14),
+            'D' to intArrayOf(30, 17, 17, 17, 30),
+            'E' to intArrayOf(31, 16, 28, 16, 31),
+            'F' to intArrayOf(31, 16, 28, 16, 16),
+            'G' to intArrayOf(14, 16, 23, 17, 14),
+            'H' to intArrayOf(17, 17, 31, 17, 17),
+            'I' to intArrayOf(14, 4, 4, 4, 14),
+            'M' to intArrayOf(17, 27, 21, 17, 17),
+            'U' to intArrayOf(17, 17, 17, 17, 14),
+            ' ' to intArrayOf(0, 0, 0, 0, 0)
+        )
+    }
+}

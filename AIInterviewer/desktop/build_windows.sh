@@ -27,8 +27,11 @@ import site
 EOF
 
 echo "==> Copying app files"
+ROOT_APP="$(cd "$DESK/.." && pwd)"
+cp "$ROOT_APP/claire.py" "$OUT/app/claire.py"
 cp "$DESK/interviewer_app.py" "$OUT/app/interviewer_app.py"
-cp "$DESK/assets/interviewer.png" "$OUT/app/assets/interviewer.png"
+cp "$ROOT_APP/assets/interviewer.png" "$OUT/app/assets/interviewer.png"
+# Also keep assets next to claire.py path resolution (HERE/assets)
 cp "$DESK/START.bat" "$OUT/START.bat"
 
 # CRLF line endings matter for cmd.exe

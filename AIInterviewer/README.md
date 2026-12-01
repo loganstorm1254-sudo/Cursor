@@ -1,44 +1,35 @@
-# Claire — AI Interviewer (Windows)
+# Claire — rude AI interviewer
 
-Desktop AI interviewer with a **face** and a **voice**, powered by the OpenAI API (ChatGPT + TTS + Whisper).
+Python script. Face + voice. Uses your OpenAI API key.
+
+## Run
+
+```bash
+cd AIInterviewer
+python claire.py
+```
+
+That’s it. Your browser opens. Paste an OpenAI key (`sk-...`) once, then **Start interview**.
+
+Optional:
+
+```bash
+# instead of pasting in the UI
+export OPENAI_API_KEY=sk-...
+python claire.py
+```
+
+Or put the key in `api_key.txt` next to `claire.py`.
+
+Needs **Python 3.9+** and internet. No pip packages.
 
 ## What you get
 
-- Portrait of Claire on screen (animated while she speaks)
-- Spoken interview questions via OpenAI text-to-speech
-- Push-to-talk answers transcribed with Whisper
-- ChatGPT-driven follow-ups and wrap-up feedback
-- Double-click **Windows `.exe`** pack (embedded Python, no install)
+- Claire’s face on screen (moves while she talks)
+- Rude / blunt interview questions via ChatGPT
+- Spoken voice (OpenAI TTS)
+- Hold-to-speak answers (Whisper) or type
 
-## Quick start (Windows)
+## Windows zip (optional)
 
-1. Download [`releases/AIInterviewer-Windows.zip`](../releases/AIInterviewer-Windows.zip).
-2. **Unzip the whole folder** (don’t run files from inside the zip window).
-3. Double-click **`START.bat`** (recommended) or `AIInterviewer.exe`.
-4. If SmartScreen appears: **More info → Run anyway**.
-5. Paste your OpenAI API key (`sk-...`) once — saved locally as `api_key.txt`.
-6. Click **Start interview**, then **Hold to speak** (or type).
-
-Leave the console window open while you interview. If it fails, open `claire_startup.log`.
-
-## Run from source (any OS)
-
-```bash
-cd AIInterviewer/desktop
-OPENAI_API_KEY=sk-... python3 interviewer_app.py
-```
-
-Browser opens to `http://127.0.0.1:8765/`.
-
-## Rebuild the Windows zip
-
-```bash
-./AIInterviewer/desktop/build_windows.sh
-```
-
-Requires `x86_64-w64-mingw32-gcc`, `wget`, `unzip`, and `zip`.
-
-## Privacy
-
-- The API key is stored only on your PC (`api_key.txt` next to the app, or `~/.ai-interviewer/api_key.txt`).
-- Audio and chat go to OpenAI over HTTPS. Nothing else is uploaded.
+If you still want the double-click pack: [`../releases/AIInterviewer-Windows.zip`](../releases/AIInterviewer-Windows.zip) → unzip → **`START.bat`**.

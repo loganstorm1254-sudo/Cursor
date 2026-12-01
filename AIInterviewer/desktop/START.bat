@@ -16,8 +16,8 @@ if not exist "%~dp0python\python.exe" (
   exit /b 1
 )
 
-if not exist "%~dp0app\interviewer_app.py" (
-  echo ERROR: app\interviewer_app.py not found.
+if not exist "%~dp0app\claire.py" (
+  echo ERROR: app\claire.py not found.
   echo Unzip the WHOLE folder, then run this file again.
   echo.
   pause
@@ -32,7 +32,7 @@ echo Starting... your browser should open automatically.
 echo Leave this window open while you interview.
 echo.
 
-"%~dp0python\python.exe" -u "%~dp0app\interviewer_app.py"
+"%~dp0python\python.exe" -u "%~dp0app\claire.py"
 set ERR=%ERRORLEVEL%
 
 if not "%ERR%"=="0" (

@@ -74,12 +74,14 @@ int main(void) {
     log_line(exePath);
 
     _snprintf(python, MAX_PATH, "%s\\python\\python.exe", g_root);
-    _snprintf(script, MAX_PATH, "%s\\app\\interviewer_app.py", g_root);
+    _snprintf(script, MAX_PATH, "%s\\app\\claire.py", g_root);
+    if (GetFileAttributesA(script) == INVALID_FILE_ATTRIBUTES)
+        _snprintf(script, MAX_PATH, "%s\\app\\interviewer_app.py", g_root);
 
     if (GetFileAttributesA(python) == INVALID_FILE_ATTRIBUTES)
         die("Missing python\\python.exe.\n\nUnzip the WHOLE AIInterviewer-Windows folder first.\nDo not run the .exe from inside the .zip window.");
     if (GetFileAttributesA(script) == INVALID_FILE_ATTRIBUTES)
-        die("Missing app\\interviewer_app.py.\n\nUnzip the WHOLE folder, then run START.bat or AIInterviewer.exe.");
+        die("Missing app\\claire.py.\n\nUnzip the WHOLE folder, then run START.bat or AIInterviewer.exe.");
 
     if (!SetCurrentDirectoryA(g_root))
         die("Could not set working directory to the install folder.");

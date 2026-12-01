@@ -23,6 +23,29 @@ Project: [`NovaAI/`](NovaAI/) · Ready APK: [`releases/NovaAI.apk`](releases/Nov
 1. Download [`releases/NovaAI-Windows.zip`](releases/NovaAI-Windows.zip) and unzip.
 2. Double-click **`NovaAI.exe`** (browser opens the chat).
 3. Unlock with `sk-nova-m00ny4xe`. First run downloads the model (~11 MB).
+## Ultra Demo Mode (Galaxy S23 Ultra)
+
+Force Android **System UI Demo Mode** even when other apps say the device isn’t compatible.
+
+APK: [`releases/UltraDemoMode.apk`](releases/UltraDemoMode.apk) · project: [`DemoMode/`](DemoMode/)
+
+```bash
+adb shell pm grant com.ultrademo.mode android.permission.WRITE_SECURE_SETTINGS
+```
+
+Then open the app → **Enter Demo Mode**.
+
+## Claire — rude AI interviewer (Python)
+
+```bash
+cd AIInterviewer
+python claire.py
+```
+
+Paste your OpenAI key in the browser UI → **Start interview**. Face moves, she talks, she’s rude.
+
+Project: [`AIInterviewer/`](AIInterviewer/) · optional Windows zip: [`releases/AIInterviewer-Windows.zip`](releases/AIInterviewer-Windows.zip)
+
 ## Notify apps (Android, Bluetooth)
 
 Two apps that send phone notifications over **Bluetooth** — no Wi‑Fi, data, hotspot, or IPs.

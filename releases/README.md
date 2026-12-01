@@ -45,10 +45,12 @@
 
 ### Claire — AI Interviewer (Windows)
 
-1. Download [`AIInterviewer-Windows.zip`](AIInterviewer-Windows.zip) and unzip (keep the folder together).
-2. Double-click **`AIInterviewer.exe`**.
-3. Paste your **OpenAI API key** once → **Start interview**.
-4. Hold **Hold to speak** to answer with your mic (or type). Leave the console open while you interview.
+1. Download [`AIInterviewer-Windows.zip`](AIInterviewer-Windows.zip) and **unzip the whole folder**.
+2. Double-click **`START.bat`** (recommended) or `AIInterviewer.exe`.
+3. If SmartScreen appears: **More info → Run anyway**.
+4. Paste your **OpenAI API key** once → **Start interview**.
+5. Hold **Hold to speak** (or type). Leave the console open while you interview.
+6. If it still fails, open `claire_startup.log` in the unzipped folder.
 
 ### Reel (Wi‑Fi movies from D:\Movies)
 

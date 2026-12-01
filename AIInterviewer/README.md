@@ -12,12 +12,14 @@ Desktop AI interviewer with a **face** and a **voice**, powered by the OpenAI AP
 
 ## Quick start (Windows)
 
-1. Download [`releases/AIInterviewer-Windows.zip`](../releases/AIInterviewer-Windows.zip) and unzip.
-2. Double-click **`AIInterviewer.exe`**.
-3. Paste your OpenAI API key (`sk-...`) once — saved locally as `api_key.txt`.
-4. Click **Start interview**, then **Hold to speak** (or type).
+1. Download [`releases/AIInterviewer-Windows.zip`](../releases/AIInterviewer-Windows.zip).
+2. **Unzip the whole folder** (don’t run files from inside the zip window).
+3. Double-click **`START.bat`** (recommended) or `AIInterviewer.exe`.
+4. If SmartScreen appears: **More info → Run anyway**.
+5. Paste your OpenAI API key (`sk-...`) once — saved locally as `api_key.txt`.
+6. Click **Start interview**, then **Hold to speak** (or type).
 
-Leave the console window open while you interview.
+Leave the console window open while you interview. If it fails, open `claire_startup.log`.
 
 ## Run from source (any OS)
 

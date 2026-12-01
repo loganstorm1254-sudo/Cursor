@@ -10,6 +10,8 @@ import json
 import mimetypes
 import os
 import secrets
+import socket
+import subprocess
 import sys
 import threading
 import traceback
@@ -852,13 +854,71 @@ def _extract_file(body: bytes, boundary: bytes, field: bytes) -> tuple[bytes | N
     return None, None, None
 
 
+def open_browser(url: str) -> None:
+    """Best-effort browser open on Windows (webbrowser alone often fails in packs)."""
+    if sys.platform == "win32":
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return
+        except OSError:
+            pass
+        try:
+            subprocess.Popen(
+                ["cmd", "/c", "start", "", url],
+                close_fds=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return
+        except OSError:
+            pass
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
+def pick_port(host: str, start: int = 8765) -> int:
+    env = os.environ.get("INTERVIEWER_PORT")
+    if env:
+        return int(env)
+    for port in range(start, start + 30):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, port))
+                return port
+            except OSError:
+                continue
+    raise RuntimeError("No free local port found (tried 8765–8794).")
+
+
+def write_startup_log(message: str) -> None:
+    for path in (HERE.parent / "claire_startup.log", HERE / "claire_startup.log"):
+        try:
+            with path.open("a", encoding="utf-8") as f:
+                f.write(message.rstrip() + "\n")
+            return
+        except OSError:
+            continue
+
+
+def pause_if_windows() -> None:
+    if sys.platform == "win32":
+        try:
+            input("\nPress Enter to close...")
+        except EOFError:
+            pass
+
+
 def main() -> None:
+    write_startup_log("interviewer_app starting")
     STATE["api_key"] = load_api_key()
     if not FACE_PATH.is_file():
         print("WARNING: interviewer face missing at", FACE_PATH)
+        write_startup_log(f"WARNING missing face: {FACE_PATH}")
 
     host = "127.0.0.1"
-    port = int(os.environ.get("INTERVIEWER_PORT") or 8765)
+    port = pick_port(host)
     httpd = ThreadingHTTPServer((host, port), Handler)
     url = f"http://{host}:{port}/"
     print("=" * 56)
@@ -866,7 +926,9 @@ def main() -> None:
     print(f"  Open {url}")
     print("  Leave this window open. Close it to quit.")
     print("=" * 56)
-    threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    write_startup_log(f"listening on {url}")
+    threading.Timer(0.4, lambda: open_browser(url)).start()
+    threading.Timer(1.5, lambda: open_browser(url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -876,4 +938,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        write_startup_log(traceback.format_exc())
+        print("\nClaire failed to start. See claire_startup.log next to the app.")
+        pause_if_windows()
+        sys.exit(1)

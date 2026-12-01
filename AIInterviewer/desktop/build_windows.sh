@@ -29,24 +29,46 @@ EOF
 echo "==> Copying app files"
 cp "$DESK/interviewer_app.py" "$OUT/app/interviewer_app.py"
 cp "$DESK/assets/interviewer.png" "$OUT/app/assets/interviewer.png"
+cp "$DESK/START.bat" "$OUT/START.bat"
+
+# CRLF line endings matter for cmd.exe
+if command -v unix2dos >/dev/null 2>&1; then
+  unix2dos -q "$OUT/START.bat" || true
+else
+  python3 - "$OUT/START.bat" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_bytes(p.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+PY
+fi
 
 cat > "$OUT/README.txt" <<'EOF'
 Claire — AI Interviewer for Windows
 ===================================
 
-1. Unzip this folder anywhere (keep the files together).
-2. Double-click AIInterviewer.exe
-3. Your browser opens Claire's interview room.
-4. Paste your OpenAI API key (sk-...) once — it is saved as api_key.txt next to the app.
-5. Click Start interview. Hold "Hold to speak" to answer with your mic (or type).
+IMPORTANT: Unzip the WHOLE folder first. Do not run files from inside the .zip.
+
+1. Unzip AIInterviewer-Windows.zip to Desktop (or anywhere).
+2. Open the unzipped folder.
+3. Double-click START.bat   (recommended — most reliable)
+   or AIInterviewer.exe
+
+If Windows says "Windows protected your PC":
+  → click "More info" → "Run anyway"
+
+4. Your browser opens Claire's interview room.
+5. Paste your OpenAI API key (sk-...) once — saved as api_key.txt next to the app.
+6. Click Start interview. Hold "Hold to speak" (or type).
 
 Leave the black console window open while you interview. Close it to quit.
 
-Needs internet for ChatGPT chat, voice (TTS), and Whisper listening.
+If nothing opens, check claire_startup.log in this folder.
+
+Needs internet for ChatGPT, voice (TTS), and Whisper listening.
 EOF
 
 # Never ship secrets in the zip.
-rm -f "$OUT/api_key.txt" "$OUT/app/api_key.txt"
+rm -f "$OUT/api_key.txt" "$OUT/app/api_key.txt" "$OUT/claire_startup.log"
 
 echo "==> Zipping"
 (cd "$ROOT/releases" && zip -qr AIInterviewer-Windows.zip AIInterviewer-Windows)

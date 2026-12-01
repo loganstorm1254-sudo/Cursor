@@ -30,8 +30,9 @@ Job-interview practice with an on-screen face and spoken questions. Uses your
 
 Project: [`AIInterviewer/`](AIInterviewer/) · Windows pack: [`releases/AIInterviewer-Windows.zip`](releases/AIInterviewer-Windows.zip)
 
-1. Unzip → double-click **`AIInterviewer.exe`**.
+1. Unzip the whole folder → double-click **`START.bat`** (or `AIInterviewer.exe`).
 2. Paste your OpenAI key once → **Start interview** → hold mic to answer.
+3. If Windows blocks it: **More info → Run anyway**.
 
 ## Notify apps (Android, Bluetooth)
 

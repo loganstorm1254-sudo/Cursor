@@ -8,6 +8,7 @@
 | [`Walkie.apk`](Walkie.apk) | **Walkie-talkie** — install on any number of phones, works over internet on any network |
 | [`NovaAI.apk`](NovaAI.apk) | **Nova AI** — your own AI trained from scratch + Wikipedia lookups, unlocks with your master API key |
 | [`NovaAI-Windows.zip`](NovaAI-Windows.zip) | **Nova AI for Windows** — unzip, double-click `NovaAI.exe`, chat in your browser |
+| [`AIInterviewer-Windows.zip`](AIInterviewer-Windows.zip) | **Claire AI Interviewer** — face + voice interview coach (OpenAI). Unzip, double-click `AIInterviewer.exe` |
 | [`Reel-Windows.zip`](Reel-Windows.zip) | **Reel** — Wi‑Fi movie stream from `D:\Movies` (MKV/MP4). Unzip, double-click `Reel.bat` |
 
 ## Install on Samsung
@@ -41,6 +42,13 @@
 2. Double-click **`NovaAI.exe`**.
 3. Your browser opens the chat page. Unlock with `sk-nova-m00ny4xe` (or the long key in `MASTER_KEY.txt`).
 4. First run downloads the model (~11 MB); after that it works offline. Leave the console window open while you chat.
+
+### Claire — AI Interviewer (Windows)
+
+1. Download [`AIInterviewer-Windows.zip`](AIInterviewer-Windows.zip) and unzip (keep the folder together).
+2. Double-click **`AIInterviewer.exe`**.
+3. Paste your **OpenAI API key** once → **Start interview**.
+4. Hold **Hold to speak** to answer with your mic (or type). Leave the console open while you interview.
 
 ### Reel (Wi‑Fi movies from D:\Movies)
 

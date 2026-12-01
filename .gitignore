@@ -36,3 +36,9 @@ NovaAI/training/hf_extra.txt
 # Windows desktop build scratch / unpacked bundle (ship the .zip only)
 NovaAI/desktop/_build/
 releases/NovaAI-Windows/
+AIInterviewer/desktop/_build/
+releases/AIInterviewer-Windows/
+
+# Local OpenAI keys — never commit
+**/api_key.txt
+.env.local

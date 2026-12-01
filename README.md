@@ -23,6 +23,16 @@ Project: [`NovaAI/`](NovaAI/) · Ready APK: [`releases/NovaAI.apk`](releases/Nov
 1. Download [`releases/NovaAI-Windows.zip`](releases/NovaAI-Windows.zip) and unzip.
 2. Double-click **`NovaAI.exe`** (browser opens the chat).
 3. Unlock with `sk-nova-m00ny4xe`. First run downloads the model (~11 MB).
+## Claire — AI Interviewer (Windows, face + voice)
+
+Job-interview practice with an on-screen face and spoken questions. Uses your
+**OpenAI API key** for ChatGPT, TTS voice, and Whisper listening.
+
+Project: [`AIInterviewer/`](AIInterviewer/) · Windows pack: [`releases/AIInterviewer-Windows.zip`](releases/AIInterviewer-Windows.zip)
+
+1. Unzip → double-click **`AIInterviewer.exe`**.
+2. Paste your OpenAI key once → **Start interview** → hold mic to answer.
+
 ## Notify apps (Android, Bluetooth)
 
 Two apps that send phone notifications over **Bluetooth** — no Wi‑Fi, data, hotspot, or IPs.

@@ -23,6 +23,18 @@ Project: [`NovaAI/`](NovaAI/) · Ready APK: [`releases/NovaAI.apk`](releases/Nov
 1. Download [`releases/NovaAI-Windows.zip`](releases/NovaAI-Windows.zip) and unzip.
 2. Double-click **`NovaAI.exe`** (browser opens the chat).
 3. Unlock with `sk-nova-m00ny4xe`. First run downloads the model (~11 MB).
+## Ultra Demo Mode (Galaxy S23 Ultra)
+
+Force Android **System UI Demo Mode** even when other apps say the device isn’t compatible.
+
+APK: [`releases/UltraDemoMode.apk`](releases/UltraDemoMode.apk) · project: [`DemoMode/`](DemoMode/)
+
+```bash
+adb shell pm grant com.ultrademo.mode android.permission.WRITE_SECURE_SETTINGS
+```
+
+Then open the app → **Enter Demo Mode**.
+
 ## Claire — rude AI interviewer (Python)
 
 ```bash

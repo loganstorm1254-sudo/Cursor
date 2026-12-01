@@ -8,6 +8,9 @@ venv/
 .gradle/
 **/build/
 local.properties
+**/local.properties
+DemoMode/local.properties
+
 *.iml
 .idea/
 .cxx/

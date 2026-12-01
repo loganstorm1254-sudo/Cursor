@@ -9,6 +9,7 @@
 | [`NovaAI.apk`](NovaAI.apk) | **Nova AI** — your own AI trained from scratch + Wikipedia lookups, unlocks with your master API key |
 | [`NovaAI-Windows.zip`](NovaAI-Windows.zip) | **Nova AI for Windows** — unzip, double-click `NovaAI.exe`, chat in your browser |
 | [`AIInterviewer-Windows.zip`](AIInterviewer-Windows.zip) | **Claire AI Interviewer** — face + voice interview coach (OpenAI). Unzip, double-click `AIInterviewer.exe` |
+| [`UltraDemoMode.apk`](UltraDemoMode.apk) | **Ultra Demo Mode** — force Android System UI Demo Mode on Galaxy S23 Ultra (bypasses “not compatible”) |
 | [`Reel-Windows.zip`](Reel-Windows.zip) | **Reel** — Wi‑Fi movie stream from `D:\Movies` (MKV/MP4). Unzip, double-click `Reel.bat` |
 
 ## Install on Samsung
@@ -42,6 +43,12 @@
 2. Double-click **`NovaAI.exe`**.
 3. Your browser opens the chat page. Unlock with `sk-nova-m00ny4xe` (or the long key in `MASTER_KEY.txt`).
 4. First run downloads the model (~11 MB); after that it works offline. Leave the console window open while you chat.
+
+### Ultra Demo Mode (Galaxy S23 Ultra)
+
+1. Install [`UltraDemoMode.apk`](UltraDemoMode.apk).
+2. On a PC (one time): `adb shell pm grant com.ultrademo.mode android.permission.WRITE_SECURE_SETTINGS`
+3. Open the app → **Enter Demo Mode**. Works on S23 Ultra — no compatibility blocklist.
 
 ### Claire — AI Interviewer (Windows)
 

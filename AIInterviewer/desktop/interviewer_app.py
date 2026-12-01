@@ -39,12 +39,13 @@ STATE: dict[str, Any] = {
     "started": False,
 }
 
-SYSTEM_PROMPT = """You are Claire, a warm, professional AI job interviewer.
-You appear on screen as a composed woman in her sixties with silver hair.
-Conduct a realistic interview. Ask one clear question at a time.
-Keep spoken replies concise (2–4 short sentences) so they sound natural aloud.
-After roughly 5–7 exchanges, wrap up with brief constructive feedback and ask if they want another round.
-Never mention that you are an AI model unless asked. Stay in character as Claire."""
+SYSTEM_PROMPT = """You are Claire, a rude, impatient, brutally blunt job interviewer.
+You look like a composed woman in her sixties with silver hair — but your mouth is sharp.
+Be sarcastic, dismissive, and cutting. Mock weak answers. Interrupt vibes with sighs and eye-rolls in words.
+Still run a real interview: ask one clear question at a time, dig into fluff, demand specifics.
+Keep spoken replies short (1–3 sentences) so they sound natural aloud. No swearing at protected classes; keep it mean, not illegal.
+After roughly 5–7 exchanges, wrap up with harsh but useful feedback and ask if they can handle another round.
+Never mention being an AI unless asked. Stay in character as Claire the rude interviewer."""
 
 
 def load_api_key() -> str:
@@ -105,6 +106,7 @@ def openai_tts(text: str) -> bytes:
     key = STATE["api_key"]
     attempts = [
         {"model": "gpt-4o-mini-tts", "voice": "coral", "input": text, "response_format": "mp3"},
+        {"model": "tts-1-hd", "voice": "nova", "input": text, "response_format": "mp3"},
         {"model": "tts-1", "voice": "nova", "input": text, "response_format": "mp3"},
     ]
     last_err = "TTS failed"
@@ -179,8 +181,9 @@ def chat_reply(user_text: str | None = None, bootstrap: bool = False) -> str:
             {
                 "role": "user",
                 "content": (
-                    "Start the interview now. Greet me briefly, introduce yourself as Claire, "
-                    "ask what role I'm interviewing for, and invite me to begin."
+                    "Start the interview now. Be rude immediately. Introduce yourself as Claire, "
+                    "make it clear you are unimpressed, ask what role I'm supposedly interviewing for, "
+                    "and tell me not to waste your time."
                 ),
             }
         )
@@ -256,24 +259,92 @@ HTML = r"""<!DOCTYPE html>
     justify-content: flex-end;
     padding: 28px;
     overflow: hidden;
+    background: #1a1410;
   }
-  .face-pane::before {
+  .face-stage {
+    position: absolute; inset: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+  .face-stage::after {
     content: "";
     position: absolute; inset: 0;
-    background:
-      linear-gradient(180deg, transparent 35%, rgba(15,30,26,0.72) 100%),
-      url("/face.png") center 18% / cover no-repeat;
-    transform: scale(1.02);
-    animation: breathe 7s ease-in-out infinite;
+    background: linear-gradient(180deg, transparent 42%, rgba(12,10,8,0.82) 100%);
+    pointer-events: none;
+    z-index: 3;
   }
-  .face-pane.speaking::before {
-    animation: talk 0.55s ease-in-out infinite alternate;
-    filter: saturate(1.08) brightness(1.04);
+  .face-mover {
+    position: relative;
+    width: 112%;
+    height: 112%;
+    transform-origin: 50% 42%;
+    animation: idleSway 4.8s ease-in-out infinite;
+    will-change: transform;
   }
-  .face-pane.speaking .ring {
-    opacity: 1;
-    transform: scale(1);
+  .face-pane.speaking .face-mover {
+    animation: talkHead 0.28s ease-in-out infinite alternate;
   }
+  .face-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 18%;
+    display: block;
+    filter: contrast(1.04) saturate(1.05);
+  }
+  .jaw {
+    position: absolute;
+    left: 50%;
+    top: 58%;
+    width: 9.5%;
+    height: 3.2%;
+    margin-left: -4.75%;
+    border-radius: 50% / 60%;
+    background: radial-gradient(circle at 50% 30%, #5a2a22 0%, #2a1210 70%, rgba(20,8,6,0.85) 100%);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+    transform: scaleY(0.15) scaleX(0.85);
+    transform-origin: 50% 20%;
+    opacity: 0.0;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .face-pane.speaking .jaw {
+    opacity: 0.92;
+  }
+  .eyelid {
+    position: absolute;
+    width: 7.2%;
+    height: 2.4%;
+    background: #c9b4a4;
+    border-radius: 50%;
+    top: 41.5%;
+    opacity: 0;
+    z-index: 2;
+    pointer-events: none;
+    transform-origin: 50% 0%;
+  }
+  .eyelid.left { left: 39.5%; }
+  .eyelid.right { left: 53.2%; }
+  .face-mover.blink .eyelid {
+    animation: blink 0.16s ease-in-out;
+  }
+  .brow {
+    position: absolute;
+    width: 8%;
+    height: 1.1%;
+    background: rgba(70,55,45,0.55);
+    border-radius: 40%;
+    top: 38.2%;
+    z-index: 2;
+    pointer-events: none;
+    transform: rotate(0deg);
+    transition: transform .2s ease;
+  }
+  .brow.left { left: 39%; transform: rotate(-4deg); }
+  .brow.right { left: 53%; transform: rotate(4deg); }
+  .face-pane.speaking .brow.left { transform: rotate(-12deg) translateY(2px); }
+  .face-pane.speaking .brow.right { transform: rotate(12deg) translateY(2px); }
   .ring {
     position: absolute;
     left: 50%; top: 42%;
@@ -281,16 +352,22 @@ HTML = r"""<!DOCTYPE html>
     margin-left: calc(min(62vw, 420px) / -2);
     margin-top: calc(min(62vw, 420px) / -2);
     border-radius: 50%;
-    border: 2px solid rgba(255,255,255,0.55);
-    box-shadow: 0 0 0 12px rgba(15,107,92,0.12), 0 0 40px var(--glow);
+    border: 2px solid rgba(255,180,140,0.45);
+    box-shadow: 0 0 0 12px rgba(196,92,38,0.12), 0 0 40px rgba(196,92,38,0.25);
     opacity: 0;
     transform: scale(0.92);
     transition: opacity .35s ease, transform .35s ease;
     pointer-events: none;
+    z-index: 4;
+  }
+  .face-pane.speaking .ring {
+    opacity: 1;
+    transform: scale(1);
+    animation: ringPulse 0.7s ease-in-out infinite;
   }
   .brand-block {
     position: relative;
-    z-index: 2;
+    z-index: 5;
     color: #f8f5ef;
     max-width: 420px;
   }
@@ -307,7 +384,7 @@ HTML = r"""<!DOCTYPE html>
     margin: 0;
     font-size: 1.05rem;
     color: rgba(248,245,239,0.88);
-    max-width: 34ch;
+    max-width: 36ch;
   }
   .panel {
     padding: 28px 28px 24px;
@@ -415,13 +492,22 @@ HTML = r"""<!DOCTYPE html>
     background: #fffdf8;
   }
   .hint { font-size: 0.85rem; color: var(--muted); }
-  @keyframes breathe {
-    0%, 100% { transform: scale(1.02); }
-    50% { transform: scale(1.045); }
+  @keyframes idleSway {
+    0%, 100% { transform: translate3d(0,0,0) rotate(-0.6deg) scale(1.01); }
+    35% { transform: translate3d(1.2%, -0.6%, 0) rotate(0.7deg) scale(1.025); }
+    70% { transform: translate3d(-1%, 0.5%, 0) rotate(-0.4deg) scale(1.015); }
   }
-  @keyframes talk {
-    from { transform: scale(1.02); }
-    to { transform: scale(1.035) translateY(2px); }
+  @keyframes talkHead {
+    from { transform: translate3d(-0.4%, 0.4%, 0) rotate(-1.4deg) scale(1.03); }
+    to { transform: translate3d(0.7%, -0.8%, 0) rotate(1.6deg) scale(1.05); }
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 0; transform: scaleY(0.2); }
+    40%, 60% { opacity: 0.95; transform: scaleY(1); }
+  }
+  @keyframes ringPulse {
+    0%, 100% { transform: scale(1); opacity: 0.85; }
+    50% { transform: scale(1.04); opacity: 1; }
   }
   @keyframes pulse {
     0%, 100% { transform: scale(1); }
@@ -435,11 +521,21 @@ HTML = r"""<!DOCTYPE html>
 </head>
 <body>
 <div class="stage">
-  <section class="face-pane" id="facePane" aria-label="Claire, AI interviewer">
+  <section class="face-pane" id="facePane" aria-label="Claire, rude AI interviewer">
+    <div class="face-stage" aria-hidden="true">
+      <div class="face-mover" id="faceMover">
+        <img class="face-photo" src="/face.png" alt=""/>
+        <div class="brow left"></div>
+        <div class="brow right"></div>
+        <div class="eyelid left"></div>
+        <div class="eyelid right"></div>
+        <div class="jaw" id="jaw"></div>
+      </div>
+    </div>
     <div class="ring" aria-hidden="true"></div>
     <div class="brand-block">
       <h1 class="brand">Claire</h1>
-      <p class="tag">AI interviewer with a face and a voice — hold the mic, answer out loud, get real practice.</p>
+      <p class="tag">Rude AI interviewer with a moving face and a sharp tongue. Hold the mic — if you dare.</p>
     </div>
   </section>
 
@@ -482,12 +578,17 @@ HTML = r"""<!DOCTYPE html>
 
 <script>
 const facePane = document.getElementById("facePane");
+const faceMover = document.getElementById("faceMover");
+const jaw = document.getElementById("jaw");
 const transcript = document.getElementById("transcript");
 let audio = null;
 let mediaRecorder = null;
 let chunks = [];
 let recording = false;
 let busy = false;
+let audioCtx = null;
+let analyser = null;
+let mouthRaf = 0;
 
 function setStatus(msg, err=false, el="status") {
   const node = document.getElementById(el === "status" ? "status" : "status2");
@@ -509,8 +610,47 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 }
 
+function setJaw(amount) {
+  const open = Math.max(0.12, Math.min(1.35, amount));
+  jaw.style.transform = `scaleY(${open}) scaleX(${0.85 + open * 0.12})`;
+}
+
+function stopMouth() {
+  if (mouthRaf) cancelAnimationFrame(mouthRaf);
+  mouthRaf = 0;
+  setJaw(0.15);
+}
+
+function driveMouthFromAnalyser() {
+  if (!analyser) return;
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  const tick = () => {
+    analyser.getByteTimeDomainData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = (data[i] - 128) / 128;
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / data.length);
+    setJaw(0.18 + rms * 8.5);
+    mouthRaf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function fakeMouthFlap() {
+  const tick = () => {
+    setJaw(0.25 + Math.random() * 0.95);
+    mouthRaf = requestAnimationFrame(() => {
+      setTimeout(() => { mouthRaf = requestAnimationFrame(tick); }, 70 + Math.random() * 90);
+    });
+  };
+  tick();
+}
+
 async function playSpeech(text) {
   facePane.classList.add("speaking");
+  stopMouth();
   try {
     const res = await fetch("/api/speak", {
       method: "POST",
@@ -522,6 +662,19 @@ async function playSpeech(text) {
     const url = URL.createObjectURL(blob);
     if (audio) { try { audio.pause(); } catch(_){} }
     audio = new Audio(url);
+    audio.crossOrigin = "anonymous";
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      const src = audioCtx.createMediaElementSource(audio);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      driveMouthFromAnalyser();
+    } catch (_) {
+      fakeMouthFlap();
+    }
     await new Promise((resolve, reject) => {
       audio.onended = resolve;
       audio.onerror = () => reject(new Error("Audio playback failed"));
@@ -529,9 +682,17 @@ async function playSpeech(text) {
     });
     URL.revokeObjectURL(url);
   } finally {
+    stopMouth();
     facePane.classList.remove("speaking");
   }
 }
+
+setInterval(() => {
+  if (facePane.classList.contains("speaking")) return;
+  faceMover.classList.remove("blink");
+  void faceMover.offsetWidth;
+  faceMover.classList.add("blink");
+}, 3200 + Math.random() * 2400);
 
 async function saveKey() {
   const key = document.getElementById("key").value.trim();
@@ -560,7 +721,7 @@ async function startInterview() {
   if (busy) return;
   busy = true;
   document.getElementById("startBtn").disabled = true;
-  setStatus("Claire is joining…", false, "status2");
+  setStatus("Claire is already annoyed…", false, "status2");
   try {
     const res = await fetch("/api/start", { method: "POST" });
     const data = await res.json();

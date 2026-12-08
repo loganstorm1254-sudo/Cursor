@@ -65,6 +65,23 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 
 ---
 
+## QuietOS — Vector CFW (ignore faults 898 & 899)
+
+Custom Anki Vector firmware based on WireOS that **stops errors 898 / 899**
+(`SPINE_SELECT_TIMEOUT` / `NO_BODY`), plus Digital Dream Labs
+[vector-web-setup](https://github.com/digital-dream-labs/vector-web-setup)
+packaged for flashing OTAs.
+
+Project: [`VectorCFW/`](VectorCFW/) · Docs: [`VectorCFW/README.md`](VectorCFW/README.md)
+
+```bash
+cd VectorCFW
+./scripts/setup-websetup.sh      # DDL configure + ota-sync
+./scripts/build-ota.sh -v 898899 # Docker; writes out/quietos-*.ota
+./scripts/setup-websetup.sh --add-quietos-ota
+./scripts/serve-websetup.sh      # Chrome → http://localhost:8000/
+```
+
 ## `bot3.py` — Nova on Discord (your own AI as a bot)
 
 The **same from-scratch neural network** as the Android app, running as a

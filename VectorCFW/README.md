@@ -89,6 +89,14 @@ Requirements (from WireOS): Linux x86_64, Docker usable as your user,
 Flash with web setup: recovery mode (hold backpack button ~15s on charger) →
 Chrome → localhost:8000 → select QuietOS OTA.
 
+## Built artifact (this workspace)
+
+After a successful pack, the flashable image is:
+
+`VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
+
+It is gitignored (too large for GitHub). Rebuild anytime with the scripts above.
+
 ## Unlock / base firmware
 
 QuietOS OTAs are **dev**-signed WireOS images. Your Vector must already be

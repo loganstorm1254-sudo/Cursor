@@ -54,11 +54,11 @@ if [[ "$ADD_QUIETOS" -eq 1 ]]; then
     echo "No QuietOS OTA at $OUT/quietos-latest.ota — run ./scripts/build-ota.sh first"
     exit 1
   fi
-  REAL="$(readlink -f "$OUT/quietos-latest.ota")"
+  REAL="$OUT/quietos-latest.ota"
+  if [[ -L "$REAL" ]]; then REAL="$(readlink -f "$REAL")"; fi
   mkdir -p "$WEB/site/firmware/quietos"
   cp -f "$REAL" "$WEB/site/firmware/quietos/quietos-latest.ota"
-  # Also publish via a tiny static URL path the robot can pull during OTA
-  # by adding inventory entry pointing at the served firmware folder.
+  ls -lh "$WEB/site/firmware/quietos/quietos-latest.ota"
   HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
   [[ -z "$HOST_IP" ]] && HOST_IP="127.0.0.1"
   # /static maps to site/, so firmware is under /static/firmware/...

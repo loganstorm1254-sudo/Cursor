@@ -1,9 +1,8 @@
 {
   "prod": [
     {
-      "url": " http://ota.global.anki-services.com/vic/prod/full/latest.ota",
-      "name": "latest.ota",
-      "checksum": "e01e49e7183f6e0b279d875bcd6c0e39daea0ba6a418330ed3f7d14aeb850434"
+      "url": "https://github.com/GooeyChickenman/victor/raw/master/firmware/prod/1.6.0.3331.ota",
+      "name": "1.6.0.3331.ota"
     }
   ],
   "quietos": [

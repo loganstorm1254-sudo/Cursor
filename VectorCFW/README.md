@@ -1,0 +1,115 @@
+# QuietOS — Vector CFW that kills faults 898 & 899
+
+**QuietOS** is a WireOS-based custom firmware for Anki / DDL Vector that
+**completely ignores and stops** face errors:
+
+| Code | Name | Meaning |
+|------|------|---------|
+| **898** | `SPINE_SELECT_TIMEOUT` | Head↔body spine UART select timeout |
+| **899** | `NO_BODY` | No / invalid syscon (body board) response |
+
+Stock firmware paints these on the face and often leaves the bot stuck.
+QuietOS:
+
+1. Drops 898/899 in `DisplayFaultCode` (never written to `/run/fault_code`)
+2. Makes HAL keep retrying spine I/O instead of hard-failing
+3. Falls back to stub body data instead of raising `NO_BODY`
+4. Makes `vic-faultCodeDisplay`, rescue face draw, cloud face-error writer,
+   and `vic-on-exit` no-op those codes if they somehow still appear
+
+> **Hardware note:** if the head↔body cable is actually disconnected, motors
+> and body sensors still cannot work. QuietOS stops the *error screen /
+> reboot loop* so the bot stays alive for recovery, SSH, and OTA. Reseat the
+> spine cable if motion never returns.
+
+## What's in this folder
+
+```
+VectorCFW/
+  patches/0001-quietos-ignore-fault-898-899.patch   # source patch on WireOS victor
+  scripts/bootstrap-victor.sh                       # clone + apply patch
+  scripts/build-anki.sh                             # build /anki (needs Docker)
+  scripts/build-ota.sh                              # full QuietOS .ota (needs Docker)
+  scripts/setup-websetup.sh                         # DDL vector-web-setup per guide
+  scripts/serve-websetup.sh                         # start local web setup
+  websetup/                                         # vendored digital-dream-labs/vector-web-setup
+  out/                                              # built OTAs land here
+```
+
+## One-time: Vector Web Setup (DDL guide)
+
+Same flow as https://github.com/digital-dream-labs/vector-web-setup
+
+```bash
+cd VectorCFW
+./scripts/setup-websetup.sh          # npm install + configure + ota-sync
+./scripts/serve-websetup.sh          # http://localhost:8000/  (Chrome + BLE)
+```
+
+Chrome is required (Web Bluetooth). Pair Vector, then pick an OTA from the UI.
+
+After you build QuietOS, the setup script registers
+`out/quietos-latest.ota` (or a remote URL) with:
+
+```bash
+./scripts/setup-websetup.sh --add-quietos-ota
+```
+
+## Fast pack (inject /anki into existing WireOS OTA)
+
+After `./scripts/build-anki.sh` finishes:
+
+```bash
+./scripts/pack-ota-from-base.sh \
+  --base /path/to/wireos-dev.ota \
+  --anki "$QUIETOS_WORK/wire-os-victor/_build/staging/Release/anki" \
+  -v 3.0.1.898899d
+```
+
+(Exact `--anki` path may be `_build/staging/Release` — the script expects the tree that becomes `/anki` on the robot.)
+
+## Build QuietOS OTA
+
+Requirements (from WireOS): Linux x86_64, Docker usable as your user,
+~100 GB free for a full OTA, ~8+ GB RAM.
+
+```bash
+# 1) Clone WireOS victor + apply QuietOS patch
+./scripts/bootstrap-victor.sh
+
+# 2a) Fast path — build /anki only (deploy to an unlocked bot already on WireOS)
+./scripts/build-anki.sh
+
+# 2b) Full OTA (recommended for flashing via web setup / recovery)
+./scripts/build-ota.sh -v 898899
+# → VectorCFW/out/quietos-3.0.1.898899d.ota
+# → VectorCFW/out/quietos-latest.ota  (symlink)
+```
+
+Flash with web setup: recovery mode (hold backpack button ~15s on charger) →
+Chrome → localhost:8000 → select QuietOS OTA.
+
+## Built artifact (this workspace)
+
+After a successful pack, the flashable image is:
+
+`VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
+
+It is gitignored (too large for GitHub). Rebuild anytime with the scripts above.
+
+## Unlock / base firmware
+
+QuietOS OTAs are **dev**-signed WireOS images. Your Vector must already be
+unlocked (e.g. `unlock-prod` / OSKR). Production locked bots cannot install
+custom OTAs. Use https://websetup.froggitti.net/ or wire-pod if you still need
+to unlock.
+
+## Patch summary
+
+Applied on top of `os-vector/wire-os-victor` commit in `patches/BASE_COMMIT.txt`:
+
+- `faultCodes.h` — `ShouldIgnoreFaultCode()` + early return in `DisplayFaultCode`
+- `hal.cpp` — no 898 hard-stop; no 899 on missing body; stub body fallback
+- `faultCodeDisplay.cpp` / `miniFaceDisplay.cpp` — refuse to draw 898/899
+- `cloud/.../error.go` / `vic-on-exit` — refuse to enqueue 898/899
+- `faceInfoScreenManager.cpp` — brand as QuietOS

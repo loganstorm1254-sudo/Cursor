@@ -65,6 +65,12 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 
 ---
 
+## Isaac head — The Orville (ESP32 + screens, under £10)
+
+Physical desk-prop **Isaac** head: glowing circular eyes on OLEDs you already
+own, cardboard/foil shell for the metallic dome. Firmware + wiring + build
+steps in [`IsaacHead/`](IsaacHead/).
+
 ## `bot3.py` — Nova on Discord (your own AI as a bot)
 
 The **same from-scratch neural network** as the Android app, running as a

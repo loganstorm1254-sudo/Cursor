@@ -2,13 +2,23 @@
 
 ![Show reference](refs/isaac-reference.png)
 
-![Target prop look](refs/isaac-exact-concept.jpg)
+![Eyes only — phase 1](refs/isaac-eyes-only.jpg)
 
-Build the **head** so it reads as Isaac on camera: smooth charcoal dome,
-**solid cyan-blue circular eyes** (no pupils), ribbed bellows neck.
+![Full head target](refs/isaac-exact-concept.jpg)
 
-You already have: **ESP32**, **wires**, **screens**. Budget goes to finish
-materials that sell the silhouette.
+## Phase 1 — just the eyes (£0)
+
+Do this first. No dome yet.
+
+Isaac’s eyes are only **two solid cyan discs**. Firmware already draws
+that. With your ESP32 + screens you need:
+
+1. Wire the panels (table below).
+2. Flash `firmware/isaac_eyes/` (or `_single` for one screen).
+3. Black card with two circular holes over the rectangles.
+4. Baking parchment (frost) + blue sweet wrapper over each hole.
+
+That’s the whole show-accurate eye look. Head shell is phase 2.
 
 ## Exact visual checklist (from the still)
 
@@ -72,6 +82,8 @@ from the physical stack in front of each panel:
 Flash with Adafruit SSD1306 + GFX. Run `firmware/i2c_scanner/` if a panel
 stays black.
 
+## Phase 2 — head shell (after eyes look right)
+
 ## Build steps (head only)
 
 ### 1. Dome plug
@@ -112,8 +124,9 @@ solid blue discs + ribbed neck). Hero TV helmets use vacuum-formed clear face
 ```
 IsaacHead/
   README.md
-  refs/isaac-reference.png          # your show still
-  refs/isaac-exact-concept.jpg      # matched prop target
+  refs/isaac-reference.png          # show still
+  refs/isaac-eyes-only.jpg          # phase 1 target
+  refs/isaac-exact-concept.jpg      # full head target
   firmware/isaac_eyes/              # dual solid-disc eyes
   firmware/isaac_eyes_single/
   firmware/i2c_scanner/

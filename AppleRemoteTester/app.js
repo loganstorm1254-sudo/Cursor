@@ -345,10 +345,12 @@ listenBtn.addEventListener("click", () => {
   listenKeys = !listenKeys;
   listenBtn.setAttribute("aria-pressed", String(listenKeys));
   listenBtn.textContent = listenKeys ? "Listen for keys" : "Keys paused";
+  listenBtn.classList.toggle("primary", listenKeys);
+  listenBtn.classList.toggle("ghost", !listenKeys);
   setStatus(
     listenKeys
-      ? "Keyboard listening on — useful if the OS already maps the remote to arrows / media keys."
-      : "Keyboard listening paused. Receiver HID connection still works if connected.",
+      ? "Listening for keys from a Flirc-style USB IR dongle (Esc, arrows, Enter, media play)."
+      : "Keyboard listening paused. Use Connect raw HID only if you have a native IR HID receiver.",
   );
 });
 
@@ -378,14 +380,14 @@ window.addEventListener("keydown", onKeyDown);
 if (!("hid" in navigator)) {
   connectBtn.disabled = true;
   setStatus(
-    "This browser has no WebHID. Keep Listen for keys on and press Menu / circle / Play-Pause (Esc, arrows, Enter, media play).",
+    "Listening for keys. Plug in a USB IR dongle (Flirc), map the seven buttons, then press the remote.",
   );
 } else {
   restoreHid();
   navigator.hid.addEventListener("disconnect", (event) => {
     if (event.device === hidDevice) {
       hidDevice = null;
-      setStatus("Receiver disconnected. Click Connect receiver to pair again.");
+      setStatus("Raw HID receiver disconnected. Flirc key listening still works if Listen for keys is on.");
     }
   });
 }

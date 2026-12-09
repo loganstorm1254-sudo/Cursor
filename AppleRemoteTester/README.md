@@ -2,24 +2,22 @@
 
 Browser app for the **old aluminum / white Apple Remote**: Menu, the navigation circle (↑ ↓ ← → + center Select), and Play/Pause. Each press lights the pad and plays a short tone.
 
-## Hardware note
+## Important: PCs need a USB IR dongle
 
-These remotes are **infrared**, not Bluetooth. Your computer needs an IR path:
+That remote only speaks **infrared**. A normal PC has no IR sensor, so software alone cannot hear it.
 
-- Older Macs with a built-in IR window, or
-- A USB IR receiver that shows up as an HID device
+**Recommended setup:** plug in a **Flirc USB** (or any learnable USB IR receiver). Flirc turns each remote button into a keyboard key. Leave **Listen for keys** on in this app.
 
-Then open this app in Chrome/Edge → **Connect receiver** → point the remote and press buttons.
+| Remote button | Map Flirc to |
+|---------------|--------------|
+| Menu | `Esc` |
+| Up / Down / Left / Right | Arrow keys |
+| Select (center) | `Enter` |
+| Play / Pause | Media Play/Pause |
 
-If the OS already maps the remote to keyboard/media keys, leave **Listen for keys** on (Esc = Menu, arrows, Enter = Select, media play = Play/Pause).
+Then open this page and press the remote — tones + checklist update without WebHID.
 
-## Buttons covered
-
-| Button | On remote |
-|--------|-----------|
-| Menu | Top |
-| Up / Down / Left / Right / Select | Circle |
-| Play / Pause | Bottom |
+**Optional:** some USB IR receivers show up as raw HID. Use **Connect raw HID** in Chrome/Edge for those. Older Macs with a built-in IR window can use that path too.
 
 ## Run locally
 

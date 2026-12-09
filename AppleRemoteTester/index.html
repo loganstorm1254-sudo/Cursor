@@ -23,19 +23,40 @@
         </p>
       </header>
 
+      <section class="need-hw" aria-label="Hardware you need">
+        <p class="need-hw-title">Your PC can’t hear this remote by itself</p>
+        <p class="need-hw-copy">
+          The old Apple Remote only speaks infrared. With no built-in IR sensor,
+          plug in a cheap USB IR dongle that turns button presses into keyboard
+          keys — <strong>Flirc USB</strong> is the usual pick — then keep
+          <em>Listen for keys</em> on below.
+        </p>
+        <ol class="need-hw-steps">
+          <li>Plug in Flirc (or any learnable USB IR receiver).</li>
+          <li>
+            Map the seven buttons to keys:
+            <span class="mono">Esc</span>,
+            <span class="mono">↑ ↓ ← →</span>,
+            <span class="mono">Enter</span>,
+            <span class="mono">MediaPlayPause</span>.
+          </li>
+          <li>Open this page, leave Listen for keys on, press the remote.</li>
+        </ol>
+      </section>
+
       <section class="controls" aria-label="Connection">
-        <button type="button" id="connectBtn" class="btn primary">
-          Connect receiver
-        </button>
-        <button type="button" id="listenBtn" class="btn ghost" aria-pressed="true">
+        <button type="button" id="listenBtn" class="btn primary" aria-pressed="true">
           Listen for keys
         </button>
         <button type="button" id="muteBtn" class="btn ghost" aria-pressed="false">
           Sound on
         </button>
+        <button type="button" id="connectBtn" class="btn ghost">
+          Connect raw HID
+        </button>
         <p id="status" class="status" role="status">
-          Old remotes talk over IR. Point at a Mac IR window or a USB IR
-          dongle, then connect that receiver here (Chrome / Edge).
+          Listening for keyboard / media keys from a Flirc-style USB IR dongle.
+          Click the remote face to preview tones without hardware.
         </p>
       </section>
 

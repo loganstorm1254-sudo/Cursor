@@ -2,11 +2,15 @@
 
 Browser app for the **old aluminum / white Apple Remote**: Menu, the navigation circle (↑ ↓ ← → + center Select), and Play/Pause. Each press lights the pad and plays a short tone.
 
-## Important: PCs need a USB IR dongle
+## Important: PCs need a USB IR receiver
 
-That remote only speaks **infrared**. A normal PC has no IR sensor, so software alone cannot hear it.
+That remote only **sends** infrared. A normal PC has no IR sensor. Phone IR
+features (Huawei Mate / AI Life “IR blaster”) also only **send** — they can
+control a TV, but they cannot receive the Apple Remote.
 
-**Recommended setup:** plug in a **Flirc USB** (or any learnable USB IR receiver). Flirc turns each remote button into a keyboard key. Leave **Listen for keys** on in this app.
+**Recommended setup:** plug a **Flirc USB** (or any learnable USB IR receiver)
+into the PC. Flirc turns each remote button into a keyboard key. Leave
+**Listen for keys** on in this app.
 
 | Remote button | Map Flirc to |
 |---------------|--------------|

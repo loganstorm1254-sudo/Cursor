@@ -1,5 +1,7 @@
 # Isaac head (The Orville) — ESP32, under £10
 
+![Concept: DIY Isaac desk head](refs/isaac-head-concept.jpg)
+
 Desk / bust **head build** of Kaylon officer Isaac. Start with the
 eyes on screens you already own, then wrap a cheap silver shell around
 them.

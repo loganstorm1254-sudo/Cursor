@@ -6,14 +6,18 @@
 
 ![Full head target](refs/isaac-exact-concept.jpg)
 
-## Best path — face on phone, motors on ESP32
+## Just the phone app (start here)
 
-Phone screen = Isaac’s face. ESP32 = neck / body servos. They talk Wi‑Fi.
+Install **[`releases/Isaac.apk`](../releases/Isaac.apk)** — fullscreen Isaac face,
+drag to look. Source: [`../IsaacFace/`](../IsaacFace/).
+
+## Later — motors on ESP32
+
+Phone face can drive neck servos over Wi‑Fi when you want that:
 
 1. Flash [`firmware/isaac_body/`](firmware/isaac_body/)
 2. Phone joins Wi‑Fi **`Isaac-Head`** / **`kaylon1`**
-3. Open **`http://192.168.4.1/`**
-4. Drag the face → head looks around
+3. Open **`http://192.168.4.1/`** (or keep using the APK later with a bridge)
 
 Details: [`phone/README.md`](phone/README.md) · wire map: [`PROTOCOL.md`](PROTOCOL.md)
 

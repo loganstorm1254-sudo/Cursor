@@ -65,15 +65,12 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 
 ---
 
-## Isaac — The Orville (phone face + ESP32 motors)
+## Isaac — The Orville (phone app)
 
-**Phone face → ESP32 servos:** join Wi‑Fi `Isaac-Head`, open
-`http://192.168.4.1/` — [`IsaacHead/phone/`](IsaacHead/phone/).
+Fullscreen Kaylon face on Android. Install
+[`releases/Isaac.apk`](releases/Isaac.apk) · source [`IsaacFace/`](IsaacFace/).
 
-**Echo Show:** Alexa skill — [`IsaacHead/alexa/`](IsaacHead/alexa/)
-(“Alexa, open Isaac”).
-
-**More:** [`IsaacHead/`](IsaacHead/).
+Drag to look. No ESP32 needed.
 
 ## `bot3.py` — Nova on Discord (your own AI as a bot)
 

@@ -1,11 +1,11 @@
 const APPLE_VENDOR = 0x05ac;
 
-/** Known Apple Remote / Siri Remote product IDs (best-effort). */
+/** Apple IR receivers / classic remote HID product IDs. */
 const APPLE_REMOTE_PIDS = new Set([
   0x8240, 0x8241, 0x8242, 0x8243, 0x8260, 0x8261, 0x8262,
-  0x0267, 0x0269, 0x026b, 0x026c, 0x026d, 0x026e,
 ]);
 
+/** Classic aluminum Apple Remote: Menu, circle (↑↓←→ + Select), Play/Pause. */
 const BUTTONS = {
   menu: { label: "Menu", freq: 392, wave: "triangle" },
   up: { label: "Up", freq: 523.25, wave: "sine" },
@@ -14,12 +14,10 @@ const BUTTONS = {
   right: { label: "Right", freq: 493.88, wave: "sine" },
   select: { label: "Select", freq: 659.25, wave: "square" },
   play: { label: "Play / Pause", freq: 587.33, wave: "triangle" },
-  siri: { label: "Siri / Mic", freq: 783.99, wave: "sawtooth" },
-  volUp: { label: "Volume Up", freq: 698.46, wave: "sine" },
-  volDown: { label: "Volume Down", freq: 311.13, wave: "sine" },
-  home: { label: "TV / Home", freq: 880, wave: "triangle" },
   unknown: { label: "Unknown", freq: 220, wave: "square" },
 };
+
+const CLASSIC_IDS = new Set(Object.keys(BUTTONS).filter((id) => id !== "unknown"));
 
 /** Keyboard / media-key fallback when the OS already owns the HID device. */
 const KEY_MAP = {
@@ -32,38 +30,64 @@ const KEY_MAP = {
   " ": "select",
   Escape: "menu",
   Backspace: "menu",
-  Home: "home",
   MediaPlayPause: "play",
-  MediaTrackNext: "play",
-  MediaTrackPrevious: "play",
-  AudioVolumeUp: "volUp",
-  AudioVolumeDown: "volDown",
-  VolumeUp: "volUp",
-  VolumeDown: "volDown",
-  F4: "siri",
-  ContextMenu: "siri",
+  MediaPlay: "play",
+  MediaPause: "play",
+  MediaTrackNext: "right",
+  MediaTrackPrevious: "left",
+  // White remotes often map +/- as volume; treat as Up/Down.
+  AudioVolumeUp: "up",
+  AudioVolumeDown: "down",
+  VolumeUp: "up",
+  VolumeDown: "down",
 };
 
-/** Consumer Control usage IDs commonly emitted by Apple remotes. */
-const CONSUMER_USAGE = {
+/**
+ * Classic Apple Remote HID mappings.
+ * Cookie / usage values vary by receiver firmware; cover common sets.
+ */
+const CLASSIC_USAGE = {
+  // HIDRemote-style cookies
+  1: "up",
+  2: "down",
+  3: "menu",
+  4: "play",
+  5: "right",
+  6: "left",
+  7: "select",
+  // Alternate numbering seen on some Mac IR stacks
+  8: "select",
+  9: "menu",
+  10: "play",
+  // Consumer Control usages
   0x30: "up",
   0x31: "down",
   0x32: "right",
   0x33: "left",
-  0x41: "select",
   0x40: "menu",
+  0x41: "select",
   0xcd: "play",
   0xb0: "play",
   0xb1: "play",
   0xb3: "play",
   0xb4: "play",
-  0xe9: "volUp",
-  0xea: "volDown",
-  0x223: "home",
-  0x224: "home",
+  0xe9: "up",
+  0xea: "down",
+  0xb5: "right",
+  0xb6: "left",
   0x221: "menu",
-  0x18a: "siri",
 };
+
+/** Bitfield layout used by some Apple IR HID reports. */
+const BIT_BUTTONS = [
+  [0x01, "menu"],
+  [0x02, "play"],
+  [0x04, "right"],
+  [0x08, "left"],
+  [0x10, "up"],
+  [0x20, "down"],
+  [0x40, "select"],
+];
 
 const connectBtn = document.getElementById("connectBtn");
 const listenBtn = document.getElementById("listenBtn");
@@ -73,12 +97,14 @@ const lastPressEl = document.getElementById("lastPress");
 const logEl = document.getElementById("log");
 const clearLogBtn = document.getElementById("clearLog");
 const remoteEl = document.getElementById("remote");
+const checklistEl = document.getElementById("checklist");
 
 let audioCtx = null;
 let muted = false;
 let listenKeys = true;
 let hidDevice = null;
 const lastFire = new Map();
+const heard = new Set();
 
 function setStatus(text) {
   statusEl.textContent = text;
@@ -120,7 +146,6 @@ function playTone(buttonId) {
   osc.start(now);
   osc.stop(now + 0.2);
 
-  // Soft click layer so every press feels physical.
   const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.04, ctx.sampleRate);
   const data = noiseBuf.getChannelData(0);
   for (let i = 0; i < data.length; i += 1) {
@@ -140,10 +165,16 @@ function lightPad(buttonId) {
   const pad = remoteEl.querySelector(`[data-btn="${buttonId}"]`);
   if (!pad) return;
   pad.classList.remove("lit");
-  // Force reflow so rapid repeats re-trigger animation.
   void pad.offsetWidth;
   pad.classList.add("lit");
   window.setTimeout(() => pad.classList.remove("lit"), 180);
+}
+
+function markHeard(buttonId) {
+  if (!CLASSIC_IDS.has(buttonId) || heard.has(buttonId)) return;
+  heard.add(buttonId);
+  const row = checklistEl.querySelector(`[data-check="${buttonId}"]`);
+  if (row) row.classList.add("heard");
 }
 
 function stamp() {
@@ -169,16 +200,20 @@ function addLog(buttonId, source, detail = "") {
 }
 
 function fire(buttonId, source, detail = "") {
-  const key = `${buttonId}:${source}`;
+  const mapped = CLASSIC_IDS.has(buttonId) ? buttonId : "unknown";
+  const key = `${mapped}:${source}`;
   const now = performance.now();
   if ((lastFire.get(key) || 0) + 90 > now) return;
   lastFire.set(key, now);
 
-  const meta = BUTTONS[buttonId] || BUTTONS.unknown;
+  const meta = BUTTONS[mapped];
   lastPressEl.textContent = meta.label;
-  if (buttonId !== "unknown") lightPad(buttonId);
-  playTone(buttonId);
-  addLog(buttonId, source, detail);
+  if (mapped !== "unknown") {
+    lightPad(mapped);
+    markHeard(mapped);
+  }
+  playTone(mapped);
+  addLog(mapped, source, detail);
 }
 
 function decodeHidReport(data) {
@@ -187,37 +222,33 @@ function decodeHidReport(data) {
 
   const hits = [];
 
-  // Single-byte Apple IR-style bitfields (common on older remotes / receivers).
-  if (bytes.length <= 2) {
-    const v = bytes[0];
-    if (v & 0x01) hits.push("menu");
-    if (v & 0x02) hits.push("play");
-    if (v & 0x04) hits.push("right");
-    if (v & 0x08) hits.push("left");
-    if (v & 0x10) hits.push("up");
-    if (v & 0x20) hits.push("down");
-    if (v & 0x40) hits.push("select");
-    if (v & 0x80) hits.push("home");
+  // Cookie-style: first non-zero byte is the button id (common for Apple IR).
+  if (bytes.length <= 4) {
+    const cookie = bytes.find((b) => b !== 0);
+    if (cookie != null && CLASSIC_USAGE[cookie]) {
+      hits.push(CLASSIC_USAGE[cookie]);
+    }
+    for (const [bit, id] of BIT_BUTTONS) {
+      if (bytes[0] & bit) hits.push(id);
+    }
   }
 
-  // Consumer control: often usage low byte in report[1] or report[0].
   for (const b of bytes) {
-    if (CONSUMER_USAGE[b]) hits.push(CONSUMER_USAGE[b]);
+    if (CLASSIC_USAGE[b]) hits.push(CLASSIC_USAGE[b]);
   }
 
-  // Two-byte little-endian usage values.
   for (let i = 0; i < bytes.length - 1; i += 1) {
     const usage = bytes[i] | (bytes[i + 1] << 8);
-    if (CONSUMER_USAGE[usage]) hits.push(CONSUMER_USAGE[usage]);
+    if (CLASSIC_USAGE[usage]) hits.push(CLASSIC_USAGE[usage]);
   }
 
-  return [...new Set(hits)];
+  return [...new Set(hits)].filter((id) => CLASSIC_IDS.has(id));
 }
 
 function onHidInput(event) {
   const report = new Uint8Array(event.data.buffer);
   const hex = [...report].map((b) => b.toString(16).padStart(2, "0")).join(" ");
-  if (report.every((b) => b === 0)) return; // release report
+  if (report.every((b) => b === 0)) return;
 
   const buttons = decodeHidReport(report);
   if (buttons.length === 0) {
@@ -232,7 +263,9 @@ function onHidInput(event) {
 async function connectHid() {
   ensureAudio();
   if (!("hid" in navigator)) {
-    setStatus("WebHID is unavailable here. Use Chrome/Edge on the computer with the remote, or rely on Listen for keys.");
+    setStatus(
+      "WebHID unavailable. Keep Listen for keys on — some IR stacks still inject arrow / media keys.",
+    );
     return;
   }
 
@@ -240,8 +273,8 @@ async function connectHid() {
     const devices = await navigator.hid.requestDevice({
       filters: [
         { vendorId: APPLE_VENDOR },
-        { usagePage: 0x0c }, // Consumer
-        { usagePage: 0x01, usage: 0x06 }, // Keyboard
+        { usagePage: 0x0c },
+        { usagePage: 0x01, usage: 0x06 },
       ],
     });
     if (!devices.length) {
@@ -256,11 +289,11 @@ async function connectHid() {
     hidDevice.addEventListener("inputreport", onHidInput);
 
     const pid = hidDevice.productId;
-    const known = APPLE_REMOTE_PIDS.has(pid) ? "known Apple remote PID" : "generic HID";
+    const known = APPLE_REMOTE_PIDS.has(pid) ? "Apple IR receiver" : "HID device";
     setStatus(
-      `Connected: ${hidDevice.productName || "Apple device"} (0x${pid
+      `Connected: ${hidDevice.productName || known} (0x${pid
         .toString(16)
-        .padStart(4, "0")}, ${known}). Press buttons on the remote.`,
+        .padStart(4, "0")}). Point the classic remote at the receiver and press buttons.`,
     );
   } catch (err) {
     setStatus(`Connect failed: ${err.message || err}`);
@@ -272,7 +305,6 @@ function onKeyDown(event) {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   const target = event.target;
   if (target && ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName)) {
-    // Still allow remote-driven keys when focus is on our pads.
     if (target.tagName === "BUTTON" && !target.dataset.btn) return;
     if (target.tagName !== "BUTTON") return;
   }
@@ -287,17 +319,20 @@ function onKeyDown(event) {
 function restoreHid() {
   if (!("hid" in navigator)) return;
   navigator.hid.getDevices().then(async (devices) => {
-    const apple = devices.find((d) => d.vendorId === APPLE_VENDOR) || devices[0];
+    const apple =
+      devices.find((d) => d.vendorId === APPLE_VENDOR) ||
+      devices.find((d) => APPLE_REMOTE_PIDS.has(d.productId)) ||
+      devices[0];
     if (!apple) return;
     try {
       if (!apple.opened) await apple.open();
       hidDevice = apple;
       hidDevice.addEventListener("inputreport", onHidInput);
       setStatus(
-        `Reconnected: ${apple.productName || "HID device"}. Listening for button reports.`,
+        `Reconnected: ${apple.productName || "IR receiver"}. Listening for classic remote presses.`,
       );
     } catch {
-      // Permission may need a fresh user gesture.
+      // Need a fresh user gesture for permission.
     }
   });
 }
@@ -312,8 +347,8 @@ listenBtn.addEventListener("click", () => {
   listenBtn.textContent = listenKeys ? "Listen for keys" : "Keys paused";
   setStatus(
     listenKeys
-      ? "Keyboard / media-key listening is on (works when the OS already paired the remote)."
-      : "Keyboard listening paused. WebHID connection still works if connected.",
+      ? "Keyboard listening on — useful if the OS already maps the remote to arrows / media keys."
+      : "Keyboard listening paused. Receiver HID connection still works if connected.",
   );
 });
 
@@ -327,6 +362,8 @@ muteBtn.addEventListener("click", () => {
 clearLogBtn.addEventListener("click", () => {
   logEl.innerHTML = "";
   lastPressEl.textContent = "—";
+  heard.clear();
+  checklistEl.querySelectorAll("[data-check]").forEach((el) => el.classList.remove("heard"));
 });
 
 remoteEl.addEventListener("click", (event) => {
@@ -341,14 +378,14 @@ window.addEventListener("keydown", onKeyDown);
 if (!("hid" in navigator)) {
   connectBtn.disabled = true;
   setStatus(
-    "This browser has no WebHID. Pair the remote in system Bluetooth, keep Listen for keys on, and press buttons (arrows, Enter, Esc, media keys).",
+    "This browser has no WebHID. Keep Listen for keys on and press Menu / circle / Play-Pause (Esc, arrows, Enter, media play).",
   );
 } else {
   restoreHid();
   navigator.hid.addEventListener("disconnect", (event) => {
     if (event.device === hidDevice) {
       hidDevice = null;
-      setStatus("Remote disconnected. Click Connect remote to pair again.");
+      setStatus("Receiver disconnected. Click Connect receiver to pair again.");
     }
   });
 }

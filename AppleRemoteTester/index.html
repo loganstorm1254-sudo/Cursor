@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Remote Tap — Apple TV Remote Tester</title>
+    <title>Remote Tap — Classic Apple Remote Tester</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -18,13 +18,14 @@
       <header class="brand">
         <p class="brand-mark">Remote Tap</p>
         <p class="brand-line">
-          Pair a legacy Apple TV / Siri Remote, press any button, hear it click.
+          Classic Apple Remote — Menu, the circle, and Play/Pause. Press a
+          button, hear a click.
         </p>
       </header>
 
       <section class="controls" aria-label="Connection">
         <button type="button" id="connectBtn" class="btn primary">
-          Connect remote
+          Connect receiver
         </button>
         <button type="button" id="listenBtn" class="btn ghost" aria-pressed="true">
           Listen for keys
@@ -33,47 +34,44 @@
           Sound on
         </button>
         <p id="status" class="status" role="status">
-          Pair the remote in Bluetooth settings, then connect here (Chrome / Edge).
+          Old remotes talk over IR. Point at a Mac IR window or a USB IR
+          dongle, then connect that receiver here (Chrome / Edge).
         </p>
       </section>
 
       <section class="workspace">
-        <div class="remote-shell" aria-label="Remote face">
+        <div class="remote-shell" aria-label="Classic Apple Remote">
           <div class="remote" id="remote">
-            <button type="button" class="pad menu" data-btn="menu" aria-label="Menu">
-              Menu
-            </button>
-            <div class="touch">
-              <button type="button" class="pad nav up" data-btn="up" aria-label="Up">▲</button>
-              <button type="button" class="pad nav left" data-btn="left" aria-label="Left">◀</button>
-              <button type="button" class="pad select" data-btn="select" aria-label="Select">
-                Select
+            <div class="remote-face">
+              <button type="button" class="pad menu" data-btn="menu" aria-label="Menu">
+                Menu
               </button>
-              <button type="button" class="pad nav right" data-btn="right" aria-label="Right">▶</button>
-              <button type="button" class="pad nav down" data-btn="down" aria-label="Down">▼</button>
-            </div>
-            <div class="row">
-              <button type="button" class="pad round" data-btn="play" aria-label="Play Pause">
+
+              <div class="wheel" role="group" aria-label="Navigation circle">
+                <button type="button" class="pad nav up" data-btn="up" aria-label="Up">
+                  <span aria-hidden="true">▲</span>
+                </button>
+                <button type="button" class="pad nav left" data-btn="left" aria-label="Left">
+                  <span aria-hidden="true">◀</span>
+                </button>
+                <button type="button" class="pad select" data-btn="select" aria-label="Select">
+                  <span class="select-dot" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="pad nav right" data-btn="right" aria-label="Right">
+                  <span aria-hidden="true">▶</span>
+                </button>
+                <button type="button" class="pad nav down" data-btn="down" aria-label="Down">
+                  <span aria-hidden="true">▼</span>
+                </button>
+              </div>
+
+              <button type="button" class="pad play" data-btn="play" aria-label="Play Pause">
                 ▶❚❚
               </button>
-              <button type="button" class="pad round" data-btn="siri" aria-label="Siri">
-                Siri
-              </button>
             </div>
-            <div class="row">
-              <button type="button" class="pad round" data-btn="volUp" aria-label="Volume Up">
-                Vol+
-              </button>
-              <button type="button" class="pad round" data-btn="volDown" aria-label="Volume Down">
-                Vol−
-              </button>
-            </div>
-            <button type="button" class="pad home" data-btn="home" aria-label="Home / TV">
-              TV
-            </button>
           </div>
           <p class="hint">
-            Click the face to preview tones, or press the real remote.
+            Seven buttons only — click the face to preview tones, or use the real remote.
           </p>
         </div>
 
@@ -81,6 +79,18 @@
           <div class="meter" aria-live="polite">
             <span class="meter-label">Last press</span>
             <strong id="lastPress" class="meter-value">—</strong>
+          </div>
+          <div class="checklist" id="checklist" aria-label="Button checklist">
+            <span class="meter-label">Buttons heard</span>
+            <ul class="checks">
+              <li data-check="menu"><span class="dot"></span>Menu</li>
+              <li data-check="up"><span class="dot"></span>Up</li>
+              <li data-check="down"><span class="dot"></span>Down</li>
+              <li data-check="left"><span class="dot"></span>Left</li>
+              <li data-check="right"><span class="dot"></span>Right</li>
+              <li data-check="select"><span class="dot"></span>Select</li>
+              <li data-check="play"><span class="dot"></span>Play / Pause</li>
+            </ul>
           </div>
           <div class="log-wrap">
             <div class="log-head">

@@ -1,17 +1,25 @@
-# Remote Tap — Apple TV remote tester
+# Remote Tap — classic Apple Remote tester
 
-Browser app that connects to a **legacy Apple TV / Siri Remote** and plays a short tone whenever you press a button. Use it to verify the remote is talking to your computer.
+Browser app for the **old aluminum / white Apple Remote**: Menu, the navigation circle (↑ ↓ ← → + center Select), and Play/Pause. Each press lights the pad and plays a short tone.
 
-## How it works
+## Hardware note
 
-1. **WebHID (Chrome / Edge)** — click **Connect remote**, pick the Apple device, press buttons. Raw HID reports are decoded into Menu / arrows / Select / Play / Volume / TV / Siri when possible.
-2. **Keyboard fallback** — if the OS already owns the remote as a Bluetooth keyboard/media device, leave **Listen for keys** on. Arrow keys, Enter, Esc, and media/volume keys light the matching pad and play a tone.
-3. **Click the on-screen remote** — preview each button’s sound without hardware.
+These remotes are **infrared**, not Bluetooth. Your computer needs an IR path:
 
-## Pairing the remote
+- Older Macs with a built-in IR window, or
+- A USB IR receiver that shows up as an HID device
 
-- **Siri Remote / Apple TV Remote (Bluetooth):** put the remote in pairing mode (often **Menu + Volume Up** for a few seconds), pair it in your computer’s Bluetooth settings, then open this app.
-- **Older IR Apple Remote:** needs an IR receiver (built-in on some Macs, or a USB IR dongle). Once the OS exposes it as an HID device, Connect remote / key listening can see the presses.
+Then open this app in Chrome/Edge → **Connect receiver** → point the remote and press buttons.
+
+If the OS already maps the remote to keyboard/media keys, leave **Listen for keys** on (Esc = Menu, arrows, Enter = Select, media play = Play/Pause).
+
+## Buttons covered
+
+| Button | On remote |
+|--------|-----------|
+| Menu | Top |
+| Up / Down / Left / Right / Select | Circle |
+| Play / Pause | Bottom |
 
 ## Run locally
 
@@ -20,4 +28,4 @@ cd AppleRemoteTester
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8765/`. WebHID requires a secure context (HTTPS or localhost).
+Open `http://127.0.0.1:8765/`.

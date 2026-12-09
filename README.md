@@ -65,6 +65,13 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 
 ---
 
+## Isaac — The Orville (phone app)
+
+Fullscreen Kaylon face on Android. Install
+[`releases/Isaac.apk`](releases/Isaac.apk) · source [`IsaacFace/`](IsaacFace/).
+
+Drag to look. No ESP32 needed.
+
 ## `bot3.py` — Nova on Discord (your own AI as a bot)
 
 The **same from-scratch neural network** as the Android app, running as a

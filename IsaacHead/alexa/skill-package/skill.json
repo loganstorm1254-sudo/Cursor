@@ -1,0 +1,82 @@
+{
+  "manifest": {
+    "publishingInformation": {
+      "locales": {
+        "en-GB": {
+          "name": "Isaac",
+          "summary": "Kaylon science officer eyes on your Echo Show. Personal development skill.",
+          "description": "Displays Isaac-style solid cyan optical sensors on Echo Show devices and answers in a flat Kaylon tone. For personal testing on your Amazon account only — do not submit to the Skill Store (character IP).",
+          "examplePhrases": [
+            "Alexa, open Isaac",
+            "Alexa, ask Isaac what is the status",
+            "Alexa, open Isaac and help"
+          ],
+          "keywords": ["isaac", "orville", "robot", "eyes"]
+        },
+        "en-US": {
+          "name": "Isaac",
+          "summary": "Kaylon science officer eyes on your Echo Show. Personal development skill.",
+          "description": "Displays Isaac-style solid cyan optical sensors on Echo Show devices and answers in a flat Kaylon tone. For personal testing on your Amazon account only — do not submit to the Skill Store (character IP).",
+          "examplePhrases": [
+            "Alexa, open Isaac",
+            "Alexa, ask Isaac what is the status",
+            "Alexa, open Isaac and help"
+          ],
+          "keywords": ["isaac", "orville", "robot", "eyes"]
+        }
+      },
+      "isAvailableWorldwide": false,
+      "distributionCountries": ["GB", "US"],
+      "testingInstructions": "Say Alexa, open Isaac. On Echo Show, confirm two cyan circular eyes with soft shimmer.",
+      "category": "NOVELTY"
+    },
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "arn:REPLACE_AFTER_ALEXA_HOSTED_CREATE"
+        },
+        "interfaces": [
+          {
+            "type": "ALEXA_PRESENTATION_APL",
+            "supportedViewports": [
+              {
+                "mode": "HUB",
+                "shape": "RECTANGLE",
+                "minWidth": 480,
+                "maxWidth": 1920,
+                "minHeight": 480,
+                "maxHeight": 1200
+              },
+              {
+                "mode": "HUB",
+                "shape": "ROUND",
+                "minWidth": 480,
+                "maxWidth": 480,
+                "minHeight": 480,
+                "maxHeight": 480
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "manifestVersion": "1.0",
+    "privacyAndCompliance": {
+      "allowsPurchases": false,
+      "usesPersonalInfo": false,
+      "isChildDirected": false,
+      "isExportCompliant": true,
+      "containsAds": false,
+      "locales": {
+        "en-GB": {
+          "privacyPolicyUrl": "https://example.com/privacy",
+          "termsOfUseUrl": "https://example.com/terms"
+        },
+        "en-US": {
+          "privacyPolicyUrl": "https://example.com/privacy",
+          "termsOfUseUrl": "https://example.com/terms"
+        }
+      }
+    }
+  }
+}

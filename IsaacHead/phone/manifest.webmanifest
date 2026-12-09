@@ -1,0 +1,10 @@
+{
+  "name": "Isaac",
+  "short_name": "Isaac",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0e1012",
+  "theme_color": "#141618",
+  "orientation": "portrait",
+  "icons": []
+}

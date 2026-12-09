@@ -35,8 +35,11 @@
           <span>My tablet is</span>
           <select id="model">
             <option value="">Choose…</option>
+            <option value="karnak" selected>
+              Fire HD 8 8th gen (2018) — karnak
+            </option>
             <option value="toolbox">Fire 7 (any recent) / unsure</option>
-            <option value="toolbox">Fire HD 8 (2018–2020) / locked models</option>
+            <option value="toolbox">Fire HD 8 (2020) / other locked models</option>
             <option value="raspite">Fire HD 8 or HD 8 Plus (2022 / 2024)</option>
             <option value="toolbox">Fire HD 10 (2021 / 2023) — Toolbox first</option>
             <option value="toolbox">Yellow Kids edition — I only know it’s yellow</option>
@@ -45,7 +48,7 @@
       </section>
 
       <section class="card path" id="pathA">
-        <p class="eyebrow">Path A · recommended for most yellow Fires</p>
+        <p class="eyebrow">Path A · start here</p>
         <h2>Fire Toolbox → Play Store Android apps</h2>
         <p>
           Stays on Fire OS underneath, but installs Google Play, a normal
@@ -69,43 +72,25 @@
           <li>Block OTA updates in Toolbox so Amazon doesn’t undo the work.</li>
         </ol>
         <p class="note">
-          This is the right path if you “just want Android apps.” It is not a full
-          AOSP/Lineage install.
+          Best first step for an HD 8 8th gen if you mainly want Android apps.
+          No unlock, no opening the tablet.
         </p>
       </section>
 
-      <section class="card path muted" id="pathB">
+      <section class="card path" id="pathB">
         <p class="eyebrow">Path B · real Android ROM</p>
-        <h2>LineageOS (only some models)</h2>
-        <p id="lineageCopy">
-          Select your model above. Full Android (LineageOS) is officially supported
-          for <strong>Fire HD 8 / HD 8 Plus 2022 and Fire HD 8 2024</strong>
-          (codename <span class="mono">raspite</span>). Other yellow Kids tablets
-          usually cannot unlock the bootloader — use Path A.
-        </p>
-        <ol id="lineageSteps">
-          <li>Confirm the device is raspite on the LineageOS device page.</li>
-          <li>
-            Follow the official install guide only:
-            <a href="https://wiki.lineageos.org/devices/raspite/" rel="noopener noreferrer" target="_blank"
-              >wiki.lineageos.org/devices/raspite</a>
-            — unlock, install recovery, sideload the ROM.
-          </li>
-          <li>Backup anything you care about first; this wipes the tablet.</li>
-          <li>Do not flash a ROM meant for a different year/model.</li>
-        </ol>
-        <p class="note" id="lineageNote">
-          If you already downloaded “the OS,” check the filename/codename matches
-          <span class="mono">raspite</span> (or your exact XDA device thread). Wrong
-          image = soft-brick risk.
-        </p>
+        <h2 id="lineageTitle">LineageOS</h2>
+        <p id="lineageCopy"></p>
+        <ol id="lineageSteps"></ol>
+        <p class="note" id="lineageNote"></p>
       </section>
 
       <section class="card">
         <h2>If you already have an OS image</h2>
         <ul class="checks">
           <li>Filename / folder should mention the device codename or exact year.</li>
-          <li><span class="mono">raspite</span> → HD 8 2022/2024 Lineage path above.</li>
+          <li><span class="mono">karnak</span> → Fire HD 8 2018 / 8th gen only.</li>
+          <li><span class="mono">raspite</span> → HD 8 2022/2024 only — will not work on 8th gen.</li>
           <li>Generic “Android” ZIP with no device name → don’t flash it.</li>
           <li>Fire OS update bin from Amazon → restores Fire OS, not stock Android.</li>
         </ul>

@@ -1,4 +1,4 @@
-# Isaac (The Orville) — Echo Show now, ESP32 later
+# Isaac (The Orville) — phone face + ESP32 body
 
 ![Show reference](refs/isaac-reference.png)
 
@@ -6,21 +6,28 @@
 
 ![Full head target](refs/isaac-exact-concept.jpg)
 
-## Soft first — run on all your Echo Shows
+## Best path — face on phone, motors on ESP32
 
-No soldering yet. Custom Alexa skill puts Isaac’s cyan eyes on every
-**Echo Show** on your Amazon account:
+Phone screen = Isaac’s face. ESP32 = neck / body servos. They talk Wi‑Fi.
+
+1. Flash [`firmware/isaac_body/`](firmware/isaac_body/)
+2. Phone joins Wi‑Fi **`Isaac-Head`** / **`kaylon1`**
+3. Open **`http://192.168.4.1/`**
+4. Drag the face → head looks around
+
+Details: [`phone/README.md`](phone/README.md) · wire map: [`PROTOCOL.md`](PROTOCOL.md)
+
+## Also — Echo Show (no ESP32)
+
+Custom Alexa skill puts the cyan eyes on every Echo Show:
 
 ```text
 Alexa, open Isaac
 ```
 
-Full steps: **[`alexa/README.md`](alexa/README.md)**  
-Browser preview: [`alexa/preview/eyes.html`](alexa/preview/eyes.html)
+[`alexa/README.md`](alexa/README.md) · preview [`alexa/preview/eyes.html`](alexa/preview/eyes.html)
 
-Speaker-only Echos get voice only (no screen). Shows get the eyes.
-
-## Hardware later — ESP32 eyes (£0 with your kit)
+## Optional — OLED eyes on the ESP32 itself
 
 When you want the physical build:
 

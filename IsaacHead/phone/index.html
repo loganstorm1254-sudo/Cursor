@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#141618" />
+  <title>Isaac</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="face.css" />
+</head>
+<body>
+  <div id="face" class="face" aria-label="Isaac face">
+    <div class="dome">
+      <div class="seam"></div>
+      <div class="eyes">
+        <div class="eye" id="eyeL"></div>
+        <div class="eye" id="eyeR"></div>
+      </div>
+    </div>
+  </div>
+
+  <aside id="hud" class="hud">
+    <div class="row">
+      <span id="link" class="pill off">ESP32 offline</span>
+      <button type="button" id="btnFs" class="pill btn">Fullscreen</button>
+    </div>
+    <label class="field">
+      ESP32 host
+      <input id="host" type="text" value="192.168.4.1" autocomplete="off" spellcheck="false" />
+    </label>
+    <div class="row pads">
+      <button type="button" data-cmd="shake" class="pad">Shake</button>
+      <button type="button" data-cmd="center" class="pad">Center</button>
+      <button type="button" data-cmd="nod" class="pad">Nod</button>
+    </div>
+    <p class="hint">Drag the face to look. Join Wi‑Fi <b>Isaac-Head</b> / <b>kaylon1</b> then connect.</p>
+  </aside>
+
+  <script src="face.js"></script>
+</body>
+</html>

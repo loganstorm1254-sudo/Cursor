@@ -65,13 +65,15 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 
 ---
 
-## Isaac — The Orville (Echo Show skill + optional ESP32 head)
+## Isaac — The Orville (phone face + ESP32 motors)
 
-**Soft path:** Alexa skill shows Isaac’s cyan eyes on every Echo Show —
-[`IsaacHead/alexa/`](IsaacHead/alexa/). Say “Alexa, open Isaac”.
+**Phone face → ESP32 servos:** join Wi‑Fi `Isaac-Head`, open
+`http://192.168.4.1/` — [`IsaacHead/phone/`](IsaacHead/phone/).
 
-**Hardware path (later):** ESP32 + your screens, under £10 shell —
-[`IsaacHead/`](IsaacHead/).
+**Echo Show:** Alexa skill — [`IsaacHead/alexa/`](IsaacHead/alexa/)
+(“Alexa, open Isaac”).
+
+**More:** [`IsaacHead/`](IsaacHead/).
 
 ## `bot3.py` — Nova on Discord (your own AI as a bot)
 

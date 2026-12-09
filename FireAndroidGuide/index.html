@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fire → Android</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="atmosphere" aria-hidden="true"></div>
+    <main class="stage">
+      <header class="brand">
+        <p class="brand-mark">Fire → Android</p>
+        <p class="brand-line">
+          Yellow Amazon Fire Kids tablets run Fire OS. Pick your model, then
+          either make it feel like Android (Play Store) or flash real Android
+          where it’s supported.
+        </p>
+      </header>
+
+      <section class="card" id="identify">
+        <h2>1. Find the exact model</h2>
+        <p>
+          On the tablet: <span class="mono">Settings → Device options → About</span>.
+          Note the name and year (Fire 7 / HD 8 / HD 10 + year). Kids yellow cases
+          use the same internals as the non-Kids model of that year.
+        </p>
+        <label class="field">
+          <span>My tablet is</span>
+          <select id="model">
+            <option value="">Choose…</option>
+            <option value="toolbox">Fire 7 (any recent) / unsure</option>
+            <option value="toolbox">Fire HD 8 (2018–2020) / locked models</option>
+            <option value="raspite">Fire HD 8 or HD 8 Plus (2022 / 2024)</option>
+            <option value="toolbox">Fire HD 10 (2021 / 2023) — Toolbox first</option>
+            <option value="toolbox">Yellow Kids edition — I only know it’s yellow</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="card path" id="pathA">
+        <p class="eyebrow">Path A · recommended for most yellow Fires</p>
+        <h2>Fire Toolbox → Play Store Android apps</h2>
+        <p>
+          Stays on Fire OS underneath, but installs Google Play, a normal
+          launcher, and can strip Amazon junk. Works on nearly every Fire tablet.
+          Needs a Windows or Linux PC + USB cable.
+        </p>
+        <ol>
+          <li>Exit Amazon Kids / Kids profile if you’re stuck in the kids UI.</li>
+          <li>
+            Enable developer mode: tap Serial Number 7 times under About, then
+            turn on <span class="mono">USB debugging</span>.
+          </li>
+          <li>
+            On the PC, get
+            <a href="https://xdaforums.com/t/windows-linux-tool-fire-toolbox-v43-0.3889604/"
+              rel="noopener noreferrer" target="_blank">Fire Toolbox from XDA</a>
+            (Windows v43+ / Linux build).
+          </li>
+          <li>Plug the tablet in, allow USB debugging, let Toolbox detect it.</li>
+          <li>Run <strong>Google Services</strong> (Play Store), then a launcher if you want.</li>
+          <li>Block OTA updates in Toolbox so Amazon doesn’t undo the work.</li>
+        </ol>
+        <p class="note">
+          This is the right path if you “just want Android apps.” It is not a full
+          AOSP/Lineage install.
+        </p>
+      </section>
+
+      <section class="card path muted" id="pathB">
+        <p class="eyebrow">Path B · real Android ROM</p>
+        <h2>LineageOS (only some models)</h2>
+        <p id="lineageCopy">
+          Select your model above. Full Android (LineageOS) is officially supported
+          for <strong>Fire HD 8 / HD 8 Plus 2022 and Fire HD 8 2024</strong>
+          (codename <span class="mono">raspite</span>). Other yellow Kids tablets
+          usually cannot unlock the bootloader — use Path A.
+        </p>
+        <ol id="lineageSteps">
+          <li>Confirm the device is raspite on the LineageOS device page.</li>
+          <li>
+            Follow the official install guide only:
+            <a href="https://wiki.lineageos.org/devices/raspite/" rel="noopener noreferrer" target="_blank"
+              >wiki.lineageos.org/devices/raspite</a>
+            — unlock, install recovery, sideload the ROM.
+          </li>
+          <li>Backup anything you care about first; this wipes the tablet.</li>
+          <li>Do not flash a ROM meant for a different year/model.</li>
+        </ol>
+        <p class="note" id="lineageNote">
+          If you already downloaded “the OS,” check the filename/codename matches
+          <span class="mono">raspite</span> (or your exact XDA device thread). Wrong
+          image = soft-brick risk.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>If you already have an OS image</h2>
+        <ul class="checks">
+          <li>Filename / folder should mention the device codename or exact year.</li>
+          <li><span class="mono">raspite</span> → HD 8 2022/2024 Lineage path above.</li>
+          <li>Generic “Android” ZIP with no device name → don’t flash it.</li>
+          <li>Fire OS update bin from Amazon → restores Fire OS, not stock Android.</li>
+        </ul>
+      </section>
+    </main>
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

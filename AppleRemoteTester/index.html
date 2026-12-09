@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Remote Tap — Classic Apple Remote Tester</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="atmosphere" aria-hidden="true"></div>
+    <main class="stage">
+      <header class="brand">
+        <p class="brand-mark">Remote Tap</p>
+        <p class="brand-line">
+          Classic Apple Remote — Menu, the circle, and Play/Pause. Press a
+          button, hear a click.
+        </p>
+      </header>
+
+      <section class="need-hw" aria-label="Hardware you need">
+        <p class="need-hw-title">You need a USB IR receiver on the PC</p>
+        <p class="need-hw-copy">
+          The classic Apple Remote only <em>sends</em> infrared. A Huawei Mate
+          IR “blaster” also only <em>sends</em> — it can control a TV, but it
+          cannot hear this remote, and neither can a normal PC. Plug a
+          <strong>USB IR receiver</strong> into the computer (Flirc USB is the
+          usual pick), map the buttons to keys, then keep
+          <em>Listen for keys</em> on below.
+        </p>
+        <ol class="need-hw-steps">
+          <li>Plug Flirc (or any learnable USB IR receiver) into the PC.</li>
+          <li>
+            Map the seven buttons to:
+            <span class="mono">Esc</span>,
+            <span class="mono">↑ ↓ ← →</span>,
+            <span class="mono">Enter</span>,
+            <span class="mono">MediaPlayPause</span>.
+          </li>
+          <li>Open this page on the PC, leave Listen for keys on, press the remote.</li>
+        </ol>
+      </section>
+
+      <section class="controls" aria-label="Connection">
+        <button type="button" id="listenBtn" class="btn primary" aria-pressed="true">
+          Listen for keys
+        </button>
+        <button type="button" id="muteBtn" class="btn ghost" aria-pressed="false">
+          Sound on
+        </button>
+        <button type="button" id="connectBtn" class="btn ghost">
+          Connect raw HID
+        </button>
+        <p id="status" class="status" role="status">
+          Listening for keyboard / media keys from a Flirc-style USB IR dongle.
+          Click the remote face to preview tones without hardware.
+        </p>
+      </section>
+
+      <section class="workspace">
+        <div class="remote-shell" aria-label="Classic Apple Remote">
+          <div class="remote" id="remote">
+            <div class="remote-face">
+              <button type="button" class="pad menu" data-btn="menu" aria-label="Menu">
+                Menu
+              </button>
+
+              <div class="wheel" role="group" aria-label="Navigation circle">
+                <button type="button" class="pad nav up" data-btn="up" aria-label="Up">
+                  <span aria-hidden="true">▲</span>
+                </button>
+                <button type="button" class="pad nav left" data-btn="left" aria-label="Left">
+                  <span aria-hidden="true">◀</span>
+                </button>
+                <button type="button" class="pad select" data-btn="select" aria-label="Select">
+                  <span class="select-dot" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="pad nav right" data-btn="right" aria-label="Right">
+                  <span aria-hidden="true">▶</span>
+                </button>
+                <button type="button" class="pad nav down" data-btn="down" aria-label="Down">
+                  <span aria-hidden="true">▼</span>
+                </button>
+              </div>
+
+              <button type="button" class="pad play" data-btn="play" aria-label="Play Pause">
+                ▶❚❚
+              </button>
+            </div>
+          </div>
+          <p class="hint">
+            Seven buttons only — click the face to preview tones, or use the real remote.
+          </p>
+        </div>
+
+        <aside class="panel">
+          <div class="meter" aria-live="polite">
+            <span class="meter-label">Last press</span>
+            <strong id="lastPress" class="meter-value">—</strong>
+          </div>
+          <div class="checklist" id="checklist" aria-label="Button checklist">
+            <span class="meter-label">Buttons heard</span>
+            <ul class="checks">
+              <li data-check="menu"><span class="dot"></span>Menu</li>
+              <li data-check="up"><span class="dot"></span>Up</li>
+              <li data-check="down"><span class="dot"></span>Down</li>
+              <li data-check="left"><span class="dot"></span>Left</li>
+              <li data-check="right"><span class="dot"></span>Right</li>
+              <li data-check="select"><span class="dot"></span>Select</li>
+              <li data-check="play"><span class="dot"></span>Play / Pause</li>
+            </ul>
+          </div>
+          <div class="log-wrap">
+            <div class="log-head">
+              <span>Event log</span>
+              <button type="button" id="clearLog" class="linkish">Clear</button>
+            </div>
+            <ol id="log" class="log"></ol>
+          </div>
+        </aside>
+      </section>
+    </main>
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

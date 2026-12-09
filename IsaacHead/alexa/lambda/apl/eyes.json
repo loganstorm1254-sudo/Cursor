@@ -1,0 +1,114 @@
+{
+  "type": "APL",
+  "version": "2024.1",
+  "license": "Copyright 2024 Amazon.com, Inc. or its affiliates. All Rights Reserved. Personal Isaac prop UI — not for Alexa Skill Store publication.",
+  "theme": "dark",
+  "settings": {
+    "idleTimeout": 300000
+  },
+  "mainTemplate": {
+    "parameters": ["payload"],
+    "items": [
+      {
+        "type": "Container",
+        "width": "100vw",
+        "height": "100vh",
+        "justifyContent": "center",
+        "alignItems": "center",
+        "direction": "column",
+        "backgroundColor": "#1a1c1e",
+        "items": [
+          {
+            "type": "Container",
+            "direction": "row",
+            "justifyContent": "center",
+            "alignItems": "center",
+            "spacing": 80,
+            "items": [
+              {
+                "type": "Frame",
+                "id": "leftEye",
+                "width": "30vh",
+                "height": "30vh",
+                "borderRadius": "50%",
+                "opacity": 1,
+                "background": {
+                  "type": "radial",
+                  "colorRange": ["#7AD7FF", "#00A8E8", "#0077B6"],
+                  "inputRange": [0, 0.55, 1]
+                },
+                "shadowHorizontalOffset": 0,
+                "shadowVerticalOffset": 0,
+                "shadowColor": "#00B4FFAA",
+                "shadowRadius": 40
+              },
+              {
+                "type": "Frame",
+                "id": "rightEye",
+                "width": "30vh",
+                "height": "30vh",
+                "borderRadius": "50%",
+                "opacity": 1,
+                "background": {
+                  "type": "radial",
+                  "colorRange": ["#7AD7FF", "#00A8E8", "#0077B6"],
+                  "inputRange": [0, 0.55, 1]
+                },
+                "shadowHorizontalOffset": 0,
+                "shadowVerticalOffset": 0,
+                "shadowColor": "#00B4FFAA",
+                "shadowRadius": 40
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "text": "${payload.isaacData.caption}",
+            "color": "#6a7078",
+            "fontSize": "20dp",
+            "fontWeight": "300",
+            "paddingTop": "48dp",
+            "textAlign": "center"
+          }
+        ]
+      }
+    ]
+  },
+  "onMount": [
+    {
+      "type": "Parallel",
+      "commands": [
+        {
+          "type": "AnimateItem",
+          "componentId": "leftEye",
+          "duration": 4000,
+          "easing": "ease-in-out",
+          "repeatCount": 9999,
+          "repeatMode": "reverse",
+          "value": [
+            {
+              "property": "opacity",
+              "from": 1,
+              "to": 0.82
+            }
+          ]
+        },
+        {
+          "type": "AnimateItem",
+          "componentId": "rightEye",
+          "duration": 4000,
+          "easing": "ease-in-out",
+          "repeatCount": 9999,
+          "repeatMode": "reverse",
+          "value": [
+            {
+              "property": "opacity",
+              "from": 1,
+              "to": 0.82
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

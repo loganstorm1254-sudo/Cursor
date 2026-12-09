@@ -65,11 +65,13 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 
 ---
 
-## Isaac head — The Orville (ESP32 + screens, under £10)
+## Isaac — The Orville (Echo Show skill + optional ESP32 head)
 
-Physical desk-prop **Isaac** head: glowing circular eyes on OLEDs you already
-own, cardboard/foil shell for the metallic dome. Firmware + wiring + build
-steps in [`IsaacHead/`](IsaacHead/).
+**Soft path:** Alexa skill shows Isaac’s cyan eyes on every Echo Show —
+[`IsaacHead/alexa/`](IsaacHead/alexa/). Say “Alexa, open Isaac”.
+
+**Hardware path (later):** ESP32 + your screens, under £10 shell —
+[`IsaacHead/`](IsaacHead/).
 
 ## `bot3.py` — Nova on Discord (your own AI as a bot)
 

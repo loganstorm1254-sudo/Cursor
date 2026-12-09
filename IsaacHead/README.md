@@ -1,24 +1,35 @@
-# Isaac head (The Orville) — match the show, ESP32, under £10
+# Isaac (The Orville) — Echo Show now, ESP32 later
 
 ![Show reference](refs/isaac-reference.png)
 
-![Eyes only — phase 1](refs/isaac-eyes-only.jpg)
+![Eyes only](refs/isaac-eyes-only.jpg)
 
 ![Full head target](refs/isaac-exact-concept.jpg)
 
-## Phase 1 — just the eyes (£0)
+## Soft first — run on all your Echo Shows
 
-Do this first. No dome yet.
+No soldering yet. Custom Alexa skill puts Isaac’s cyan eyes on every
+**Echo Show** on your Amazon account:
 
-Isaac’s eyes are only **two solid cyan discs**. Firmware already draws
-that. With your ESP32 + screens you need:
+```text
+Alexa, open Isaac
+```
+
+Full steps: **[`alexa/README.md`](alexa/README.md)**  
+Browser preview: [`alexa/preview/eyes.html`](alexa/preview/eyes.html)
+
+Speaker-only Echos get voice only (no screen). Shows get the eyes.
+
+## Hardware later — ESP32 eyes (£0 with your kit)
+
+When you want the physical build:
 
 1. Wire the panels (table below).
 2. Flash `firmware/isaac_eyes/` (or `_single` for one screen).
 3. Black card with two circular holes over the rectangles.
 4. Baking parchment (frost) + blue sweet wrapper over each hole.
 
-That’s the whole show-accurate eye look. Head shell is phase 2.
+Head shell stays optional after that.
 
 ## Exact visual checklist (from the still)
 

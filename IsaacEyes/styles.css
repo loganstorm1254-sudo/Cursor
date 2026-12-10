@@ -1,0 +1,125 @@
+:root {
+  --bg: #050608;
+  --eye: #e8eef5;
+  --eye-core: #f7fbff;
+  --rim: #9eb0c4;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+  cursor: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.void {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse 55% 40% at 50% 48%, #12161c 0%, #050608 68%, #020203 100%);
+}
+
+.face {
+  display: flex;
+  gap: clamp(2.5rem, 8vw, 6.5rem);
+  align-items: center;
+  justify-content: center;
+  transform: translate3d(0, 0, 0);
+  transition: transform 700ms var(--ease);
+  will-change: transform;
+}
+
+.eye {
+  position: relative;
+  width: clamp(7.5rem, 22vw, 14rem);
+  height: clamp(4.2rem, 12.5vw, 7.8rem);
+  border-radius: 42% / 50%;
+  background:
+    radial-gradient(ellipse 70% 80% at 50% 45%, var(--eye-core) 0%, var(--eye) 45%, #b7c4d3 100%);
+  box-shadow:
+    0 0 0 1px rgba(180, 198, 220, 0.35),
+    0 0 28px rgba(210, 225, 240, 0.28),
+    0 0 70px rgba(170, 195, 220, 0.18),
+    inset 0 0 18px rgba(255, 255, 255, 0.55),
+    inset 0 -10px 22px rgba(120, 140, 165, 0.35);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.eye::before {
+  content: "";
+  position: absolute;
+  inset: 10% 12% auto;
+  height: 28%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.75), transparent);
+  pointer-events: none;
+}
+
+.glow {
+  position: absolute;
+  inset: -20%;
+  background: radial-gradient(circle at 50% 50%, rgba(230, 240, 255, 0.35), transparent 60%);
+  opacity: 0.7;
+  animation: pulse 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.lid {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  transform-origin: center top;
+  transform: scaleY(0);
+  border-radius: inherit;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.face.blink .lid {
+  animation: blink 180ms ease-in-out;
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    transform: scaleY(0);
+  }
+  45%,
+  55% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face,
+  .glow,
+  .lid {
+    animation: none !important;
+    transition: none !important;
+  }
+}

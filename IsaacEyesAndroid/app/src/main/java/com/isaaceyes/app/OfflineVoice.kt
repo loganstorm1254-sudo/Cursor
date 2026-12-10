@@ -21,7 +21,7 @@ import java.util.zip.ZipInputStream
 class OfflineVoice(
     private val context: Context,
     private val onListening: (Boolean) -> Unit,
-    private val onColor: (Int) -> Unit,
+    private val onCommand: (String) -> Unit,
     private val onStatus: (String) -> Unit,
 ) : RecognitionListener {
     private val main = Handler(Looper.getMainLooper())
@@ -29,8 +29,8 @@ class OfflineVoice(
     private var model: Model? = null
     private var service: SpeechService? = null
     private val started = AtomicBoolean(false)
-    private var lastColorAt = 0L
-    private var lastColor = 0
+    private var lastCommandAt = 0L
+    private var lastCommand = ""
 
     fun start() {
         if (started.getAndSet(true)) return
@@ -46,7 +46,7 @@ class OfflineVoice(
                 speech.startListening(this)
                 main.post {
                     onListening(true)
-                    onStatus("listening")
+                    onStatus("listening — whiskey eyes {color}")
                 }
             } catch (e: Exception) {
                 started.set(false)
@@ -131,18 +131,15 @@ class OfflineVoice(
         }
     }
 
+    /** Strict grammar: only the whiskey wake + color. */
     private fun buildGrammar(): String {
         val phrases = JSONArray()
-        for (color in EyeColors.map.keys) {
-            phrases.put("hey robot eyes $color")
-            phrases.put("hey robot eye $color")
-            phrases.put("hi robot eyes $color")
-            phrases.put("okay robot eyes $color")
-            phrases.put("ok robot eyes $color")
-            phrases.put("hey robot $color")
-            phrases.put("eyes $color")
-            phrases.put("eye $color")
+        for (color in EyeColors.commandNames) {
+            phrases.put("whiskey eyes $color")
+            phrases.put("whisky eyes $color")
         }
+        // Keep empty as an explicit "no match" sink so free speech is ignored.
+        phrases.put("[unk]")
         return phrases.toString()
     }
 
@@ -165,7 +162,7 @@ class OfflineVoice(
     }
 
     override fun onPartialResult(hypothesis: String?) {
-        handleHypothesis(hypothesis)
+        // Ignore partials — they fire on normal speech and caused false triggers / hangs.
     }
 
     override fun onResult(hypothesis: String?) {
@@ -192,7 +189,7 @@ class OfflineVoice(
             try {
                 service?.startListening(this)
                 onListening(true)
-                onStatus("listening")
+                onStatus("listening — whiskey eyes {color}")
             } catch (_: Exception) {
                 stop()
                 start()
@@ -209,14 +206,17 @@ class OfflineVoice(
         }
         if (text.isBlank()) return
 
-        val color = EyeColors.parseCommand(text) ?: return
+        val name = EyeColors.parseCommand(text) ?: return
         val now = System.currentTimeMillis()
-        if (color == lastColor && now - lastColorAt < 1200L) return
-        lastColor = color
-        lastColorAt = now
+        if (name == lastCommand && now - lastCommandAt < 1500L) return
+        lastCommand = name
+        lastCommandAt = now
         main.post {
-            onColor(color)
-            onStatus("heard")
+            onCommand(name)
+            onStatus("heard: whiskey eyes $name")
         }
+        main.postDelayed({
+            onStatus("listening — whiskey eyes {color}")
+        }, 1600L)
     }
 }

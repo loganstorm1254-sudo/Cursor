@@ -25,7 +25,6 @@ const COLORS = {
   mint: "#5eead4",
 };
 
-// Common ASR mishears → canonical color
 const COLOR_ALIASES = {
   blew: "blue",
   blu: "blue",
@@ -34,26 +33,21 @@ const COLOR_ALIASES = {
   greene: "green",
   why: "white",
   yello: "yellow",
-  "yellowish": "yellow",
   purpl: "purple",
-  "purples": "purple",
-  "orange-colored": "orange",
-  "c i a n": "cyan",
-  "sea and": "cyan",
-  "c and": "cyan",
-  "teel": "teal",
-  "teale": "teal",
-  "lim": "lime",
-  "majenta": "magenta",
-  "magento": "magenta",
-  "navy blue": "navy",
-  "sky blue": "sky",
-  "violet colour": "violet",
+  teel: "teal",
+  teale: "teal",
+  majenta: "magenta",
+  magento: "magenta",
+  rainbo: "rainbow",
+  rainboe: "rainbow",
 };
 
 let looking = false;
 let reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let heardTimer = 0;
+let rainbow = false;
+let rainbowHue = 200;
+let rainbowRaf = 0;
 
 window
   .matchMedia("(prefers-reduced-motion: reduce)")
@@ -76,11 +70,43 @@ function flashHeardDot() {
   }, 1600);
 }
 
-function setEyeColor(hex) {
+function applySolid(hex) {
   for (const eye of eyes) {
     eye.style.background = hex;
     eye.style.boxShadow = `0 0 40px ${hex}66`;
   }
+}
+
+function stopRainbow() {
+  rainbow = false;
+  if (rainbowRaf) {
+    cancelAnimationFrame(rainbowRaf);
+    rainbowRaf = 0;
+  }
+}
+
+function tickRainbow() {
+  if (!rainbow) return;
+  rainbowHue = (rainbowHue + 2.4) % 360;
+  const hex = `hsl(${rainbowHue} 85% 58%)`;
+  applySolid(hex);
+  rainbowRaf = requestAnimationFrame(tickRainbow);
+}
+
+function setEyeCommand(name) {
+  if (name === "rainbow") {
+    if (!rainbow) {
+      rainbow = true;
+      rainbowRaf = requestAnimationFrame(tickRainbow);
+    }
+  } else {
+    stopRainbow();
+    const hex = COLORS[name];
+    if (!hex) return;
+    applySolid(hex);
+  }
+  blink();
+  flashHeardDot();
 }
 
 function maxTravel() {
@@ -150,70 +176,47 @@ function scheduleBlink() {
 function normalizeSpeech(text) {
   let t = text.toLowerCase();
   t = t.replace(/[.,!?]/g, " ");
-  t = t.replace(/\bhey\s+robert\b/g, "hey robot");
-  t = t.replace(/\bhey\s+rowan\b/g, "hey robot");
-  t = t.replace(/\ba\s+robot\b/g, "hey robot");
-  t = t.replace(/\bhey\s+ro\s*bot\b/g, "hey robot");
-  t = t.replace(/\bok\s+robot\b/g, "hey robot");
-  t = t.replace(/\bokay\s+robot\b/g, "hey robot");
-  t = t.replace(/\bhi\s+robot\b/g, "hey robot");
+  t = t.replace(/\bwhisky\b/g, "whiskey");
+  t = t.replace(/\bwhisk\s*e+\b/g, "whiskey");
+  t = t.replace(/\bwisky\b/g, "whiskey");
+  t = t.replace(/\bwiskey\b/g, "whiskey");
   t = t.replace(/\bice\s+/g, "eyes ");
   t = t.replace(/\beye\s+/g, "eyes ");
+  t = t.replace(/\brain\s+bow\b/g, "rainbow");
   t = t.replace(/\s+/g, " ").trim();
   return t;
 }
 
 function resolveColorName(raw) {
   const word = raw.toLowerCase().trim();
+  if (word === "rainbow") return "rainbow";
   if (COLORS[word]) return word;
   if (COLOR_ALIASES[word]) return COLOR_ALIASES[word];
-  // fuzzy: color contained in phrase
-  for (const name of Object.keys(COLORS)) {
+  for (const name of [...Object.keys(COLORS), "rainbow"]) {
     if (word.includes(name)) return name;
   }
   return null;
 }
 
+/** Only command: whiskey eyes {color} */
 function parseEyeColorCommand(text) {
   const t = normalizeSpeech(text);
-
-  // Prefer wake + eyes color, but also accept bare "eyes COLOR" to listen better.
-  const hasWake = /\bhey robot\b/.test(t);
-  const m = t.match(/\beyes?\s+(?:color\s+|colour\s+|to\s+)?([a-z]+)\b/);
-  if (!m) {
-    // "hey robot blue"
-    if (hasWake) {
-      const after = t.split("hey robot").pop() || "";
-      const bits = after.trim().split(" ");
-      for (const bit of bits) {
-        const name = resolveColorName(bit);
-        if (name) return { name, hex: COLORS[name], woke: true };
-      }
-    }
-    return null;
-  }
-
-  const name = resolveColorName(m[1]);
-  if (!name) return null;
-  // Require wake OR explicit "eyes <color>"
-  if (!hasWake && !/\beyes?\b/.test(t)) return null;
-  return { name, hex: COLORS[name], woke: hasWake };
+  const m = t.match(/\bwhiskey\s+eyes\s+([a-z]+)\b/);
+  if (!m) return null;
+  return resolveColorName(m[1]);
 }
 
 let lastApplied = "";
 let lastAppliedAt = 0;
 
-function handleTranscript(text, isFinal) {
-  const hit = parseEyeColorCommand(text);
-  if (!hit) return false;
-  const key = hit.name;
+function handleTranscript(text) {
+  const name = parseEyeColorCommand(text);
+  if (!name) return false;
   const now = Date.now();
-  if (key === lastApplied && now - lastAppliedAt < 1500) return true;
-  lastApplied = key;
+  if (name === lastApplied && now - lastAppliedAt < 1500) return true;
+  lastApplied = name;
   lastAppliedAt = now;
-  setEyeColor(hit.hex);
-  blink();
-  flashHeardDot();
+  setEyeCommand(name);
   return true;
 }
 
@@ -226,7 +229,7 @@ function startVoice() {
 
   const rec = new SR();
   rec.continuous = true;
-  rec.interimResults = true;
+  rec.interimResults = false;
   rec.maxAlternatives = 5;
   rec.lang = "en-US";
 
@@ -244,9 +247,9 @@ function startVoice() {
   rec.onresult = (event) => {
     for (let i = event.resultIndex; i < event.results.length; i += 1) {
       const result = event.results[i];
+      if (!result.isFinal) continue;
       for (let a = 0; a < result.length; a += 1) {
-        const said = result[a].transcript;
-        if (handleTranscript(said, result.isFinal)) return;
+        if (handleTranscript(result[a].transcript)) return;
       }
     }
   };
@@ -260,7 +263,6 @@ function startVoice() {
     window.setTimeout(kick, delay);
   };
 
-  // Browsers often need a gesture; also try immediately.
   const unlock = () => {
     kick();
     window.removeEventListener("pointerdown", unlock);
@@ -275,7 +277,7 @@ window.addEventListener("resize", () => {
   look({ x: 0, y: 0 });
 });
 
-setEyeColor(COLORS.blue);
+setEyeCommand("blue");
 look({ x: 0, y: 0 });
 scheduleGlance();
 scheduleBlink();

@@ -26,6 +26,9 @@ object EyeColors {
         "mint" to Color.parseColor("#5EEAD4"),
     )
 
+    /** All spoken color words, including animated modes. */
+    val commandNames: List<String> = map.keys.toList() + listOf("rainbow")
+
     private val aliases = mapOf(
         "blew" to "blue",
         "blu" to "blue",
@@ -39,47 +42,42 @@ object EyeColors {
         "teale" to "teal",
         "majenta" to "magenta",
         "magento" to "magenta",
+        "rain bow" to "rainbow",
+        "rainbo" to "rainbow",
+        "rainboe" to "rainbow",
     )
 
     fun resolveColorName(raw: String): String? {
         val word = raw.lowercase().trim()
+        if (word == "rainbow") return "rainbow"
         if (map.containsKey(word)) return word
         aliases[word]?.let { return it }
-        for (name in map.keys) {
+        for (name in commandNames) {
             if (word.contains(name)) return name
         }
         return null
     }
 
-    fun parseCommand(raw: String): Int? {
+    /**
+     * Only accepts: "whiskey eyes {color}".
+     * Returns canonical color/mode name, or null.
+     */
+    fun parseCommand(raw: String): String? {
         var t = raw.lowercase()
             .replace(Regex("[.,!?]"), " ")
-            .replace(Regex("""\bhey\s+robert\b"""), "hey robot")
-            .replace(Regex("""\bhey\s+rowan\b"""), "hey robot")
-            .replace(Regex("""\ba\s+robot\b"""), "hey robot")
-            .replace(Regex("""\bok\s+robot\b"""), "hey robot")
-            .replace(Regex("""\bokay\s+robot\b"""), "hey robot")
-            .replace(Regex("""\bhi\s+robot\b"""), "hey robot")
+            // Common ASR mangling of "whiskey"
+            .replace(Regex("""\bwhisky\b"""), "whiskey")
+            .replace(Regex("""\bwhisk\s*e+\b"""), "whiskey")
+            .replace(Regex("""\bwisky\b"""), "whiskey")
+            .replace(Regex("""\bwiskey\b"""), "whiskey")
+            .replace(Regex("""\bwhiskeyy\b"""), "whiskey")
             .replace(Regex("""\bice\s+"""), "eyes ")
             .replace(Regex("""\beye\s+"""), "eyes ")
+            .replace(Regex("""\brain\s+bow\b"""), "rainbow")
             .replace(Regex("""\s+"""), " ")
             .trim()
 
-        val hasWake = Regex("""\bhey robot\b""").containsMatchIn(t)
-        val eyesMatch = Regex("""\beyes?\s+(?:color\s+|colour\s+|to\s+)?([a-z]+)""").find(t)
-
-        if (eyesMatch != null) {
-            val name = resolveColorName(eyesMatch.groupValues[1]) ?: return null
-            return map[name]
-        }
-
-        if (hasWake) {
-            val after = t.substringAfter("hey robot", "").trim()
-            for (bit in after.split(" ")) {
-                val name = resolveColorName(bit) ?: continue
-                return map[name]
-            }
-        }
-        return null
+        val m = Regex("""\bwhiskey\s+eyes\s+([a-z]+)""").find(t) ?: return null
+        return resolveColorName(m.groupValues[1])
     }
 }

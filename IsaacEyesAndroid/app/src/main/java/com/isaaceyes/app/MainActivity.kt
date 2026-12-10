@@ -124,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         voice = OfflineVoice(
             context = this,
             onListening = { active -> eyes.setListening(active) },
-            onColor = { color -> eyes.setEyeColor(color) },
+            onCommand = { name -> eyes.setEyeCommand(name) },
             onStatus = { msg -> status.text = msg },
         ).also { it.start() }
     }

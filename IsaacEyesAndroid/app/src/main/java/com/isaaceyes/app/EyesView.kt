@@ -3,6 +3,7 @@ package com.isaaceyes.app
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
@@ -34,6 +35,9 @@ class EyesView(context: Context) : View(context) {
     private var dotAlpha = 0.35f
     private var heardUntil = 0L
 
+    private var rainbow = false
+    private var rainbowHue = 200f
+
     private val glanceRunnable = object : Runnable {
         override fun run() {
             if (Random.nextFloat() < 0.18f) {
@@ -61,6 +65,10 @@ class EyesView(context: Context) : View(context) {
             val now = System.currentTimeMillis()
             val target = if (now < heardUntil) 1f else 0.35f
             dotAlpha += (target - dotAlpha) * 0.25f
+            if (rainbow) {
+                rainbowHue = (rainbowHue + 2.4f) % 360f
+                eyePaint.color = Color.HSVToColor(floatArrayOf(rainbowHue, 0.85f, 1f))
+            }
             invalidate()
             postDelayed(this, 33L)
         }
@@ -86,8 +94,15 @@ class EyesView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun setEyeColor(color: Int) {
-        eyePaint.color = color
+    /** Apply solid color or animated rainbow from a spoken command name. */
+    fun setEyeCommand(name: String) {
+        if (name == "rainbow") {
+            rainbow = true
+        } else {
+            rainbow = false
+            val color = EyeColors.map[name] ?: return
+            eyePaint.color = color
+        }
         blinkOnce()
         markHeard()
         invalidate()

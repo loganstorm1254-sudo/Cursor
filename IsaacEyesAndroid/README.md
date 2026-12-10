@@ -2,23 +2,24 @@
 
 Fullscreen Kaylon-style squircle eyes for Android / Fire tablets. Eyes blink and glance on their own.
 
-**Offline voice (Vosk)** — works on Fire tablets without Google speech:
-say **“hey robot eyes blue”** (or red/green/yellow/…).
+## Voice (offline Vosk)
 
-- Dim blue dot (top-right) = listening  
-- Bright blue dot = command heard  
-- Tiny status text top-left shows loading/listening/heard  
+**Only command:**
 
-Needs mic permission + internet once: first launch downloads the ~40MB voice model,
-then works offline. APK itself stays small (~17MB).
+> **whiskey eyes {color}**
 
-## Build
+Examples: `whiskey eyes blue`, `whiskey eyes red`, `whiskey eyes rainbow`.
+
+Normal speech is ignored. Colors: blue, red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint, **rainbow**.
+
+First launch downloads a ~40MB speech model (needs internet once), then works offline. Dim blue corner-dot = listening; bright = heard.
+
+## Install
+
+APK: `releases/IsaacEyes.apk` (~17MB)
 
 ```bash
-export ANDROID_HOME=~/Android/Sdk
-cd IsaacEyesAndroid
-./gradlew assembleRelease
+adb install -r releases/IsaacEyes.apk
 ```
 
-APK: `app/build/outputs/apk/release/app-release-unsigned.apk`  
-Signed debug build (easy sideload): `./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
+Allow microphone (+ internet on first run). Wait for **listening — whiskey eyes {color}**.

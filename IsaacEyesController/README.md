@@ -2,9 +2,7 @@
 
 Phone controller for Isaac Eyes (same Wi‑Fi).
 
-- **Joystick** / **Gyro** — aim the eyes
-- **Moods** — angry / happy / sleepy
-- **Scenes** — alert / idle / scan
+- **Joystick** — drag to aim the eyes (snappy)
 - **Pulse** / **Stop**
 - **Split** — tap left color, then right
 - **Color pad** — including multi

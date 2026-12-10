@@ -104,7 +104,22 @@ object EyeClient {
     }
 
     fun setLook(host: Host, x: Float, y: Float, onResult: (ok: Boolean, detail: String) -> Unit = { _, _ -> }) {
-        get(host, "/look?x=$x&y=$y", onResult)
+        // Short timeouts — look spam must stay snappy and not pile up.
+        io.execute {
+            try {
+                val url = URL("http://${host.ip}:${host.port}/look?x=$x&y=$y")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 600
+                    readTimeout = 600
+                    requestMethod = "GET"
+                }
+                val code = conn.responseCode
+                conn.disconnect()
+                onResult(code in 200..299, "HTTP $code")
+            } catch (e: Exception) {
+                onResult(false, e.message ?: "failed")
+            }
+        }
     }
 
     fun setPulse(host: Host, on: Boolean, onResult: (ok: Boolean, detail: String) -> Unit) {

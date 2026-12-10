@@ -1,20 +1,14 @@
 package com.isaaceyes.controller
 
-import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
-import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
@@ -23,8 +17,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.ToggleButton
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.abs
 
-class MainActivity : AppCompatActivity(), SensorEventListener {
+class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var ipField: EditText
@@ -34,10 +29,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var splitMode = false
     private var splitLeft: String? = null
     private var pulseOn = false
-    private var gyroOn = false
     private var lastLookSent = 0L
-
-    private var sensorManager: SensorManager? = null
+    private var lastLookX = 0f
+    private var lastLookY = 0f
 
     private val colors: List<Pair<String, Int>> = listOf(
         "blue" to Color.parseColor("#3AA0FF"),
@@ -65,7 +59,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
         status = TextView(this).apply {
             setTextColor(Color.parseColor("#A8C7E7"))
@@ -99,26 +92,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             onMove = { x, y -> sendLook(x, y) }
         }
 
-        val moodRow = chipRow(
-            listOf("angry", "happy", "sleepy"),
-        ) { mood ->
-            withHost { h ->
-                EyeClient.setMood(h, mood) { ok, d ->
-                    main.post { status.text = if (ok) "mood $mood" else "fail: $d" }
-                }
-            }
-        }
-
-        val sceneRow = chipRow(
-            listOf("alert", "idle", "scan"),
-        ) { scene ->
-            withHost { h ->
-                EyeClient.setScene(h, scene) { ok, d ->
-                    main.post { status.text = if (ok) "scene $scene" else "fail: $d" }
-                }
-            }
-        }
-
         val pulseBtn = ghostBtn("Pulse") {
             pulseOn = !pulseOn
             withHost { h ->
@@ -145,16 +118,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 status.text = if (checked) "split: tap LEFT color, then RIGHT" else "split off"
             }
         }
-        val gyroToggle = ToggleButton(this).apply {
-            textOn = "Gyro ON"
-            textOff = "Gyro OFF"
-            isChecked = false
-            setOnCheckedChangeListener { _, checked ->
-                gyroOn = checked
-                if (checked) startGyro() else stopGyro()
-                status.text = if (checked) "tilt phone to look" else "gyro off"
-            }
-        }
 
         val tools = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -164,10 +127,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             addView(stopBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(6)
             })
-            addView(splitToggle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
-            })
-            addView(gyroToggle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(splitToggle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
 
         val grid = GridLayout(this).apply {
@@ -210,7 +170,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             setBackgroundColor(Color.parseColor("#070B12"))
             setPadding(dp(16), dp(20), dp(16), dp(16))
             addView(title("ISAAC REMOTE"))
-            addView(hint("Same Wi‑Fi. Joystick aims. Colors / moods / scenes below."))
+            addView(hint("Same Wi‑Fi. Drag to look. Tap a color."))
             addView(status)
             addView(ipField, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -218,14 +178,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             ).apply { bottomMargin = dp(8) })
             addView(row)
             addView(section("LOOK"))
-            addView(joystick, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220)).apply {
+            addView(joystick, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(240)).apply {
                 topMargin = dp(4)
                 bottomMargin = dp(8)
             })
-            addView(section("MOOD"))
-            addView(moodRow)
-            addView(section("SCENE"))
-            addView(sceneRow)
             addView(section("TOOLS"))
             addView(tools)
             addView(section("COLORS"))
@@ -235,21 +191,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         setContentView(
             ScrollView(this).apply {
                 setBackgroundColor(Color.parseColor("#070B12"))
+                isFillViewport = true
                 addView(content)
             },
         )
 
         startScan()
-    }
-
-    override fun onPause() {
-        stopGyro()
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (gyroOn) startGyro()
     }
 
     private fun onColorTap(name: String) {
@@ -278,37 +225,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun sendLook(x: Float, y: Float) {
         val h = host ?: return
         val now = SystemClock.uptimeMillis()
-        if (now - lastLookSent < 80L) return
+        val moved = abs(x - lastLookX) > 0.03f || abs(y - lastLookY) > 0.03f
+        val centering = abs(x) < 0.02f && abs(y) < 0.02f
+        if (!moved && !centering) return
+        if (now - lastLookSent < 50L && !centering) return
         lastLookSent = now
+        lastLookX = x
+        lastLookY = y
         EyeClient.setLook(h, x, y)
     }
-
-    private fun startGyro() {
-        val sm = sensorManager ?: return
-        val sensor = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-            ?: sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-            ?: return
-        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
-    }
-
-    private fun stopGyro() {
-        sensorManager?.unregisterListener(this)
-    }
-
-    override fun onSensorChanged(event: SensorEvent?) {
-        if (!gyroOn || event == null) return
-        // Map pitch/roll-ish from rotation vector to look.
-        val rot = FloatArray(9)
-        SensorManager.getRotationMatrixFromVector(rot, event.values)
-        val orient = FloatArray(3)
-        SensorManager.getOrientation(rot, orient)
-        // orient: azimuth, pitch, roll
-        val x = (orient[2] / (Math.PI / 3)).toFloat().coerceIn(-1f, 1f)
-        val y = (-orient[1] / (Math.PI / 3)).toFloat().coerceIn(-1f, 1f)
-        sendLook(x, y)
-    }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun startScan() {
         if (scanning) return
@@ -386,21 +311,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun ghostBtn(label: String, click: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { click() }
-    }
-
-    private fun chipRow(labels: List<String>, onTap: (String) -> Unit): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            for (label in labels) {
-                addView(
-                    ghostBtn(label.uppercase()) { onTap(label) },
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(6)
-                    },
-                )
-            }
-        }
     }
 
     private fun isLight(color: Int): Boolean {

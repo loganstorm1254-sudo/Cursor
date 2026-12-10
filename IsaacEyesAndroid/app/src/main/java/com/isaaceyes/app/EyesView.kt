@@ -157,7 +157,10 @@ class EyesView(context: Context) : View(context) {
             is EyeAction.ColorSplit -> setColors(action.left, action.right)
             is EyeAction.Mood -> applyMood(action.name)
             is EyeAction.Scene -> applyScene(action.name)
-            is EyeAction.Look -> setRemoteLook(action.x, action.y)
+            is EyeAction.Look -> {
+                setRemoteLook(action.x, action.y)
+                return // no heard-dot spam while dragging
+            }
             is EyeAction.Pulse -> {
                 pulseOn = action.on
                 if (action.on) blinkOnce()
@@ -254,13 +257,16 @@ class EyesView(context: Context) : View(context) {
     }
 
     fun setRemoteLook(nx: Float, ny: Float) {
+        // Snap immediately — animating every joystick packet felt janky.
         remoteLook = true
-        remoteLookUntil = System.currentTimeMillis() + 900L
+        remoteLookUntil = System.currentTimeMillis() + 1200L
+        looking = false
         val (maxX, maxY) = maxTravel()
-        val tx = nx.coerceIn(-1f, 1f) * maxX * glanceRange
-        val ty = ny.coerceIn(-1f, 1f) * maxY * glanceRange
-        looking = true
-        animateLook(tx, ty) { looking = false }
+        lookX = nx.coerceIn(-1f, 1f) * maxX * glanceRange
+        lookY = ny.coerceIn(-1f, 1f) * maxY * glanceRange
+        lastInteractAt = System.currentTimeMillis()
+        dim = 1f
+        invalidate()
     }
 
     fun playBoot() {

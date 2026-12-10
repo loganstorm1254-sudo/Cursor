@@ -1,17 +1,5 @@
 const face = document.getElementById("face");
 
-const LOOKS = [
-  { x: 0, y: 0 },
-  { x: -18, y: 0 },
-  { x: 18, y: 0 },
-  { x: -12, y: -8 },
-  { x: 12, y: -8 },
-  { x: -10, y: 10 },
-  { x: 10, y: 10 },
-  { x: 0, y: -12 },
-  { x: 0, y: 10 },
-];
-
 let looking = false;
 let reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -20,6 +8,23 @@ window
   .addEventListener("change", (e) => {
     reduceMotion = e.matches;
   });
+
+function maxTravel() {
+  const faceRect = face.getBoundingClientRect();
+  const pad = 24;
+  const maxX = Math.max(0, (window.innerWidth - faceRect.width) / 2 - pad);
+  const maxY = Math.max(0, (window.innerHeight - faceRect.height) / 2 - pad);
+  return { maxX, maxY };
+}
+
+function randomLook() {
+  const { maxX, maxY } = maxTravel();
+  // Bias toward interesting screen positions, including center.
+  if (Math.random() < 0.18) return { x: 0, y: 0 };
+  const x = (Math.random() * 2 - 1) * maxX;
+  const y = (Math.random() * 2 - 1) * maxY;
+  return { x, y };
+}
 
 function look(to) {
   if (reduceMotion) return;
@@ -37,23 +42,23 @@ function blink() {
 function glance() {
   if (looking || reduceMotion) return;
   looking = true;
-  const target = LOOKS[Math.floor(Math.random() * LOOKS.length)];
-  look(target);
+  look(randomLook());
 
-  const hold = 700 + Math.random() * 1600;
+  const hold = 900 + Math.random() * 2200;
   window.setTimeout(() => {
-    look(LOOKS[0]);
+    // Sometimes settle center, sometimes drift elsewhere.
+    if (Math.random() < 0.55) look({ x: 0, y: 0 });
     looking = false;
   }, hold);
 }
 
 function scheduleGlance() {
-  const wait = 2800 + Math.random() * 6500;
+  const wait = 2400 + Math.random() * 5200;
   window.setTimeout(() => {
-    if (Math.random() < 0.22) {
+    if (Math.random() < 0.2) {
       blink();
       window.setTimeout(glance, 260);
-    } else if (Math.random() < 0.18) {
+    } else if (Math.random() < 0.15) {
       blink();
     } else {
       glance();
@@ -63,26 +68,18 @@ function scheduleGlance() {
 }
 
 function scheduleBlink() {
-  const wait = 4200 + Math.random() * 9000;
+  const wait = 4800 + Math.random() * 10000;
   window.setTimeout(() => {
-    if (!looking && Math.random() < 0.7) blink();
+    if (!looking && Math.random() < 0.65) blink();
     scheduleBlink();
   }, wait);
 }
 
-document.addEventListener("click", () => {
-  blink();
-  window.setTimeout(glance, 200);
+window.addEventListener("resize", () => {
+  // Keep eyes on-screen after resize.
+  look({ x: 0, y: 0 });
 });
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === " " || e.key === "Enter") {
-    e.preventDefault();
-    blink();
-    window.setTimeout(glance, 200);
-  }
-});
-
-look(LOOKS[0]);
+look({ x: 0, y: 0 });
 scheduleGlance();
 scheduleBlink();

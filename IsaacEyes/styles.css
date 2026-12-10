@@ -1,8 +1,8 @@
 :root {
   --bg: #050608;
-  --eye: #e8eef5;
-  --eye-core: #f7fbff;
-  --rim: #9eb0c4;
+  --eye: #4db3ff;
+  --eye-core: #9ad4ff;
+  --eye-edge: #1a6fbf;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -22,6 +22,7 @@ body {
   cursor: none;
   user-select: none;
   -webkit-user-select: none;
+  pointer-events: none;
 }
 
 .void {
@@ -30,32 +31,32 @@ body {
   display: grid;
   place-items: center;
   background:
-    radial-gradient(ellipse 55% 40% at 50% 48%, #12161c 0%, #050608 68%, #020203 100%);
+    radial-gradient(ellipse 55% 40% at 50% 48%, #0a1018 0%, #050608 68%, #020203 100%);
 }
 
 .face {
   display: flex;
-  gap: clamp(2.5rem, 8vw, 6.5rem);
+  gap: clamp(2.2rem, 7vw, 5.5rem);
   align-items: center;
   justify-content: center;
   transform: translate3d(0, 0, 0);
-  transition: transform 700ms var(--ease);
+  transition: transform 900ms var(--ease);
   will-change: transform;
 }
 
 .eye {
   position: relative;
-  width: clamp(7.5rem, 22vw, 14rem);
-  height: clamp(4.2rem, 12.5vw, 7.8rem);
-  border-radius: 42% / 50%;
+  width: clamp(6.5rem, 18vw, 11.5rem);
+  height: clamp(6.5rem, 18vw, 11.5rem);
+  border-radius: 28%;
   background:
-    radial-gradient(ellipse 70% 80% at 50% 45%, var(--eye-core) 0%, var(--eye) 45%, #b7c4d3 100%);
+    radial-gradient(circle at 42% 38%, var(--eye-core) 0%, var(--eye) 48%, var(--eye-edge) 100%);
   box-shadow:
-    0 0 0 1px rgba(180, 198, 220, 0.35),
-    0 0 28px rgba(210, 225, 240, 0.28),
-    0 0 70px rgba(170, 195, 220, 0.18),
-    inset 0 0 18px rgba(255, 255, 255, 0.55),
-    inset 0 -10px 22px rgba(120, 140, 165, 0.35);
+    0 0 0 1px rgba(120, 190, 255, 0.35),
+    0 0 32px rgba(70, 170, 255, 0.35),
+    0 0 80px rgba(40, 130, 220, 0.22),
+    inset 0 0 18px rgba(200, 230, 255, 0.45),
+    inset 0 -12px 24px rgba(10, 60, 120, 0.35);
   overflow: hidden;
   isolation: isolate;
 }
@@ -63,17 +64,17 @@ body {
 .eye::before {
   content: "";
   position: absolute;
-  inset: 10% 12% auto;
-  height: 28%;
-  border-radius: 50%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.75), transparent);
+  inset: 12% 14% auto;
+  height: 26%;
+  border-radius: 40%;
+  background: linear-gradient(180deg, rgba(220, 240, 255, 0.7), transparent);
   pointer-events: none;
 }
 
 .glow {
   position: absolute;
   inset: -20%;
-  background: radial-gradient(circle at 50% 50%, rgba(230, 240, 255, 0.35), transparent 60%);
+  background: radial-gradient(circle at 50% 50%, rgba(120, 200, 255, 0.4), transparent 60%);
   opacity: 0.7;
   animation: pulse 4.8s ease-in-out infinite;
   pointer-events: none;
@@ -111,7 +112,7 @@ body {
     opacity: 0.55;
   }
   50% {
-    opacity: 0.9;
+    opacity: 0.95;
   }
 }
 

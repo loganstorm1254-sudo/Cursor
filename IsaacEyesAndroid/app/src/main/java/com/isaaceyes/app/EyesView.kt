@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import kotlin.random.Random
@@ -16,7 +15,7 @@ class EyesView(context: Context) : View(context) {
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF050608.toInt() }
     private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xB3FFFFFF.toInt()
+        color = 0xB3DCF0FF.toInt()
     }
     private val lidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF050608.toInt() }
 
@@ -28,46 +27,34 @@ class EyesView(context: Context) : View(context) {
     private var lookY = 0f
     private var blink = 0f
     private var looking = false
-
-    private val looks = listOf(
-        0f to 0f,
-        -1f to 0f,
-        1f to 0f,
-        -0.7f to -0.5f,
-        0.7f to -0.5f,
-        -0.6f to 0.55f,
-        0.6f to 0.55f,
-        0f to -0.7f,
-        0f to 0.55f,
-    )
+    private var eyeSize = 0f
+    private var gap = 0f
+    private var corner = 0f
 
     private val glanceRunnable = object : Runnable {
         override fun run() {
-            if (Random.nextFloat() < 0.22f) {
+            if (Random.nextFloat() < 0.2f) {
                 blinkOnce {
                     postDelayed({ glance() }, 220L)
                 }
-            } else if (Random.nextFloat() < 0.18f) {
+            } else if (Random.nextFloat() < 0.15f) {
                 blinkOnce()
             } else {
                 glance()
             }
-            postDelayed(this, (2800L + Random.nextLong(6500L)))
+            postDelayed(this, (2400L + Random.nextLong(5200L)))
         }
     }
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
-            if (!looking && Random.nextFloat() < 0.7f) blinkOnce()
-            postDelayed(this, (4200L + Random.nextLong(9000L)))
+            if (!looking && Random.nextFloat() < 0.65f) blinkOnce()
+            postDelayed(this, (4800L + Random.nextLong(10000L)))
         }
     }
 
     init {
-        setOnClickListener {
-            blinkOnce { postDelayed({ glance() }, 200L) }
-        }
-        isClickable = true
+        isClickable = false
         postDelayed(glanceRunnable, 2000L)
         postDelayed(blinkRunnable, 3500L)
     }
@@ -79,65 +66,83 @@ class EyesView(context: Context) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val eyeW = w * 0.22f
-        val eyeH = eyeW * 0.56f
-        val gap = w * 0.08f
-        val cy = h * 0.48f
-        val cx = w * 0.5f
-        leftEye.set(cx - gap / 2f - eyeW, cy - eyeH / 2f, cx - gap / 2f, cy + eyeH / 2f)
-        rightEye.set(cx + gap / 2f, cy - eyeH / 2f, cx + gap / 2f + eyeW, cy + eyeH / 2f)
+        eyeSize = minOf(w, h) * 0.18f
+        gap = w * 0.07f
+        corner = eyeSize * 0.28f
+        layoutEyes()
+    }
+
+    private fun layoutEyes() {
+        val cy = height * 0.5f + lookY
+        val cx = width * 0.5f + lookX
+        val halfPair = eyeSize + gap / 2f
+        leftEye.set(cx - halfPair, cy - eyeSize / 2f, cx - gap / 2f, cy + eyeSize / 2f)
+        rightEye.set(cx + gap / 2f, cy - eyeSize / 2f, cx + halfPair, cy + eyeSize / 2f)
+    }
+
+    private fun maxTravel(): Pair<Float, Float> {
+        val pairW = eyeSize * 2f + gap
+        val pad = 24f
+        val maxX = ((width - pairW) / 2f - pad).coerceAtLeast(0f)
+        val maxY = ((height - eyeSize) / 2f - pad).coerceAtLeast(0f)
+        return maxX to maxY
     }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-
-        val maxShiftX = leftEye.width() * 0.12f
-        val maxShiftY = leftEye.height() * 0.18f
-        val dx = lookX * maxShiftX
-        val dy = lookY * maxShiftY
-
-        drawEye(canvas, leftEye, dx, dy)
-        drawEye(canvas, rightEye, dx, dy)
+        layoutEyes()
+        drawEye(canvas, leftEye)
+        drawEye(canvas, rightEye)
     }
 
-    private fun drawEye(canvas: Canvas, base: RectF, dx: Float, dy: Float) {
+    private fun drawEye(canvas: Canvas, base: RectF) {
         tmp.set(base)
-        tmp.offset(dx, dy)
-
         eyePaint.shader = RadialGradient(
-            tmp.centerX(),
-            tmp.centerY() - tmp.height() * 0.08f,
-            tmp.width() * 0.62f,
-            intArrayOf(0xFFF7FBFF.toInt(), 0xFFE8EEF5.toInt(), 0xFFB7C4D3.toInt()),
-            floatArrayOf(0f, 0.45f, 1f),
+            tmp.centerX() - tmp.width() * 0.08f,
+            tmp.centerY() - tmp.height() * 0.1f,
+            tmp.width() * 0.72f,
+            intArrayOf(0xFF9AD4FF.toInt(), 0xFF4DB3FF.toInt(), 0xFF1A6FBF.toInt()),
+            floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawOval(tmp, eyePaint)
+        canvas.drawRoundRect(tmp, corner, corner, eyePaint)
         eyePaint.shader = null
 
         val hi = RectF(
-            tmp.left + tmp.width() * 0.18f,
-            tmp.top + tmp.height() * 0.14f,
-            tmp.right - tmp.width() * 0.18f,
-            tmp.top + tmp.height() * 0.42f,
+            tmp.left + tmp.width() * 0.16f,
+            tmp.top + tmp.height() * 0.12f,
+            tmp.right - tmp.width() * 0.16f,
+            tmp.top + tmp.height() * 0.38f,
         )
-        canvas.drawOval(hi, highlightPaint)
+        canvas.drawRoundRect(hi, corner * 0.55f, corner * 0.55f, highlightPaint)
 
         if (blink > 0.01f) {
-            val close = tmp.height() * blink
+            val close = tmp.height() * blink * 0.5f
             canvas.drawRect(tmp.left - 2f, tmp.top - 2f, tmp.right + 2f, tmp.top + close, lidPaint)
             canvas.drawRect(tmp.left - 2f, tmp.bottom - close, tmp.right + 2f, tmp.bottom + 2f, lidPaint)
         }
     }
 
+    private fun randomLook(): Pair<Float, Float> {
+        val (maxX, maxY) = maxTravel()
+        if (Random.nextFloat() < 0.18f) return 0f to 0f
+        val x = (Random.nextFloat() * 2f - 1f) * maxX
+        val y = (Random.nextFloat() * 2f - 1f) * maxY
+        return x to y
+    }
+
     private fun glance() {
         if (looking) return
         looking = true
-        val (tx, ty) = looks.random()
+        val (tx, ty) = randomLook()
         animateLook(tx, ty) {
             postDelayed({
-                animateLook(0f, 0f) { looking = false }
-            }, (700L + Random.nextLong(1600L)))
+                if (Random.nextFloat() < 0.55f) {
+                    animateLook(0f, 0f) { looking = false }
+                } else {
+                    looking = false
+                }
+            }, (900L + Random.nextLong(2200L)))
         }
     }
 
@@ -145,7 +150,7 @@ class EyesView(context: Context) : View(context) {
         val fromX = lookX
         val fromY = lookY
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 700L
+            duration = 900L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { a ->
                 val t = a.animatedValue as Float
@@ -177,13 +182,5 @@ class EyesView(context: Context) : View(context) {
                 end()
             }
         })
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN) {
-            performClick()
-            return true
-        }
-        return super.onTouchEvent(event)
     }
 }

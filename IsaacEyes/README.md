@@ -1,6 +1,7 @@
 # Isaac Eyes
 
-Full-screen Kaylon-style **squircle eyes** — just the eyes. They blink and glance around every now and then. Click or press Space to nudge them.
+Full-screen Kaylon-style **blue squircle eyes** (rounded squares) — just the eyes.
+They blink on their own and drift around the full screen. No tap interaction.
 
 ## Run
 

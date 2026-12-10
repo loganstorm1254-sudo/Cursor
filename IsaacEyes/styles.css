@@ -1,8 +1,7 @@
 :root {
   --bg: #050608;
-  --eye: #4db3ff;
-  --eye-core: #9ad4ff;
-  --eye-edge: #1a6fbf;
+  --eye: #3aa0ff;
+  --eye-deep: #0d5aab;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -30,13 +29,12 @@ body {
   height: 100%;
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(ellipse 55% 40% at 50% 48%, #0a1018 0%, #050608 68%, #020203 100%);
+  background: var(--bg);
 }
 
 .face {
   display: flex;
-  gap: clamp(2.2rem, 7vw, 5.5rem);
+  gap: clamp(2rem, 6vw, 4.5rem);
   align-items: center;
   justify-content: center;
   transform: translate3d(0, 0, 0);
@@ -46,38 +44,17 @@ body {
 
 .eye {
   position: relative;
-  width: clamp(6.5rem, 18vw, 11.5rem);
-  height: clamp(6.5rem, 18vw, 11.5rem);
-  border-radius: 28%;
-  background:
-    radial-gradient(circle at 42% 38%, var(--eye-core) 0%, var(--eye) 48%, var(--eye-edge) 100%);
-  box-shadow:
-    0 0 0 1px rgba(120, 190, 255, 0.35),
-    0 0 32px rgba(70, 170, 255, 0.35),
-    0 0 80px rgba(40, 130, 220, 0.22),
-    inset 0 0 18px rgba(200, 230, 255, 0.45),
-    inset 0 -12px 24px rgba(10, 60, 120, 0.35);
+  width: clamp(10rem, 28vw, 18rem);
+  height: clamp(10rem, 28vw, 18rem);
+  border-radius: 26%;
+  background: var(--eye);
+  box-shadow: 0 0 40px rgba(40, 140, 255, 0.28);
   overflow: hidden;
   isolation: isolate;
 }
 
-.eye::before {
-  content: "";
-  position: absolute;
-  inset: 12% 14% auto;
-  height: 26%;
-  border-radius: 40%;
-  background: linear-gradient(180deg, rgba(220, 240, 255, 0.7), transparent);
-  pointer-events: none;
-}
-
 .glow {
-  position: absolute;
-  inset: -20%;
-  background: radial-gradient(circle at 50% 50%, rgba(120, 200, 255, 0.4), transparent 60%);
-  opacity: 0.7;
-  animation: pulse 4.8s ease-in-out infinite;
-  pointer-events: none;
+  display: none;
 }
 
 .lid {
@@ -106,19 +83,8 @@ body {
   }
 }
 
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 0.95;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .face,
-  .glow,
   .lid {
     animation: none !important;
     transition: none !important;

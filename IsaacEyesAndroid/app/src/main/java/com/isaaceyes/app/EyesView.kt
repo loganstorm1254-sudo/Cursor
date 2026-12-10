@@ -46,9 +46,6 @@ class EyesView(context: Context) : View(context) {
     private var bootOpen = 0f
     private var booting = true
 
-    private var remoteLook = false
-    private var remoteLookUntil = 0L
-
     private var mood = "idle_mood"
     private var scene = "idle"
 
@@ -69,7 +66,7 @@ class EyesView(context: Context) : View(context) {
 
     private val glanceRunnable = object : Runnable {
         override fun run() {
-            if (!booting && !remoteLookActive()) {
+            if (!booting) {
                 if (Random.nextFloat() < 0.18f) {
                     blinkOnce {
                         postDelayed({ glance() }, 220L)
@@ -86,7 +83,7 @@ class EyesView(context: Context) : View(context) {
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
-            if (!booting && !looking && !remoteLookActive() && Random.nextFloat() < blinkChance) {
+            if (!booting && !looking && Random.nextFloat() < blinkChance) {
                 blinkOnce()
             }
             postDelayed(this, blinkMinMs + Random.nextLong(blinkSpanMs.coerceAtLeast(1L)))
@@ -114,10 +111,6 @@ class EyesView(context: Context) : View(context) {
 
             val wantDim = if (now - lastInteractAt > nightDimAfterMs) 0.38f else 1f
             dim += (wantDim - dim) * 0.04f
-
-            if (remoteLook && now > remoteLookUntil) {
-                remoteLook = false
-            }
 
             invalidate()
             postDelayed(this, 33L)
@@ -157,10 +150,6 @@ class EyesView(context: Context) : View(context) {
             is EyeAction.ColorSplit -> setColors(action.left, action.right)
             is EyeAction.Mood -> applyMood(action.name)
             is EyeAction.Scene -> applyScene(action.name)
-            is EyeAction.Look -> {
-                setRemoteLook(action.x, action.y)
-                return
-            }
             is EyeAction.Pulse -> {
                 pulseOn = action.on
                 if (action.on) blinkOnce()
@@ -173,7 +162,6 @@ class EyesView(context: Context) : View(context) {
     private fun stopExtras() {
         rainbow = false
         pulseOn = false
-        remoteLook = false
         blinkOnce()
     }
 
@@ -256,17 +244,6 @@ class EyesView(context: Context) : View(context) {
         blinkOnce()
     }
 
-    fun setRemoteLook(nx: Float, ny: Float) {
-        // Snap immediately. Keep this cheap — called at joystick rate.
-        remoteLook = true
-        remoteLookUntil = System.currentTimeMillis() + 1200L
-        looking = false
-        val (maxX, maxY) = maxTravel()
-        lookX = nx.coerceIn(-1f, 1f) * maxX * glanceRange
-        lookY = ny.coerceIn(-1f, 1f) * maxY * glanceRange
-        // Don't poke dim/lastInteract every packet — the 30fps tick handles night dim.
-        invalidate()
-    }
 
     fun playBoot() {
         booting = true
@@ -287,8 +264,6 @@ class EyesView(context: Context) : View(context) {
         }
     }
 
-    private fun remoteLookActive(): Boolean =
-        remoteLook && System.currentTimeMillis() <= remoteLookUntil
 
     override fun onDetachedFromWindow() {
         removeCallbacks(glanceRunnable)
@@ -370,7 +345,7 @@ class EyesView(context: Context) : View(context) {
     }
 
     private fun glance() {
-        if (looking || remoteLookActive() || booting) return
+        if (looking || booting) return
         looking = true
         val (tx, ty) = randomLook()
         animateLook(tx, ty) {

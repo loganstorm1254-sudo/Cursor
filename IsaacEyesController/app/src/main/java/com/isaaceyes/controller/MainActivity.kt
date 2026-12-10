@@ -6,10 +6,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
-import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
@@ -17,7 +15,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
@@ -25,18 +22,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var splitStatus: TextView
     private lateinit var ipField: EditText
     private var host: EyeClient.Host? = null
-    private var scanning = false
     private var listeningBeacons = false
     private var pulseOn = false
 
-    /** Which eye the next color tap paints in split mode. null = both eyes. */
     private var paintTarget: PaintTarget = PaintTarget.BOTH
     private var leftColor = "blue"
     private var rightColor = "blue"
-
-    private var lastLookSent = 0L
-    private var lastLookX = 0f
-    private var lastLookY = 0f
     private var missPings = 0
 
     private enum class PaintTarget { BOTH, LEFT, RIGHT }
@@ -125,10 +116,6 @@ class MainActivity : AppCompatActivity() {
             addView(scanBtn, weightLp(1f))
         }
 
-        val joystick = JoystickView(this).apply {
-            onMove = { x, y -> sendLook(x, y) }
-        }
-
         val bothBtn = ghostBtn("Both") { setPaintTarget(PaintTarget.BOTH) }
         val leftBtn = ghostBtn("Left") { setPaintTarget(PaintTarget.LEFT) }
         val rightBtn = ghostBtn("Right") { setPaintTarget(PaintTarget.RIGHT) }
@@ -201,9 +188,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        val top = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(8))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             addView(title("ISAAC REMOTE"))
             addView(hint("Keep Eyes open on the tablet · same Wi‑Fi"))
             addView(status)
@@ -212,11 +199,6 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8); bottomMargin = dp(8) })
             addView(linkRow)
-            addView(section("LOOK"))
-            addView(joystick, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(220),
-            ).apply { topMargin = dp(4); bottomMargin = dp(6) })
             addView(section("PAINT"))
             addView(paintRow)
             addView(splitStatus)
@@ -225,32 +207,14 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) })
             addView(section("COLORS"))
-        }
-
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(
-                LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(16), 0, dp(16), dp(16))
-                    addView(grid)
-                },
-            )
+            addView(grid)
         }
 
         setContentView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+            ScrollView(this).apply {
                 setBackgroundColor(Color.parseColor("#070B12"))
-                addView(top, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ))
-                addView(scroll, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f,
-                ))
+                isFillViewport = true
+                addView(content)
             },
         )
 
@@ -263,7 +227,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         listeningBeacons = false
         main.removeCallbacks(keepAlive)
-        EyeClient.clearHost()
         super.onDestroy()
     }
 
@@ -325,22 +288,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun sendLook(x: Float, y: Float) {
-        val h = host ?: return
-        val now = SystemClock.uptimeMillis()
-        val moved = abs(x - lastLookX) > 0.02f || abs(y - lastLookY) > 0.02f
-        val centering = abs(x) < 0.015f && abs(y) < 0.015f
-        if (!moved && !centering) return
-        if (now - lastLookSent < 50L && !centering) return
-        lastLookSent = now
-        lastLookX = x
-        lastLookY = y
-        EyeClient.setLook(h, x, y)
-    }
-
     private fun linkHost(found: EyeClient.Host) {
         host = found
-        EyeClient.bindHost(found)
         missPings = 0
         ipField.setText(found.ip)
         status.text = "linked ${found.ip}:${found.port}"
@@ -354,15 +303,12 @@ class MainActivity : AppCompatActivity() {
             onFound = { found ->
                 main.post {
                     val current = host
-                    if (current == null || current.ip != found.ip) {
-                        linkHost(found)
-                    } else if (current.lookPort != found.lookPort || current.port != found.port) {
+                    if (current == null || current.ip != found.ip || current.port != found.port) {
                         linkHost(found)
                     }
                 }
             },
         )
-        // If nothing links after a few seconds, nudge the user.
         main.postDelayed({
             if (host == null) {
                 status.text = "not found yet — type tablet IP, then Connect"
@@ -372,7 +318,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun startScan() {
         status.text = "scanning Wi‑Fi…"
-        // Continuous beacon listener is already running; just wait for the next packet.
         main.postDelayed({
             if (host == null) {
                 status.text = "not found — type tablet IP, then Connect"
@@ -390,11 +335,8 @@ class MainActivity : AppCompatActivity() {
         status.text = "pinging $ip…"
         EyeClient.ping(h) { ok ->
             main.post {
-                if (ok) {
-                    linkHost(h)
-                } else {
-                    status.text = "can't reach $ip — open Isaac Eyes on tablet"
-                }
+                if (ok) linkHost(h)
+                else status.text = "can't reach $ip — open Isaac Eyes on tablet"
             }
         }
     }

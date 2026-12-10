@@ -11,8 +11,8 @@ android {
         applicationId = "com.isaaceyes.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.8.3"
+        versionCode = 15
+        versionName = "1.9.0"
     }
 
     buildTypes {

@@ -15,7 +15,7 @@ Wake: **`whiskey eyes …`**
 | `whiskey eyes pulse` | heartbeat throb |
 | `whiskey eyes stop` | stop multi + pulse |
 
-Also: boot lids + “online”, night dim after ~45s idle, phone remote look-at.
+Also: boot lids + “online”, night dim after ~45s idle, phone remote for colors/pulse/split.
 
 ## Phone remote
 

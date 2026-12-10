@@ -14,7 +14,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -22,13 +21,11 @@ import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * LAN remote for Isaac Eyes.
- * HTTP :8765 — discrete commands (color / pulse / stop / ping)
+ * HTTP :8765 — color / pulse / stop / ping
  * UDP  :8766 — discovery beacon
- * UDP  :8767 — realtime LOOK;x;y from phone (no TCP handshake = not janky)
  */
 class EyeRemoteServer(
     private val context: Context,
@@ -36,12 +33,10 @@ class EyeRemoteServer(
     private val onStatus: (String) -> Unit,
     private val httpPort: Int = HTTP_PORT,
     private val beaconPort: Int = BEACON_PORT,
-    private val lookPort: Int = LOOK_PORT,
 ) {
     companion object {
         const val HTTP_PORT = 8765
         const val BEACON_PORT = 8766
-        const val LOOK_PORT = 8767
         const val BEACON_PREFIX = "ISAAC_EYES"
     }
 
@@ -50,18 +45,13 @@ class EyeRemoteServer(
     private val running = AtomicBoolean(false)
     private var httpServer: ServerSocket? = null
     private var beaconSocket: DatagramSocket? = null
-    private var lookSocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    /** Latest look sample — flushed to UI at ~30Hz so UDP floods can't ANR the app. */
-    private val pendingLook = AtomicReference<Pair<Float, Float>?>(null)
-    private val lookFlushPosted = AtomicBoolean(false)
 
     fun start() {
         if (running.getAndSet(true)) return
         acquireMulticastLock()
         io.execute { serveHttp() }
         io.execute { broadcastBeacon() }
-        io.execute { listenLook() }
         main.post {
             val ip = localIpv4() ?: "wifi?"
             onStatus("control $ip:$httpPort")
@@ -82,12 +72,6 @@ class EyeRemoteServer(
             /* ignore */
         }
         beaconSocket = null
-        try {
-            lookSocket?.close()
-        } catch (_: Exception) {
-            /* ignore */
-        }
-        lookSocket = null
         try {
             multicastLock?.release()
         } catch (_: Exception) {
@@ -173,56 +157,6 @@ class EyeRemoteServer(
         }
     }
 
-    private fun listenLook() {
-        try {
-            val sock = DatagramSocket(null).apply {
-                reuseAddress = true
-                // Short timeout so we can exit cleanly; receive is still event-driven.
-                soTimeout = 250
-                receiveBufferSize = 64 * 1024
-                bind(InetSocketAddress(lookPort))
-            }
-            lookSocket = sock
-            val buf = ByteArray(128)
-            while (running.get()) {
-                try {
-                    val packet = DatagramPacket(buf, buf.size)
-                    sock.receive(packet)
-                    val text = String(packet.data, 0, packet.length, StandardCharsets.UTF_8).trim()
-                    // LOOK;x;y
-                    if (!text.startsWith("LOOK;")) continue
-                    val parts = text.split(";")
-                    val x = parts.getOrNull(1)?.toFloatOrNull() ?: continue
-                    val y = parts.getOrNull(2)?.toFloatOrNull() ?: continue
-                    pendingLook.set(x to y)
-                    scheduleLookFlush()
-                } catch (_: Exception) {
-                    /* timeout */
-                }
-            }
-        } catch (_: Exception) {
-            /* ignore */
-        }
-    }
-
-    private fun scheduleLookFlush() {
-        if (!lookFlushPosted.compareAndSet(false, true)) return
-        main.post {
-            try {
-                // Drain at most one UI update per frame tick; keep reading latest sample.
-                var guard = 0
-                while (guard++ < 2) {
-                    val sample = pendingLook.getAndSet(null) ?: break
-                    onAction(EyeAction.Look(sample.first, sample.second))
-                }
-            } finally {
-                lookFlushPosted.set(false)
-                // If packets arrived during flush, schedule once more.
-                if (pendingLook.get() != null) scheduleLookFlush()
-            }
-        }
-    }
-
     private fun handleClient(socket: Socket) {
         try {
             socket.soTimeout = 4000
@@ -248,7 +182,7 @@ class EyeRemoteServer(
 
             when (path) {
                 "/ping", "/" -> {
-                    respond(socket, 200, """{"ok":true,"app":"IsaacEyes","port":$httpPort,"look":$lookPort}""")
+                    respond(socket, 200, """{"ok":true,"app":"IsaacEyes","port":$httpPort}""")
                 }
                 "/color" -> {
                     val left = queryParam(query, "left")
@@ -278,8 +212,7 @@ class EyeRemoteServer(
                     if (name == null || name !in EyeColors.moods) {
                         respond(socket, 400, """{"ok":false,"error":"unknown mood"}""")
                     } else {
-                        val action = EyeAction.Mood(name)
-                        main.post { onAction(action) }
+                        main.post { onAction(EyeAction.Mood(name)) }
                         respond(socket, 200, """{"ok":true,"mood":"$name"}""")
                     }
                 }
@@ -288,17 +221,9 @@ class EyeRemoteServer(
                     if (name == null || name !in EyeColors.scenes) {
                         respond(socket, 400, """{"ok":false,"error":"unknown scene"}""")
                     } else {
-                        val action = EyeAction.Scene(name)
-                        main.post { onAction(action) }
+                        main.post { onAction(EyeAction.Scene(name)) }
                         respond(socket, 200, """{"ok":true,"scene":"$name"}""")
                     }
-                }
-                "/look" -> {
-                    // Kept for compatibility; prefer UDP LOOK.
-                    val x = queryParam(query, "x")?.toFloatOrNull() ?: 0f
-                    val y = queryParam(query, "y")?.toFloatOrNull() ?: 0f
-                    main.post { onAction(EyeAction.Look(x, y)) }
-                    respond(socket, 200, """{"ok":true,"look":true}""")
                 }
                 "/pulse" -> {
                     val on = when (queryParam(query, "on")?.lowercase()) {
@@ -372,8 +297,7 @@ class EyeRemoteServer(
             val broadcast = InetAddress.getByName("255.255.255.255")
             while (running.get()) {
                 val ip = localIpv4() ?: "0.0.0.0"
-                // ISAAC_EYES;v1;httpPort;ip;lookPort
-                val payload = "$BEACON_PREFIX;v1;$httpPort;$ip;$lookPort"
+                val payload = "$BEACON_PREFIX;v1;$httpPort;$ip"
                     .toByteArray(StandardCharsets.UTF_8)
                 try {
                     sock.send(DatagramPacket(payload, payload.size, broadcast, beaconPort))

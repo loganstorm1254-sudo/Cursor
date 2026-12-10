@@ -155,11 +155,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyAction(action: EyeAction, fromRemote: Boolean) {
-        // Look packets are high-rate — apply gaze only, no status/TTS churn.
-        if (action is EyeAction.Look) {
-            eyes.apply(action)
-            return
-        }
         eyes.apply(action)
         voice?.muteFor(3500L)
         robot?.say(action.speakLine())

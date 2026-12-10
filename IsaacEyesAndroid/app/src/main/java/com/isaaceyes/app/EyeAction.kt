@@ -6,7 +6,6 @@ sealed class EyeAction {
     data class ColorSplit(val left: String, val right: String) : EyeAction()
     data class Mood(val name: String) : EyeAction()
     data class Scene(val name: String) : EyeAction()
-    data class Look(val x: Float, val y: Float) : EyeAction() // -1..1
     data class Pulse(val on: Boolean) : EyeAction()
     object Stop : EyeAction()
 
@@ -15,7 +14,6 @@ sealed class EyeAction {
         is ColorSplit -> "eyes changed to $left and $right"
         is Mood -> "mood $name"
         is Scene -> "scene $name"
-        is Look -> "looking"
         is Pulse -> if (on) "pulse on" else "pulse off"
         Stop -> "stopped"
     }
@@ -25,7 +23,6 @@ sealed class EyeAction {
         is ColorSplit -> "$left|$right"
         is Mood -> "mood:$name"
         is Scene -> "scene:$name"
-        is Look -> "look"
         is Pulse -> if (on) "pulse:on" else "pulse:off"
         Stop -> "stop"
     }

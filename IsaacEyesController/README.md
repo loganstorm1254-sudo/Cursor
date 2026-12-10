@@ -2,7 +2,6 @@
 
 Phone controller for Isaac Eyes (same Wi‑Fi).
 
-- **Joystick** — UDP look packets (smooth, no HTTP spam)
 - **Paint** — Both / Left / Right, then tap a color (`Send L|R` for split)
 - **Pulse** / **Stop**
 - Auto-discovers the tablet and keeps the link alive

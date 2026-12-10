@@ -24,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var root: FrameLayout
     private var voice: OfflineVoice? = null
+    private var robot: RobotSpeak? = null
     private var insetsController: WindowInsetsControllerCompat? = null
 
     private val micPermission = registerForActivityResult(
@@ -90,6 +91,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         enterImmersive()
+        robot = RobotSpeak(this) { speaking ->
+            if (speaking) {
+                // Cover the spoken line so the mic does not re-trigger.
+                voice?.muteFor(3500L)
+            } else {
+                voice?.muteFor(400L)
+                enterImmersive()
+            }
+        }
         ensureMicAndListen()
     }
 
@@ -113,6 +123,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         voice?.stop()
         voice = null
+        robot?.shutdown()
+        robot = null
         super.onDestroy()
     }
 
@@ -169,7 +181,11 @@ class MainActivity : AppCompatActivity() {
         voice = OfflineVoice(
             context = this,
             onListening = { active -> eyes.setListening(active) },
-            onCommand = { name -> eyes.setEyeCommand(name) },
+            onCommand = { name ->
+                eyes.setEyeCommand(name)
+                voice?.muteFor(3500L)
+                robot?.sayEyesChanged(name)
+            },
             onStatus = { msg -> status.text = msg },
         ).also { it.start() }
     }

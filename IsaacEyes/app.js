@@ -214,6 +214,20 @@ function parseEyeColorCommand(text) {
 let lastApplied = "";
 let lastAppliedAt = 0;
 
+function speakEyesChanged(color) {
+  const SR = window.speechSynthesis;
+  if (!SR) return;
+  SR.cancel();
+  const u = new SpeechSynthesisUtterance(`eyes changed to ${color}`);
+  u.lang = "en-US";
+  u.pitch = 0.55;
+  u.rate = 0.82;
+  const voices = SR.getVoices();
+  const en = voices.find((v) => /en[-_]?US/i.test(v.lang)) || voices[0];
+  if (en) u.voice = en;
+  SR.speak(u);
+}
+
 function handleTranscript(text) {
   const name = parseEyeColorCommand(text);
   if (!name) return false;
@@ -222,6 +236,7 @@ function handleTranscript(text) {
   lastApplied = name;
   lastAppliedAt = now;
   setEyeCommand(name);
+  speakEyesChanged(name);
   return true;
 }
 

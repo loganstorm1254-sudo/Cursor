@@ -30,6 +30,13 @@ class OfflineVoice(
     private val started = AtomicBoolean(false)
     private var lastCommandAt = 0L
     private var lastCommand = ""
+    /** Ignore mic results while TTS is speaking (avoids feedback loops). */
+    @Volatile
+    private var mutedUntil = 0L
+
+    fun muteFor(ms: Long) {
+        mutedUntil = System.currentTimeMillis() + ms.coerceAtLeast(0L)
+    }
 
     fun start() {
         if (started.getAndSet(true)) return
@@ -189,6 +196,7 @@ class OfflineVoice(
 
     private fun handleHypothesis(hypothesis: String?) {
         if (hypothesis.isNullOrBlank()) return
+        if (System.currentTimeMillis() < mutedUntil) return
         val text = try {
             JSONObject(hypothesis).optString("text", "").ifBlank { hypothesis }
         } catch (_: Exception) {

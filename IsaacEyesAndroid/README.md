@@ -12,6 +12,8 @@ Examples: `whiskey eyes blue`, `whiskey eyes red`, `whiskey eyes multi`.
 
 Bare `eyes blue` / normal talk is ignored. Colors: blue, red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint, **multi** (animated).
 
+After a change, the tablet says **“eyes changed to {color}”** in a flat robotic TTS voice.
+
 First launch downloads a ~40MB speech model (needs internet once), then works offline. Dim blue corner-dot = listening; bright = heard.
 
 ## Install

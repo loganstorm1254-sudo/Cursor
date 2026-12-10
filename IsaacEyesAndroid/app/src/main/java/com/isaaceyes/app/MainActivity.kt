@@ -155,12 +155,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyAction(action: EyeAction, fromRemote: Boolean) {
-        eyes.apply(action)
-        // Don't TTS every joystick look packet.
-        if (action !is EyeAction.Look) {
-            voice?.muteFor(3500L)
-            robot?.say(action.speakLine())
+        // Look packets are high-rate — apply gaze only, no status/TTS churn.
+        if (action is EyeAction.Look) {
+            eyes.apply(action)
+            return
         }
+        eyes.apply(action)
+        voice?.muteFor(3500L)
+        robot?.say(action.speakLine())
         setVoiceStatus(if (fromRemote) "remote: ${action.statusLine()}" else action.statusLine())
     }
 

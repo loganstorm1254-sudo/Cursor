@@ -159,7 +159,7 @@ class EyesView(context: Context) : View(context) {
             is EyeAction.Scene -> applyScene(action.name)
             is EyeAction.Look -> {
                 setRemoteLook(action.x, action.y)
-                return // no heard-dot spam while dragging
+                return
             }
             is EyeAction.Pulse -> {
                 pulseOn = action.on
@@ -257,15 +257,14 @@ class EyesView(context: Context) : View(context) {
     }
 
     fun setRemoteLook(nx: Float, ny: Float) {
-        // Snap immediately — animating every joystick packet felt janky.
+        // Snap immediately. Keep this cheap — called at joystick rate.
         remoteLook = true
         remoteLookUntil = System.currentTimeMillis() + 1200L
         looking = false
         val (maxX, maxY) = maxTravel()
         lookX = nx.coerceIn(-1f, 1f) * maxX * glanceRange
         lookY = ny.coerceIn(-1f, 1f) * maxY * glanceRange
-        lastInteractAt = System.currentTimeMillis()
-        dim = 1f
+        // Don't poke dim/lastInteract every packet — the 30fps tick handles night dim.
         invalidate()
     }
 

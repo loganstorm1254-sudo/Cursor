@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 object EyeClient {
@@ -24,8 +25,11 @@ object EyeClient {
 
     private val cmdIo = Executors.newSingleThreadExecutor()
     private val netIo = Executors.newCachedThreadPool()
+    private val lookIo = Executors.newSingleThreadExecutor()
     private val lookSocket = AtomicReference<DatagramSocket?>(null)
     private val lookTarget = AtomicReference<InetSocketAddress?>(null)
+    private val pendingLook = AtomicReference<Pair<Float, Float>?>(null)
+    private val lookFlushPosted = AtomicBoolean(false)
 
     fun bindHost(host: Host) {
         lookTarget.set(InetSocketAddress(InetAddress.getByName(host.ip), host.lookPort))
@@ -34,6 +38,7 @@ object EyeClient {
 
     fun clearHost() {
         lookTarget.set(null)
+        pendingLook.set(null)
     }
 
     private fun ensureLookSocket(): DatagramSocket {
@@ -42,20 +47,57 @@ object EyeClient {
             lookSocket.get()?.let { return it }
             val sock = DatagramSocket()
             sock.broadcast = false
+            // Don't let a stalled Wi-Fi block the look sender forever.
+            sock.soTimeout = 0
             lookSocket.set(sock)
             return sock
         }
     }
 
-    /** Fire-and-forget UDP look — no TCP handshake. */
+    /**
+     * Queue latest look sample and send from one background thread.
+     * Never opens TCP; never blocks the UI; drops intermediate samples.
+     */
     fun setLook(host: Host, x: Float, y: Float) {
         try {
-            bindHost(host)
-            val addr = lookTarget.get() ?: return
-            val payload = "LOOK;$x;$y".toByteArray(StandardCharsets.UTF_8)
-            ensureLookSocket().send(DatagramPacket(payload, payload.size, addr))
+            if (lookTarget.get() == null) bindHost(host)
         } catch (_: Exception) {
-            /* drop packet if wifi blips */
+            return
+        }
+        pendingLook.set(x to y)
+        pumpLookSender()
+    }
+
+    private fun pumpLookSender() {
+        if (!lookFlushPosted.compareAndSet(false, true)) return
+        lookIo.execute {
+            try {
+                while (true) {
+                    val sample = pendingLook.getAndSet(null) ?: break
+                    val addr = lookTarget.get() ?: break
+                    val payload = "LOOK;${sample.first};${sample.second}"
+                        .toByteArray(StandardCharsets.UTF_8)
+                    try {
+                        ensureLookSocket().send(DatagramPacket(payload, payload.size, addr))
+                    } catch (_: Exception) {
+                        try {
+                            lookSocket.getAndSet(null)?.close()
+                        } catch (_: Exception) {
+                            /* ignore */
+                        }
+                        break
+                    }
+                    // Cap send rate ~20Hz; drop intermediate samples via pendingLook.
+                    try {
+                        Thread.sleep(50L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+            } finally {
+                lookFlushPosted.set(false)
+                if (pendingLook.get() != null) pumpLookSender()
+            }
         }
     }
 
@@ -100,7 +142,6 @@ object EyeClient {
         }
     }
 
-    /** Keep listening for beacons; useful to refresh link without blocking UI. */
     fun listenBeacons(
         running: () -> Boolean,
         onFound: (Host) -> Unit,

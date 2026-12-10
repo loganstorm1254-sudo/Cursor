@@ -22,6 +22,7 @@ import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * LAN remote for Isaac Eyes.
@@ -51,6 +52,9 @@ class EyeRemoteServer(
     private var beaconSocket: DatagramSocket? = null
     private var lookSocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    /** Latest look sample — flushed to UI at ~30Hz so UDP floods can't ANR the app. */
+    private val pendingLook = AtomicReference<Pair<Float, Float>?>(null)
+    private val lookFlushPosted = AtomicBoolean(false)
 
     fun start() {
         if (running.getAndSet(true)) return
@@ -173,7 +177,9 @@ class EyeRemoteServer(
         try {
             val sock = DatagramSocket(null).apply {
                 reuseAddress = true
-                soTimeout = 1000
+                // Short timeout so we can exit cleanly; receive is still event-driven.
+                soTimeout = 250
+                receiveBufferSize = 64 * 1024
                 bind(InetSocketAddress(lookPort))
             }
             lookSocket = sock
@@ -188,13 +194,32 @@ class EyeRemoteServer(
                     val parts = text.split(";")
                     val x = parts.getOrNull(1)?.toFloatOrNull() ?: continue
                     val y = parts.getOrNull(2)?.toFloatOrNull() ?: continue
-                    main.post { onAction(EyeAction.Look(x, y)) }
+                    pendingLook.set(x to y)
+                    scheduleLookFlush()
                 } catch (_: Exception) {
                     /* timeout */
                 }
             }
         } catch (_: Exception) {
             /* ignore */
+        }
+    }
+
+    private fun scheduleLookFlush() {
+        if (!lookFlushPosted.compareAndSet(false, true)) return
+        main.post {
+            try {
+                // Drain at most one UI update per frame tick; keep reading latest sample.
+                var guard = 0
+                while (guard++ < 2) {
+                    val sample = pendingLook.getAndSet(null) ?: break
+                    onAction(EyeAction.Look(sample.first, sample.second))
+                }
+            } finally {
+                lookFlushPosted.set(false)
+                // If packets arrived during flush, schedule once more.
+                if (pendingLook.get() != null) scheduleLookFlush()
+            }
         }
     }
 

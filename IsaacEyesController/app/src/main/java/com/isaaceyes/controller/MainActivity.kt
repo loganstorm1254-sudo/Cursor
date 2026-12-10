@@ -331,11 +331,10 @@ class MainActivity : AppCompatActivity() {
         val moved = abs(x - lastLookX) > 0.02f || abs(y - lastLookY) > 0.02f
         val centering = abs(x) < 0.015f && abs(y) < 0.015f
         if (!moved && !centering) return
-        if (now - lastLookSent < 33L && !centering) return
+        if (now - lastLookSent < 50L && !centering) return
         lastLookSent = now
         lastLookX = x
         lastLookY = y
-        // UDP — do this on the UI thread path is fine (tiny datagram)
         EyeClient.setLook(h, x, y)
     }
 

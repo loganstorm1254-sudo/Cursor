@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="void_black">#050608</color>
+    <color name="eye_core">#F7FBFF</color>
+    <color name="eye_fill">#E8EEF5</color>
+    <color name="eye_edge">#B7C4D3</color>
+</resources>

@@ -26,8 +26,13 @@ object EyeColors {
         "mint" to Color.parseColor("#5EEAD4"),
     )
 
-    /** Spoken color/mode words after the wake phrase. */
-    val commandNames: List<String> = map.keys.toList() + listOf("multi")
+    val moods = setOf("angry", "happy", "sleepy")
+    val scenes = setOf("alert", "idle", "scan")
+    val modes = setOf("multi", "pulse", "heartbeat", "stop")
+
+    val commandNames: List<String> =
+        map.keys.toList() + listOf("multi") + moods.toList() + scenes.toList() +
+            listOf("pulse", "heartbeat", "stop")
 
     private val aliases = mapOf(
         "blew" to "blue",
@@ -45,24 +50,37 @@ object EyeColors {
         "multicolor" to "multi",
         "multicolour" to "multi",
         "rainbow" to "multi",
+        "mad" to "angry",
+        "upset" to "angry",
+        "glad" to "happy",
+        "tired" to "sleepy",
+        "sleep" to "sleepy",
+        "alarm" to "alert",
+        "calm" to "idle",
+        "search" to "scan",
+        "scanning" to "scan",
     )
 
     fun resolveColorName(raw: String): String? {
         val word = raw.lowercase().trim()
         if (word == "multi") return "multi"
         if (map.containsKey(word)) return word
-        aliases[word]?.let { return it }
+        aliases[word]?.let { mapped ->
+            if (map.containsKey(mapped) || mapped == "multi") return mapped
+        }
         return null
     }
 
-    /**
-     * Only accepts: "whiskey eyes {color}".
-     * Bare "eyes blue" / "eyes red" is rejected.
-     */
-    fun parseCommand(raw: String): String? {
-        var t = raw.lowercase()
+    fun resolveToken(raw: String): String? {
+        val word = raw.lowercase().trim()
+        if (word in moods || word in scenes || word in modes) return word
+        aliases[word]?.let { return it }
+        return resolveColorName(word)
+    }
+
+    fun normalizeSpeech(raw: String): String {
+        return raw.lowercase()
             .replace(Regex("[.,!?]"), " ")
-            // ASR mangling of "whiskey"
             .replace(Regex("""\bwhisky\b"""), "whiskey")
             .replace(Regex("""\bwisky\b"""), "whiskey")
             .replace(Regex("""\bwiskey\b"""), "whiskey")
@@ -78,13 +96,44 @@ object EyeColors {
             .replace(Regex("""\bice\s+"""), "eyes ")
             .replace(Regex("""\beye\s+"""), "eyes ")
             .replace(Regex("""\smulti\s*colou?r\b"""), " multi ")
+            .replace(Regex("""\sheart\s*beat\b"""), " heartbeat ")
             .replace(Regex("""\s+"""), " ")
             .trim()
+    }
 
-        // Hard require the wake word — "eyes blue" alone must never match.
+    /**
+     * Only accepts wake: "whiskey eyes …"
+     * Colors, split colors, moods, scenes, pulse, stop.
+     */
+    fun parseCommand(raw: String): EyeAction? {
+        val t = normalizeSpeech(raw)
         if (!Regex("""\bwhiskey\b""").containsMatchIn(t)) return null
 
-        val m = Regex("""\bwhiskey\s+eyes\s+([a-z]+)""").find(t) ?: return null
-        return resolveColorName(m.groupValues[1])
+        val after = t.substringAfter("whiskey eyes", missingDelimiterValue = "")
+            .trim()
+            .takeIf { it.isNotEmpty() && t.contains("whiskey eyes") }
+            ?: return null
+
+        val tokens = after.split(" ").filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return null
+
+        val first = resolveToken(tokens[0]) ?: return null
+        when (first) {
+            "stop" -> return EyeAction.Stop
+            "pulse", "heartbeat" -> return EyeAction.Pulse(true)
+            in moods -> return EyeAction.Mood(first)
+            in scenes -> return EyeAction.Scene(first)
+            "multi" -> return EyeAction.ColorBoth("multi")
+        }
+
+        val color1 = resolveColorName(first) ?: return null
+        if (tokens.size >= 2) {
+            val second = resolveToken(tokens[1])
+            val color2 = second?.let { resolveColorName(it) }
+            if (color2 != null && color2 != "multi" && color1 != "multi") {
+                return EyeAction.ColorSplit(color1, color2)
+            }
+        }
+        return EyeAction.ColorBoth(color1)
     }
 }

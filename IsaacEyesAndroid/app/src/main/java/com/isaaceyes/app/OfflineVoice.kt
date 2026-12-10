@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream
 class OfflineVoice(
     private val context: Context,
     private val onListening: (Boolean) -> Unit,
-    private val onCommand: (String) -> Unit,
+    private val onCommand: (EyeAction) -> Unit,
     private val onStatus: (String) -> Unit,
 ) : RecognitionListener {
     private val main = Handler(Looper.getMainLooper())
@@ -204,17 +204,18 @@ class OfflineVoice(
         }
         if (text.isBlank()) return
 
-        val name = EyeColors.parseCommand(text) ?: return
+        val action = EyeColors.parseCommand(text) ?: return
+        val key = action.statusLine()
         val now = System.currentTimeMillis()
-        if (name == lastCommand && now - lastCommandAt < 1500L) return
-        lastCommand = name
+        if (key == lastCommand && now - lastCommandAt < 1500L) return
+        lastCommand = key
         lastCommandAt = now
         main.post {
-            onCommand(name)
-            onStatus("heard: whiskey eyes $name")
+            onCommand(action)
+            onStatus("heard: whiskey eyes $key")
         }
         main.postDelayed({
-            onStatus("listening — whiskey eyes {color}")
+            onStatus("listening — whiskey eyes {cmd}")
         }, 1600L)
     }
 }

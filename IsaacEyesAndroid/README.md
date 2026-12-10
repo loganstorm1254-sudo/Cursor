@@ -1,32 +1,30 @@
 # Isaac Eyes (Android)
 
-Fullscreen Kaylon-style squircle eyes for Android / Fire tablets. Eyes blink and glance on their own.
+Fullscreen Kaylon-style squircle eyes for Android / Fire tablets.
 
 ## Voice (offline Vosk)
 
-**Only command:**
+Wake: **`whiskey eyes …`**
 
-> **whiskey eyes {color}**
+| Command | Effect |
+|---|---|
+| `whiskey eyes blue` | solid color (many colors + `multi`) |
+| `whiskey eyes blue red` | split left/right |
+| `whiskey eyes angry` / `happy` / `sleepy` | mood |
+| `whiskey eyes alert` / `idle` / `scan` | scene |
+| `whiskey eyes pulse` | heartbeat throb |
+| `whiskey eyes stop` | stop multi + pulse |
 
-Examples: `whiskey eyes blue`, `whiskey eyes red`, `whiskey eyes multi`.
-
-Bare `eyes blue` / normal talk is ignored. Colors: blue, red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint, **multi** (animated).
-
-After a change, the tablet says **“eyes changed to {color}”** in a flat robotic TTS voice.
-
-First launch downloads a ~40MB speech model (needs internet once), then works offline. Dim blue corner-dot = listening; bright = heard.
-
-## Install
-
-APK: `releases/IsaacEyes.apk` (v1.5)
-
-```bash
-adb install -r releases/IsaacEyes.apk
-```
-
-Allow microphone (+ internet on first run). Wait for **listening — whiskey eyes {color}**.
+Also: boot lids + “online”, night dim after ~45s idle, phone remote look-at.
 
 ## Phone remote
 
-Install **Isaac Remote** (`releases/IsaacEyesController.apk`) on your phone (same Wi‑Fi).
-Tablet status shows `control 192.168.x.x:8765`. Scan or type that IP, then tap a color.
+Install **Isaac Remote** (`releases/IsaacEyesController.apk`) on the same Wi‑Fi.
+Tablet status shows `control 192.168.x.x:8765`.
+
+## Install
+
+```bash
+adb install -r releases/IsaacEyes.apk
+adb install -r releases/IsaacEyesController.apk
+```

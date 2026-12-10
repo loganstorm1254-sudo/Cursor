@@ -40,21 +40,18 @@ object EyeClient {
                         val text = String(packet.data, 0, packet.length, StandardCharsets.UTF_8).trim()
                         if (!text.startsWith(BEACON_PREFIX)) continue
                         val parts = text.split(";")
-                        // ISAAC_EYES;v1;8765;192.168.x.x
                         val port = parts.getOrNull(2)?.toIntOrNull() ?: DEFAULT_HTTP_PORT
                         val ip = parts.getOrNull(3)?.takeIf { it.isNotBlank() && it != "0.0.0.0" }
                             ?: packet.address.hostAddress
                             ?: continue
                         val key = "$ip:$port"
-                        if (seen.add(key)) {
-                            onFound(Host(ip, port))
-                        }
+                        if (seen.add(key)) onFound(Host(ip, port))
                     } catch (_: Exception) {
                         /* timeout slice */
                     }
                 }
             } catch (_: Exception) {
-                /* bind failed — user can type IP */
+                /* bind failed */
             } finally {
                 try {
                     socket?.close()
@@ -66,10 +63,10 @@ object EyeClient {
         }
     }
 
-    fun setColor(host: Host, color: String, onResult: (ok: Boolean, detail: String) -> Unit) {
+    fun get(host: Host, path: String, onResult: (ok: Boolean, detail: String) -> Unit) {
         io.execute {
             try {
-                val url = URL("http://${host.ip}:${host.port}/color?name=${java.net.URLEncoder.encode(color, "UTF-8")}")
+                val url = URL("http://${host.ip}:${host.port}$path")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 2500
                     readTimeout = 2500
@@ -83,28 +80,44 @@ object EyeClient {
                     conn.errorStream?.bufferedReader()?.readText().orEmpty()
                 }
                 conn.disconnect()
-                onResult(code in 200..299 && body.contains("\"ok\":true"), body.ifBlank { "HTTP $code" })
+                onResult(code in 200..299 && (body.contains("\"ok\":true") || path.startsWith("/look")), body.ifBlank { "HTTP $code" })
             } catch (e: Exception) {
                 onResult(false, e.message ?: "failed")
             }
         }
     }
 
-    fun ping(host: Host, onResult: (ok: Boolean) -> Unit) {
-        io.execute {
-            try {
-                val url = URL("http://${host.ip}:${host.port}/ping")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 2000
-                    readTimeout = 2000
-                    requestMethod = "GET"
-                }
-                val ok = conn.responseCode in 200..299
-                conn.disconnect()
-                onResult(ok)
-            } catch (_: Exception) {
-                onResult(false)
-            }
-        }
+    fun setColor(host: Host, color: String, onResult: (ok: Boolean, detail: String) -> Unit) {
+        get(host, "/color?name=${enc(color)}", onResult)
     }
+
+    fun setSplit(host: Host, left: String, right: String, onResult: (ok: Boolean, detail: String) -> Unit) {
+        get(host, "/color?left=${enc(left)}&right=${enc(right)}", onResult)
+    }
+
+    fun setMood(host: Host, mood: String, onResult: (ok: Boolean, detail: String) -> Unit) {
+        get(host, "/mood?name=${enc(mood)}", onResult)
+    }
+
+    fun setScene(host: Host, scene: String, onResult: (ok: Boolean, detail: String) -> Unit) {
+        get(host, "/scene?name=${enc(scene)}", onResult)
+    }
+
+    fun setLook(host: Host, x: Float, y: Float, onResult: (ok: Boolean, detail: String) -> Unit = { _, _ -> }) {
+        get(host, "/look?x=$x&y=$y", onResult)
+    }
+
+    fun setPulse(host: Host, on: Boolean, onResult: (ok: Boolean, detail: String) -> Unit) {
+        get(host, "/pulse?on=${if (on) 1 else 0}", onResult)
+    }
+
+    fun stop(host: Host, onResult: (ok: Boolean, detail: String) -> Unit) {
+        get(host, "/stop", onResult)
+    }
+
+    fun ping(host: Host, onResult: (ok: Boolean) -> Unit) {
+        get(host, "/ping") { ok, _ -> onResult(ok) }
+    }
+
+    private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
 }

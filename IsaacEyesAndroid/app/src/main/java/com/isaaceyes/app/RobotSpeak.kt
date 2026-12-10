@@ -50,12 +50,29 @@ class RobotSpeak(
     }
 
     fun sayEyesChanged(color: String) {
-        if (!ready.get()) return
-        val line = "eyes changed to $color"
+        say("eyes changed to $color")
+    }
+
+    fun say(line: String) {
+        if (!ready.get() || line.isBlank()) return
         utteranceSeq += 1
         val id = "isaac-$utteranceSeq"
         val params = Bundle()
         tts.speak(line, TextToSpeech.QUEUE_FLUSH, params, id)
+    }
+
+    fun sayOnlineWhenReady() {
+        // TTS init is async — retry briefly until ready.
+        fun trySay(left: Int) {
+            if (ready.get()) {
+                say("online")
+            } else if (left > 0) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    trySay(left - 1)
+                }, 250L)
+            }
+        }
+        trySay(20)
     }
 
     fun shutdown() {

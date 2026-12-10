@@ -24,12 +24,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * LAN remote for Isaac Eyes.
- * HTTP :[httpPort]  GET /ping  |  GET|POST /color?name=blue
- * UDP beacon on [udpPort] so the phone controller can discover this tablet.
+ * HTTP :8765  /ping /color /mood /scene /look /pulse /stop
+ * UDP beacon on :8766
  */
 class EyeRemoteServer(
     private val context: Context,
-    private val onColor: (String) -> Unit,
+    private val onAction: (EyeAction) -> Unit,
     private val onStatus: (String) -> Unit,
     private val httpPort: Int = HTTP_PORT,
     private val udpPort: Int = UDP_PORT,
@@ -73,7 +73,6 @@ class EyeRemoteServer(
     }
 
     fun localIpv4(): String? {
-        // Prefer Wi-Fi IPv4.
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -143,7 +142,6 @@ class EyeRemoteServer(
             socket.soTimeout = 4000
             val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
             val requestLine = reader.readLine() ?: return
-            // Drain headers (and optional tiny body we don't need for GET).
             var contentLength = 0
             while (true) {
                 val line = reader.readLine() ?: break
@@ -158,28 +156,78 @@ class EyeRemoteServer(
             }
 
             val parts = requestLine.split(" ")
-            val method = parts.getOrNull(0)?.uppercase() ?: "GET"
             val pathQuery = parts.getOrNull(1) ?: "/"
             val path = pathQuery.substringBefore("?")
             val query = pathQuery.substringAfter("?", "")
 
-            when {
-                path == "/ping" || path == "/" -> {
+            when (path) {
+                "/ping", "/" -> {
                     respond(socket, 200, """{"ok":true,"app":"IsaacEyes","port":$httpPort}""")
                 }
-                path == "/color" && (method == "GET" || method == "POST") -> {
+                "/color" -> {
+                    val left = queryParam(query, "left")
+                    val right = queryParam(query, "right")
                     val name = queryParam(query, "name")
                         ?: queryParam(query, "c")
                         ?: queryParam(query, "color")
-                    val resolved = name?.let { EyeColors.resolveColorName(it) }
-                    if (resolved == null) {
+                    val action = when {
+                        left != null && right != null -> {
+                            val l = EyeColors.resolveColorName(left)
+                            val r = EyeColors.resolveColorName(right)
+                            if (l == null || r == null || l == "multi" || r == "multi") null
+                            else EyeAction.ColorSplit(l, r)
+                        }
+                        name != null -> EyeColors.resolveColorName(name)?.let { EyeAction.ColorBoth(it) }
+                        else -> null
+                    }
+                    if (action == null) {
                         respond(socket, 400, """{"ok":false,"error":"unknown color"}""")
                     } else {
-                        main.post { onColor(resolved) }
-                        respond(socket, 200, """{"ok":true,"color":"$resolved"}""")
+                        main.post { onAction(action) }
+                        respond(socket, 200, """{"ok":true,"action":"${action.statusLine()}"}""")
                     }
                 }
-                path == "/colors" -> {
+                "/mood" -> {
+                    val name = queryParam(query, "name")?.lowercase()
+                    if (name == null || name !in EyeColors.moods) {
+                        respond(socket, 400, """{"ok":false,"error":"unknown mood"}""")
+                    } else {
+                        val action = EyeAction.Mood(name)
+                        main.post { onAction(action) }
+                        respond(socket, 200, """{"ok":true,"mood":"$name"}""")
+                    }
+                }
+                "/scene" -> {
+                    val name = queryParam(query, "name")?.lowercase()
+                    if (name == null || name !in EyeColors.scenes) {
+                        respond(socket, 400, """{"ok":false,"error":"unknown scene"}""")
+                    } else {
+                        val action = EyeAction.Scene(name)
+                        main.post { onAction(action) }
+                        respond(socket, 200, """{"ok":true,"scene":"$name"}""")
+                    }
+                }
+                "/look" -> {
+                    val x = queryParam(query, "x")?.toFloatOrNull() ?: 0f
+                    val y = queryParam(query, "y")?.toFloatOrNull() ?: 0f
+                    val action = EyeAction.Look(x, y)
+                    main.post { onAction(action) }
+                    respond(socket, 200, """{"ok":true,"look":true}""")
+                }
+                "/pulse" -> {
+                    val on = when (queryParam(query, "on")?.lowercase()) {
+                        "0", "false", "off" -> false
+                        else -> true
+                    }
+                    val action = EyeAction.Pulse(on)
+                    main.post { onAction(action) }
+                    respond(socket, 200, """{"ok":true,"pulse":$on}""")
+                }
+                "/stop" -> {
+                    main.post { onAction(EyeAction.Stop) }
+                    respond(socket, 200, """{"ok":true,"stop":true}""")
+                }
+                "/colors" -> {
                     val list = EyeColors.commandNames.joinToString(",") { "\"$it\"" }
                     respond(socket, 200, """{"ok":true,"colors":[$list]}""")
                 }

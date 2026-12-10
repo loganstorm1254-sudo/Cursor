@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -29,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     private var insetsController: WindowInsetsControllerCompat? = null
     private var controlLine = ""
     private var voiceLine = ""
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val micPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -101,6 +104,12 @@ class MainActivity : AppCompatActivity() {
                 enterImmersive()
             }
         }
+        // Boot lids + "online"
+        mainHandler.postDelayed({
+            robot?.sayOnlineWhenReady()
+            voice?.muteFor(2500L)
+        }, 900L)
+
         startRemoteControl()
         ensureMicAndListen()
     }
@@ -137,7 +146,7 @@ class MainActivity : AppCompatActivity() {
         if (remote != null) return
         remote = EyeRemoteServer(
             context = this,
-            onColor = { name -> applyEyeCommand(name) },
+            onAction = { action -> applyAction(action, fromRemote = true) },
             onStatus = { msg ->
                 controlLine = msg
                 refreshStatus()
@@ -145,11 +154,14 @@ class MainActivity : AppCompatActivity() {
         ).also { it.start() }
     }
 
-    private fun applyEyeCommand(name: String) {
-        eyes.setEyeCommand(name)
-        voice?.muteFor(3500L)
-        robot?.sayEyesChanged(name)
-        setVoiceStatus("remote: $name")
+    private fun applyAction(action: EyeAction, fromRemote: Boolean) {
+        eyes.apply(action)
+        // Don't TTS every joystick look packet.
+        if (action !is EyeAction.Look) {
+            voice?.muteFor(3500L)
+            robot?.say(action.speakLine())
+        }
+        setVoiceStatus(if (fromRemote) "remote: ${action.statusLine()}" else action.statusLine())
     }
 
     private fun setVoiceStatus(msg: String) {
@@ -217,7 +229,7 @@ class MainActivity : AppCompatActivity() {
         voice = OfflineVoice(
             context = this,
             onListening = { active -> eyes.setListening(active) },
-            onCommand = { name -> applyEyeCommand(name) },
+            onCommand = { action -> applyAction(action, fromRemote = false) },
             onStatus = { msg -> setVoiceStatus(msg) },
         ).also { it.start() }
     }

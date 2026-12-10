@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <title>Aether Ops</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">AETHER</div>
+        <div class="crumbs">
+          OPS · ARRAY NODE 7 · SECTOR GRID ONLINE
+        </div>
+        <div class="clock" id="clock">00:00:00</div>
+      </header>
+
+      <section class="wall">
+        <aside class="col left">
+          <div class="panel feeds">
+            <div class="panel-h">OPTIC FEEDS</div>
+            <div class="feed-row">
+              <div class="feed"><span>CAM A</span></div>
+              <div class="feed"><span>CAM B</span></div>
+              <div class="feed"><span>CAM C</span></div>
+            </div>
+          </div>
+          <div class="panel core">
+            <div class="panel-h">CORE FIELD</div>
+            <canvas id="core" width="280" height="220"></canvas>
+            <div class="meta">STABLE · 0.92φ</div>
+          </div>
+          <div class="panel bars">
+            <div class="panel-h">LOAD</div>
+            <div class="bar" style="--v:72%"><i></i><em>PWR</em></div>
+            <div class="bar" style="--v:54%"><i></i><em>NET</em></div>
+            <div class="bar warn" style="--v:81%"><i></i><em>THERM</em></div>
+            <div class="bar" style="--v:38%"><i></i><em>AUX</em></div>
+          </div>
+        </aside>
+
+        <main class="col center">
+          <div class="panel schem">
+            <div class="panel-h">
+              STRUCTURE MAP · NODE ARRAY
+              <span class="tag" id="schemTag">TRACKING</span>
+            </div>
+            <canvas id="schematic" width="720" height="280"></canvas>
+            <div class="schem-stats">
+              <span>RANGE 14.2km</span>
+              <span>BEARING 041°</span>
+              <span>LOCK SOFT</span>
+              <span id="pulseRead">PULSE 62</span>
+            </div>
+          </div>
+          <div class="row mid">
+            <div class="panel wave">
+              <div class="panel-h">SIGNAL TRACE</div>
+              <canvas id="wave" width="340" height="110"></canvas>
+            </div>
+            <div class="panel hex">
+              <div class="panel-h">GRID INDEX</div>
+              <canvas id="hex" width="200" height="110"></canvas>
+            </div>
+            <div class="panel spark">
+              <div class="panel-h">TELEMETRY</div>
+              <canvas id="spark" width="200" height="110"></canvas>
+            </div>
+          </div>
+        </main>
+
+        <aside class="col right">
+          <div class="panel secure">
+            <div class="panel-h">SECURITY MONITOR</div>
+            <div class="cells">
+              <div class="cell active" data-cell="1">
+                <header>CELL 01</header>
+                <canvas class="radar" width="120" height="90"></canvas>
+              </div>
+              <div class="cell" data-cell="2">
+                <header>CELL 02</header>
+                <canvas class="radar" width="120" height="90"></canvas>
+              </div>
+              <div class="cell" data-cell="3">
+                <header>CELL 03</header>
+                <canvas class="radar" width="120" height="90"></canvas>
+              </div>
+              <div class="cell" data-cell="4">
+                <header>CELL 04</header>
+                <canvas class="radar" width="120" height="90"></canvas>
+              </div>
+            </div>
+          </div>
+          <div class="panel dials-side">
+            <div class="panel-h">STATUS RAIL</div>
+            <div class="rail" id="rail"></div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="deck">
+        <div class="deck-tilt">
+          <div class="deck-col">
+            <div class="panel">
+              <div class="panel-h">MATRIX</div>
+              <div class="pad" id="pad"></div>
+            </div>
+          </div>
+          <div class="deck-col wide">
+            <div class="panel">
+              <div class="panel-h">CONTROL BANK</div>
+              <div class="bank">
+                <div class="sliders" id="sliders"></div>
+                <div class="rings">
+                  <canvas id="ringA" width="120" height="120"></canvas>
+                  <canvas id="ringB" width="120" height="120"></canvas>
+                  <canvas id="ringC" width="120" height="120"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="deck-col">
+            <div class="panel">
+              <div class="panel-h">ACTIONS</div>
+              <div class="actions">
+                <button data-act="scan">SCAN</button>
+                <button data-act="lock">LOCK</button>
+                <button class="warn" data-act="alert">ALERT</button>
+                <button data-act="calm">CLEAR</button>
+                <button data-act="boost">BOOST</button>
+                <button data-act="idle">IDLE</button>
+              </div>
+              <div class="log" id="log">ready</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

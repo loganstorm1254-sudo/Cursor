@@ -2,7 +2,14 @@
 
 Fullscreen Kaylon-style squircle eyes for Android / Fire tablets. Eyes blink and glance on their own.
 
-Say **“hey robot, eyes blue”** (or red/green/yellow/purple/orange/white/cyan/pink/teal/lime/magenta/gold/navy/sky/violet/coral/crimson/amber/mint). Needs mic permission.
+**Offline voice (Vosk)** — works on Fire tablets without Google speech:
+say **“hey robot eyes blue”** (or red/green/yellow/…).
+
+- Dim blue dot (top-right) = listening  
+- Bright blue dot = command heard  
+- Tiny status text top-left shows loading/listening/heard  
+
+Needs mic permission. First build downloads the Vosk model into assets.
 
 ## Build
 

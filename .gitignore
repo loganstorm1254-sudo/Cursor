@@ -36,3 +36,6 @@ NovaAI/training/hf_extra.txt
 # Windows desktop build scratch / unpacked bundle (ship the .zip only)
 NovaAI/desktop/_build/
 releases/NovaAI-Windows/
+
+# Vosk offline speech model (downloaded at build time)
+IsaacEyesAndroid/app/src/main/assets/model-en-us/

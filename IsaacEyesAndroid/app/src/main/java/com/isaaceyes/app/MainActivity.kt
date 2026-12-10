@@ -1,36 +1,32 @@
 package com.isaaceyes.app
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
     private lateinit var eyes: EyesView
-    private var recognizer: SpeechRecognizer? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private var listening = false
-    private var lastColorAt = 0L
-    private var lastColorName = ""
+    private lateinit var status: TextView
+    private var voice: OfflineVoice? = null
 
     private val micPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) startListening()
+        if (granted) startOfflineVoice() else status.text = "mic denied"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,15 +35,42 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         eyes = EyesView(this)
-        setContentView(eyes)
+        status = TextView(this).apply {
+            setTextColor(Color.parseColor("#66AADDFF"))
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            text = "…"
+            gravity = Gravity.START
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
 
-        WindowInsetsControllerCompat(window, eyes).apply {
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#050608"))
+            addView(
+                eyes,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            addView(
+                status,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START,
+                ),
+            )
+        }
+        setContentView(root)
+
+        WindowInsetsControllerCompat(window, root).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         @Suppress("DEPRECATION")
-        eyes.systemUiVisibility =
+        root.systemUiVisibility =
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                 View.SYSTEM_UI_FLAG_FULLSCREEN or
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -60,20 +83,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (hasMicPermission()) startListening()
+        if (hasMicPermission() && voice == null) startOfflineVoice()
     }
 
     override fun onPause() {
-        stopListening()
+        voice?.stop()
+        voice = null
         super.onPause()
     }
 
     override fun onDestroy() {
-        stopListening()
-        recognizer?.destroy()
-        recognizer = null
+        voice?.stop()
+        voice = null
         super.onDestroy()
     }
+
+    private fun dp(v: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            v.toFloat(),
+            resources.displayMetrics,
+        ).toInt()
 
     private fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
@@ -81,115 +111,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun ensureMicAndListen() {
         if (hasMicPermission()) {
-            startListening()
+            startOfflineVoice()
         } else {
+            status.text = "need mic"
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    private fun buildIntent(): Intent =
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.US.toString())
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 8)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-            // End utterance a bit faster / more aggressively capture short commands.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400)
-        }
-
-    private fun startListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            eyes.setListening(false)
-            return
-        }
-        if (listening) return
-
-        if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
-                sr.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        eyes.setListening(true)
-                    }
-
-                    override fun onBeginningOfSpeech() {
-                        eyes.setListening(true)
-                    }
-
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-
-                    override fun onError(error: Int) {
-                        listening = false
-                        eyes.setListening(false)
-                        val delay = when (error) {
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> 3000L
-                            SpeechRecognizer.ERROR_CLIENT -> 400L
-                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 700L
-                            else -> 350L
-                        }
-                        handler.postDelayed({ startListening() }, delay)
-                    }
-
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val texts = partialResults
-                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?: return
-                        handleUtterances(texts)
-                    }
-
-                    override fun onResults(results: Bundle?) {
-                        listening = false
-                        val texts = results
-                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?: emptyList()
-                        handleUtterances(texts)
-                        handler.postDelayed({ startListening() }, 180L)
-                    }
-                })
-            }
-        }
-
-        listening = true
-        eyes.setListening(true)
-        try {
-            recognizer?.startListening(buildIntent())
-        } catch (_: Exception) {
-            listening = false
-            eyes.setListening(false)
-            handler.postDelayed({ startListening() }, 700L)
-        }
-    }
-
-    private fun stopListening() {
-        listening = false
-        eyes.setListening(false)
-        handler.removeCallbacksAndMessages(null)
-        try {
-            recognizer?.stopListening()
-            recognizer?.cancel()
-        } catch (_: Exception) {
-            /* ignore */
-        }
-    }
-
-    private fun handleUtterances(texts: List<String>) {
-        for (text in texts) {
-            val color = EyeColors.parseCommand(text) ?: continue
-            val name = EyeColors.map.entries.firstOrNull { it.value == color }?.key ?: color.toString()
-            val now = System.currentTimeMillis()
-            if (name == lastColorName && now - lastColorAt < 1200L) return
-            lastColorName = name
-            lastColorAt = now
-            eyes.setEyeColor(color)
-            return
-        }
+    private fun startOfflineVoice() {
+        if (voice != null) return
+        status.text = "loading voice"
+        voice = OfflineVoice(
+            context = this,
+            onListening = { active -> eyes.setListening(active) },
+            onColor = { color -> eyes.setEyeColor(color) },
+            onStatus = { msg -> status.text = msg },
+        ).also { it.start() }
     }
 }

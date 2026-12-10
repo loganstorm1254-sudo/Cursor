@@ -48,9 +48,10 @@ body {
   height: clamp(10rem, 28vw, 18rem);
   border-radius: 26%;
   background: var(--eye);
-  box-shadow: 0 0 40px rgba(40, 140, 255, 0.28);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--eye) 45%, transparent);
   overflow: hidden;
   isolation: isolate;
+  transition: background 280ms ease, box-shadow 280ms ease;
 }
 
 .glow {

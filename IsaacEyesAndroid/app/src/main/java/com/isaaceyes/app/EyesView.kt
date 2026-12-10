@@ -11,7 +11,9 @@ import kotlin.random.Random
 
 class EyesView(context: Context) : View(context) {
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF050608.toInt() }
-    private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3AA0FF.toInt() }
+    private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = EyeColors.map.getValue("blue")
+    }
     private val lidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF050608.toInt() }
 
     private val leftEye = RectF()
@@ -51,6 +53,12 @@ class EyesView(context: Context) : View(context) {
         isClickable = false
         postDelayed(glanceRunnable, 1800L)
         postDelayed(blinkRunnable, 3500L)
+    }
+
+    fun setEyeColor(color: Int) {
+        eyePaint.color = color
+        blinkOnce()
+        invalidate()
     }
 
     override fun onDetachedFromWindow() {

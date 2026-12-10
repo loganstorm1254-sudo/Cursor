@@ -1,7 +1,9 @@
 # Isaac Eyes
 
-Full-screen Kaylon-style **blue squircle eyes** (rounded squares) — just the eyes.
-They blink on their own and drift around the full screen. No tap interaction.
+Full-screen Kaylon-style **squircle eyes** (rounded squares) — just the eyes.
+They blink on their own and drift around the full screen.
+
+Voice: say **“hey robot, eyes blue”** (or red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint).
 
 ## Run
 

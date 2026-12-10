@@ -25,12 +25,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private var voice: OfflineVoice? = null
     private var robot: RobotSpeak? = null
+    private var remote: EyeRemoteServer? = null
     private var insetsController: WindowInsetsControllerCompat? = null
+    private var controlLine = ""
+    private var voiceLine = ""
 
     private val micPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) startOfflineVoice() else status.text = "mic denied"
+        if (granted) startOfflineVoice() else setVoiceStatus("mic denied")
         enterImmersive()
     }
 
@@ -82,7 +85,6 @@ class MainActivity : AppCompatActivity() {
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
-        // Fire OS / older APIs: re-hide if bars sneak back.
         @Suppress("DEPRECATION")
         root.setOnSystemUiVisibilityChangeListener { visibility ->
             if (visibility and View.SYSTEM_UI_FLAG_FULLSCREEN == 0) {
@@ -93,13 +95,13 @@ class MainActivity : AppCompatActivity() {
         enterImmersive()
         robot = RobotSpeak(this) { speaking ->
             if (speaking) {
-                // Cover the spoken line so the mic does not re-trigger.
                 voice?.muteFor(3500L)
             } else {
                 voice?.muteFor(400L)
                 enterImmersive()
             }
         }
+        startRemoteControl()
         ensureMicAndListen()
     }
 
@@ -107,6 +109,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         enterImmersive()
         if (hasMicPermission() && voice == null) startOfflineVoice()
+        if (remote == null) startRemoteControl()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -123,9 +126,42 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         voice?.stop()
         voice = null
+        remote?.stop()
+        remote = null
         robot?.shutdown()
         robot = null
         super.onDestroy()
+    }
+
+    private fun startRemoteControl() {
+        if (remote != null) return
+        remote = EyeRemoteServer(
+            context = this,
+            onColor = { name -> applyEyeCommand(name) },
+            onStatus = { msg ->
+                controlLine = msg
+                refreshStatus()
+            },
+        ).also { it.start() }
+    }
+
+    private fun applyEyeCommand(name: String) {
+        eyes.setEyeCommand(name)
+        voice?.muteFor(3500L)
+        robot?.sayEyesChanged(name)
+        setVoiceStatus("remote: $name")
+    }
+
+    private fun setVoiceStatus(msg: String) {
+        voiceLine = msg
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        status.text = listOf(controlLine, voiceLine)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .ifBlank { "…" }
     }
 
     private fun enterImmersive() {
@@ -170,23 +206,19 @@ class MainActivity : AppCompatActivity() {
         if (hasMicPermission()) {
             startOfflineVoice()
         } else {
-            status.text = "need mic"
+            setVoiceStatus("need mic")
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
     private fun startOfflineVoice() {
         if (voice != null) return
-        status.text = "loading voice"
+        setVoiceStatus("loading voice")
         voice = OfflineVoice(
             context = this,
             onListening = { active -> eyes.setListening(active) },
-            onCommand = { name ->
-                eyes.setEyeCommand(name)
-                voice?.muteFor(3500L)
-                robot?.sayEyesChanged(name)
-            },
-            onStatus = { msg -> status.text = msg },
+            onCommand = { name -> applyEyeCommand(name) },
+            onStatus = { msg -> setVoiceStatus(msg) },
         ).also { it.start() }
     }
 }

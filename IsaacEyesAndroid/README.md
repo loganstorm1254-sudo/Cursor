@@ -25,3 +25,8 @@ adb install -r releases/IsaacEyes.apk
 ```
 
 Allow microphone (+ internet on first run). Wait for **listening — whiskey eyes {color}**.
+
+## Phone remote
+
+Install **Isaac Remote** (`releases/IsaacEyesController.apk`) on your phone (same Wi‑Fi).
+Tablet status shows `control 192.168.x.x:8765`. Scan or type that IP, then tap a color.

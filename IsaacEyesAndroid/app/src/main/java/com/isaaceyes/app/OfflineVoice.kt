@@ -3,7 +3,6 @@ package com.isaaceyes.app
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
@@ -40,7 +39,10 @@ class OfflineVoice(
                 val modelDir = ensureModel()
                 val m = Model(modelDir.absolutePath)
                 model = m
-                val recognizer = Recognizer(m, 16000.0f, buildGrammar())
+                // Free-form recognition (no grammar). A tiny grammar of only
+                // "whiskey eyes {color}" force-fits any speech into a command,
+                // so bare "eyes blue" was falsely accepted.
+                val recognizer = Recognizer(m, 16000.0f)
                 val speech = SpeechService(recognizer, 16000.0f)
                 service = speech
                 speech.startListening(this)
@@ -129,18 +131,6 @@ class OfflineVoice(
                 entry = zis.nextEntry
             }
         }
-    }
-
-    /** Strict grammar: only the whiskey wake + color. */
-    private fun buildGrammar(): String {
-        val phrases = JSONArray()
-        for (color in EyeColors.commandNames) {
-            phrases.put("whiskey eyes $color")
-            phrases.put("whisky eyes $color")
-        }
-        // Keep empty as an explicit "no match" sink so free speech is ignored.
-        phrases.put("[unk]")
-        return phrases.toString()
     }
 
     fun stop() {

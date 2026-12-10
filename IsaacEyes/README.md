@@ -6,4 +6,4 @@ Voice — **only command:**
 
 > **whiskey eyes {color}**
 
-Colors: blue, red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint, **rainbow**.
+Colors: blue, red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint, **multi**.

@@ -38,16 +38,17 @@ const COLOR_ALIASES = {
   teale: "teal",
   majenta: "magenta",
   magento: "magenta",
-  rainbo: "rainbow",
-  rainboe: "rainbow",
+  multicolor: "multi",
+  multicolour: "multi",
+  rainbow: "multi",
 };
 
 let looking = false;
 let reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let heardTimer = 0;
-let rainbow = false;
-let rainbowHue = 200;
-let rainbowRaf = 0;
+let multiMode = false;
+let multiHue = 200;
+let multiRaf = 0;
 
 window
   .matchMedia("(prefers-reduced-motion: reduce)")
@@ -77,30 +78,29 @@ function applySolid(hex) {
   }
 }
 
-function stopRainbow() {
-  rainbow = false;
-  if (rainbowRaf) {
-    cancelAnimationFrame(rainbowRaf);
-    rainbowRaf = 0;
+function stopMulti() {
+  multiMode = false;
+  if (multiRaf) {
+    cancelAnimationFrame(multiRaf);
+    multiRaf = 0;
   }
 }
 
-function tickRainbow() {
-  if (!rainbow) return;
-  rainbowHue = (rainbowHue + 2.4) % 360;
-  const hex = `hsl(${rainbowHue} 85% 58%)`;
-  applySolid(hex);
-  rainbowRaf = requestAnimationFrame(tickRainbow);
+function tickMulti() {
+  if (!multiMode) return;
+  multiHue = (multiHue + 2.4) % 360;
+  applySolid(`hsl(${multiHue} 85% 58%)`);
+  multiRaf = requestAnimationFrame(tickMulti);
 }
 
 function setEyeCommand(name) {
-  if (name === "rainbow") {
-    if (!rainbow) {
-      rainbow = true;
-      rainbowRaf = requestAnimationFrame(tickRainbow);
+  if (name === "multi") {
+    if (!multiMode) {
+      multiMode = true;
+      multiRaf = requestAnimationFrame(tickMulti);
     }
   } else {
-    stopRainbow();
+    stopMulti();
     const hex = COLORS[name];
     if (!hex) return;
     applySolid(hex);
@@ -177,30 +177,35 @@ function normalizeSpeech(text) {
   let t = text.toLowerCase();
   t = t.replace(/[.,!?]/g, " ");
   t = t.replace(/\bwhisky\b/g, "whiskey");
-  t = t.replace(/\bwhisk\s*e+\b/g, "whiskey");
   t = t.replace(/\bwisky\b/g, "whiskey");
   t = t.replace(/\bwiskey\b/g, "whiskey");
+  t = t.replace(/\bwhiskie\b/g, "whiskey");
+  t = t.replace(/\bwhiskee\b/g, "whiskey");
+  t = t.replace(/\bwhisk\s*e+\b/g, "whiskey");
+  t = t.replace(/\bwhisk\s+ey\b/g, "whiskey");
+  t = t.replace(/\bwhisk\s+key\b/g, "whiskey");
+  t = t.replace(/\bwith\s+key\b/g, "whiskey");
+  t = t.replace(/\bfrisky\b/g, "whiskey");
+  t = t.replace(/\brisky\b/g, "whiskey");
   t = t.replace(/\bice\s+/g, "eyes ");
   t = t.replace(/\beye\s+/g, "eyes ");
-  t = t.replace(/\brain\s+bow\b/g, "rainbow");
+  t = t.replace(/\smulti\s*colou?r\b/g, " multi ");
   t = t.replace(/\s+/g, " ").trim();
   return t;
 }
 
 function resolveColorName(raw) {
   const word = raw.toLowerCase().trim();
-  if (word === "rainbow") return "rainbow";
+  if (word === "multi") return "multi";
   if (COLORS[word]) return word;
   if (COLOR_ALIASES[word]) return COLOR_ALIASES[word];
-  for (const name of [...Object.keys(COLORS), "rainbow"]) {
-    if (word.includes(name)) return name;
-  }
   return null;
 }
 
-/** Only command: whiskey eyes {color} */
+/** Only command: whiskey eyes {color}. Bare "eyes blue" is ignored. */
 function parseEyeColorCommand(text) {
   const t = normalizeSpeech(text);
+  if (!/\bwhiskey\b/.test(t)) return null;
   const m = t.match(/\bwhiskey\s+eyes\s+([a-z]+)\b/);
   if (!m) return null;
   return resolveColorName(m[1]);

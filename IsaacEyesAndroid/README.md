@@ -8,15 +8,15 @@ Fullscreen Kaylon-style squircle eyes for Android / Fire tablets. Eyes blink and
 
 > **whiskey eyes {color}**
 
-Examples: `whiskey eyes blue`, `whiskey eyes red`, `whiskey eyes rainbow`.
+Examples: `whiskey eyes blue`, `whiskey eyes red`, `whiskey eyes multi`.
 
-Normal speech is ignored. Colors: blue, red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint, **rainbow**.
+Bare `eyes blue` / normal talk is ignored. Colors: blue, red, green, yellow, purple, orange, white, cyan, pink, teal, lime, magenta, gold, navy, sky, violet, coral, crimson, amber, mint, **multi** (animated).
 
 First launch downloads a ~40MB speech model (needs internet once), then works offline. Dim blue corner-dot = listening; bright = heard.
 
 ## Install
 
-APK: `releases/IsaacEyes.apk` (~17MB)
+APK: `releases/IsaacEyes.apk` (v1.5)
 
 ```bash
 adb install -r releases/IsaacEyes.apk

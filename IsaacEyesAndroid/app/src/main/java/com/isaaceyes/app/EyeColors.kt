@@ -26,8 +26,8 @@ object EyeColors {
         "mint" to Color.parseColor("#5EEAD4"),
     )
 
-    /** All spoken color words, including animated modes. */
-    val commandNames: List<String> = map.keys.toList() + listOf("rainbow")
+    /** Spoken color/mode words after the wake phrase. */
+    val commandNames: List<String> = map.keys.toList() + listOf("multi")
 
     private val aliases = mapOf(
         "blew" to "blue",
@@ -42,40 +42,47 @@ object EyeColors {
         "teale" to "teal",
         "majenta" to "magenta",
         "magento" to "magenta",
-        "rain bow" to "rainbow",
-        "rainbo" to "rainbow",
-        "rainboe" to "rainbow",
+        "multicolor" to "multi",
+        "multicolour" to "multi",
+        "rainbow" to "multi",
     )
 
     fun resolveColorName(raw: String): String? {
         val word = raw.lowercase().trim()
-        if (word == "rainbow") return "rainbow"
+        if (word == "multi") return "multi"
         if (map.containsKey(word)) return word
         aliases[word]?.let { return it }
-        for (name in commandNames) {
-            if (word.contains(name)) return name
-        }
         return null
     }
 
     /**
      * Only accepts: "whiskey eyes {color}".
-     * Returns canonical color/mode name, or null.
+     * Bare "eyes blue" / "eyes red" is rejected.
      */
     fun parseCommand(raw: String): String? {
         var t = raw.lowercase()
             .replace(Regex("[.,!?]"), " ")
-            // Common ASR mangling of "whiskey"
+            // ASR mangling of "whiskey"
             .replace(Regex("""\bwhisky\b"""), "whiskey")
-            .replace(Regex("""\bwhisk\s*e+\b"""), "whiskey")
             .replace(Regex("""\bwisky\b"""), "whiskey")
             .replace(Regex("""\bwiskey\b"""), "whiskey")
+            .replace(Regex("""\bwhiskie\b"""), "whiskey")
+            .replace(Regex("""\bwhiskee\b"""), "whiskey")
+            .replace(Regex("""\bwhisk\s*e+\b"""), "whiskey")
+            .replace(Regex("""\bwhisk\s+ey\b"""), "whiskey")
+            .replace(Regex("""\bwhisk\s+key\b"""), "whiskey")
+            .replace(Regex("""\bwith\s+key\b"""), "whiskey")
+            .replace(Regex("""\bfrisky\b"""), "whiskey")
+            .replace(Regex("""\brisky\b"""), "whiskey")
             .replace(Regex("""\bwhiskeyy\b"""), "whiskey")
             .replace(Regex("""\bice\s+"""), "eyes ")
             .replace(Regex("""\beye\s+"""), "eyes ")
-            .replace(Regex("""\brain\s+bow\b"""), "rainbow")
+            .replace(Regex("""\smulti\s*colou?r\b"""), " multi ")
             .replace(Regex("""\s+"""), " ")
             .trim()
+
+        // Hard require the wake word — "eyes blue" alone must never match.
+        if (!Regex("""\bwhiskey\b""").containsMatchIn(t)) return null
 
         val m = Regex("""\bwhiskey\s+eyes\s+([a-z]+)""").find(t) ?: return null
         return resolveColorName(m.groupValues[1])

@@ -94,9 +94,9 @@ class EyesView(context: Context) : View(context) {
         invalidate()
     }
 
-    /** Apply solid color or animated rainbow from a spoken command name. */
+    /** Apply solid color or animated multi (rainbow cycle) from a spoken command name. */
     fun setEyeCommand(name: String) {
-        if (name == "rainbow") {
+        if (name == "multi") {
             rainbow = true
         } else {
             rainbow = false

@@ -25,9 +25,9 @@ class RobotSpeak(
         if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
             tts.language = Locale.ENGLISH
         }
-        // Flat + low = more machine-like on Fire / stock engines.
-        tts.setPitch(0.55f)
-        tts.setSpeechRate(0.82f)
+        // Brisk + high = sharper machine voice on Fire / stock engines.
+        tts.setPitch(1.45f)
+        tts.setSpeechRate(1.35f)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 onSpeaking(true)

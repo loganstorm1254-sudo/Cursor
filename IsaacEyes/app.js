@@ -220,8 +220,8 @@ function speakEyesChanged(color) {
   SR.cancel();
   const u = new SpeechSynthesisUtterance(`eyes changed to ${color}`);
   u.lang = "en-US";
-  u.pitch = 0.55;
-  u.rate = 0.82;
+  u.pitch = 1.45;
+  u.rate = 1.35;
   const voices = SR.getVoices();
   const en = voices.find((v) => /en[-_]?US/i.test(v.lang)) || voices[0];
   if (en) u.voice = en;

@@ -1,5 +1,6 @@
 const face = document.getElementById("face");
 const eyes = [...document.querySelectorAll(".eye")];
+const heardDot = document.getElementById("heardDot");
 
 const COLORS = {
   blue: "#3aa0ff",
@@ -24,14 +25,56 @@ const COLORS = {
   mint: "#5eead4",
 };
 
+// Common ASR mishears → canonical color
+const COLOR_ALIASES = {
+  blew: "blue",
+  blu: "blue",
+  read: "red",
+  reed: "red",
+  greene: "green",
+  why: "white",
+  yello: "yellow",
+  "yellowish": "yellow",
+  purpl: "purple",
+  "purples": "purple",
+  "orange-colored": "orange",
+  "c i a n": "cyan",
+  "sea and": "cyan",
+  "c and": "cyan",
+  "teel": "teal",
+  "teale": "teal",
+  "lim": "lime",
+  "majenta": "magenta",
+  "magento": "magenta",
+  "navy blue": "navy",
+  "sky blue": "sky",
+  "violet colour": "violet",
+};
+
 let looking = false;
 let reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let heardTimer = 0;
 
 window
   .matchMedia("(prefers-reduced-motion: reduce)")
   .addEventListener("change", (e) => {
     reduceMotion = e.matches;
   });
+
+function setListeningDot() {
+  heardDot.classList.add("listening");
+  heardDot.classList.remove("on");
+}
+
+function flashHeardDot() {
+  heardDot.classList.remove("listening");
+  heardDot.classList.add("on");
+  window.clearTimeout(heardTimer);
+  heardTimer = window.setTimeout(() => {
+    heardDot.classList.remove("on");
+    setListeningDot();
+  }, 1600);
+}
 
 function setEyeColor(hex) {
   for (const eye of eyes) {
@@ -105,86 +148,127 @@ function scheduleBlink() {
 }
 
 function normalizeSpeech(text) {
-  return text
-    .toLowerCase()
-    .replace(/[.,!?]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  let t = text.toLowerCase();
+  t = t.replace(/[.,!?]/g, " ");
+  t = t.replace(/\bhey\s+robert\b/g, "hey robot");
+  t = t.replace(/\bhey\s+rowan\b/g, "hey robot");
+  t = t.replace(/\ba\s+robot\b/g, "hey robot");
+  t = t.replace(/\bhey\s+ro\s*bot\b/g, "hey robot");
+  t = t.replace(/\bok\s+robot\b/g, "hey robot");
+  t = t.replace(/\bokay\s+robot\b/g, "hey robot");
+  t = t.replace(/\bhi\s+robot\b/g, "hey robot");
+  t = t.replace(/\bice\s+/g, "eyes ");
+  t = t.replace(/\beye\s+/g, "eyes ");
+  t = t.replace(/\s+/g, " ").trim();
+  return t;
+}
+
+function resolveColorName(raw) {
+  const word = raw.toLowerCase().trim();
+  if (COLORS[word]) return word;
+  if (COLOR_ALIASES[word]) return COLOR_ALIASES[word];
+  // fuzzy: color contained in phrase
+  for (const name of Object.keys(COLORS)) {
+    if (word.includes(name)) return name;
+  }
+  return null;
 }
 
 function parseEyeColorCommand(text) {
   const t = normalizeSpeech(text);
-  const wake = /\b(hey|hi|okay|ok)\s+robot\b/.test(t);
-  if (!wake) return null;
 
-  // "hey robot eyes blue" / "hey robot, eyes red"
-  const m = t.match(/\beyes?\s+(?:color\s+|to\s+)?([a-z]+)\b/);
-  if (!m) return null;
-  const name = m[1];
-  if (!COLORS[name]) return null;
-  return { name, hex: COLORS[name] };
+  // Prefer wake + eyes color, but also accept bare "eyes COLOR" to listen better.
+  const hasWake = /\bhey robot\b/.test(t);
+  const m = t.match(/\beyes?\s+(?:color\s+|colour\s+|to\s+)?([a-z]+)\b/);
+  if (!m) {
+    // "hey robot blue"
+    if (hasWake) {
+      const after = t.split("hey robot").pop() || "";
+      const bits = after.trim().split(" ");
+      for (const bit of bits) {
+        const name = resolveColorName(bit);
+        if (name) return { name, hex: COLORS[name], woke: true };
+      }
+    }
+    return null;
+  }
+
+  const name = resolveColorName(m[1]);
+  if (!name) return null;
+  // Require wake OR explicit "eyes <color>"
+  if (!hasWake && !/\beyes?\b/.test(t)) return null;
+  return { name, hex: COLORS[name], woke: hasWake };
 }
 
-function handleTranscript(text) {
+let lastApplied = "";
+let lastAppliedAt = 0;
+
+function handleTranscript(text, isFinal) {
   const hit = parseEyeColorCommand(text);
-  if (!hit) return;
+  if (!hit) return false;
+  const key = hit.name;
+  const now = Date.now();
+  if (key === lastApplied && now - lastAppliedAt < 1500) return true;
+  lastApplied = key;
+  lastAppliedAt = now;
   setEyeColor(hit.hex);
   blink();
+  flashHeardDot();
+  return true;
 }
 
 function startVoice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return;
+  if (!SR) {
+    heardDot.classList.remove("listening", "on");
+    return;
+  }
 
   const rec = new SR();
   rec.continuous = true;
   rec.interimResults = true;
+  rec.maxAlternatives = 5;
   rec.lang = "en-US";
 
+  const kick = () => {
+    setListeningDot();
+    try {
+      rec.start();
+    } catch {
+      window.setTimeout(kick, 500);
+    }
+  };
+
+  rec.onstart = () => setListeningDot();
+
   rec.onresult = (event) => {
-    let chunk = "";
     for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      chunk += event.results[i][0].transcript;
-      if (event.results[i].isFinal) {
-        handleTranscript(chunk);
-        chunk = "";
-      } else {
-        // Catch wake+command even on interim if clear enough.
-        handleTranscript(chunk);
+      const result = event.results[i];
+      for (let a = 0; a < result.length; a += 1) {
+        const said = result[a].transcript;
+        if (handleTranscript(said, result.isFinal)) return;
       }
     }
   };
 
   rec.onend = () => {
-    // Keep listening.
-    try {
-      rec.start();
-    } catch {
-      window.setTimeout(() => {
-        try {
-          rec.start();
-        } catch {
-          /* ignore */
-        }
-      }, 400);
-    }
+    window.setTimeout(kick, 200);
   };
 
-  rec.onerror = () => {
-    window.setTimeout(() => {
-      try {
-        rec.start();
-      } catch {
-        /* ignore */
-      }
-    }, 800);
+  rec.onerror = (e) => {
+    const delay = e.error === "not-allowed" ? 4000 : 600;
+    window.setTimeout(kick, delay);
   };
 
-  try {
-    rec.start();
-  } catch {
-    /* needs gesture on some browsers — first user gesture not required for installed PWA/Android WebView */
-  }
+  // Browsers often need a gesture; also try immediately.
+  const unlock = () => {
+    kick();
+    window.removeEventListener("pointerdown", unlock);
+    window.removeEventListener("keydown", unlock);
+  };
+  window.addEventListener("pointerdown", unlock, { once: true });
+  window.addEventListener("keydown", unlock, { once: true });
+  kick();
 }
 
 window.addEventListener("resize", () => {

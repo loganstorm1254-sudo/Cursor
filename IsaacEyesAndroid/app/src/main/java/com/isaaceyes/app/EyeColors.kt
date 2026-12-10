@@ -26,16 +26,60 @@ object EyeColors {
         "mint" to Color.parseColor("#5EEAD4"),
     )
 
-    private val wake = Regex("""\b(hey|hi|okay|ok)\s+robot\b""")
-    private val eyesColor = Regex("""\beyes?\s+(?:color\s+|to\s+)?([a-z]+)\b""")
+    private val aliases = mapOf(
+        "blew" to "blue",
+        "blu" to "blue",
+        "read" to "red",
+        "reed" to "red",
+        "greene" to "green",
+        "why" to "white",
+        "yello" to "yellow",
+        "purpl" to "purple",
+        "teel" to "teal",
+        "teale" to "teal",
+        "majenta" to "magenta",
+        "magento" to "magenta",
+    )
+
+    fun resolveColorName(raw: String): String? {
+        val word = raw.lowercase().trim()
+        if (map.containsKey(word)) return word
+        aliases[word]?.let { return it }
+        for (name in map.keys) {
+            if (word.contains(name)) return name
+        }
+        return null
+    }
 
     fun parseCommand(raw: String): Int? {
-        val t = raw.lowercase()
+        var t = raw.lowercase()
             .replace(Regex("[.,!?]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(Regex("""\bhey\s+robert\b"""), "hey robot")
+            .replace(Regex("""\bhey\s+rowan\b"""), "hey robot")
+            .replace(Regex("""\ba\s+robot\b"""), "hey robot")
+            .replace(Regex("""\bok\s+robot\b"""), "hey robot")
+            .replace(Regex("""\bokay\s+robot\b"""), "hey robot")
+            .replace(Regex("""\bhi\s+robot\b"""), "hey robot")
+            .replace(Regex("""\bice\s+"""), "eyes ")
+            .replace(Regex("""\beye\s+"""), "eyes ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
-        if (!wake.containsMatchIn(t)) return null
-        val m = eyesColor.find(t) ?: return null
-        return map[m.groupValues[1]]
+
+        val hasWake = Regex("""\bhey robot\b""").containsMatchIn(t)
+        val eyesMatch = Regex("""\beyes?\s+(?:color\s+|colour\s+|to\s+)?([a-z]+)""").find(t)
+
+        if (eyesMatch != null) {
+            val name = resolveColorName(eyesMatch.groupValues[1]) ?: return null
+            return map[name]
+        }
+
+        if (hasWake) {
+            val after = t.substringAfter("hey robot", "").trim()
+            for (bit in after.split(" ")) {
+                val name = resolveColorName(bit) ?: continue
+                return map[name]
+            }
+        }
+        return null
     }
 }

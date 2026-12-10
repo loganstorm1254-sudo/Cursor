@@ -24,6 +24,8 @@ class MainActivity : AppCompatActivity() {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var listening = false
+    private var lastColorAt = 0L
+    private var lastColorName = ""
 
     private val micPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -85,15 +87,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildIntent(): Intent =
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.US.toString())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 8)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            // End utterance a bit faster / more aggressively capture short commands.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400)
+        }
+
     private fun startListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            eyes.setListening(false)
+            return
+        }
         if (listening) return
 
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
                 sr.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        eyes.setListening(true)
+                    }
+
+                    override fun onBeginningOfSpeech() {
+                        eyes.setListening(true)
+                    }
+
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
@@ -101,8 +128,14 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onError(error: Int) {
                         listening = false
-                        // Restart after brief pause (no-match / timeout are normal).
-                        handler.postDelayed({ startListening() }, 500L)
+                        eyes.setListening(false)
+                        val delay = when (error) {
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> 3000L
+                            SpeechRecognizer.ERROR_CLIENT -> 400L
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 700L
+                            else -> 350L
+                        }
+                        handler.postDelayed({ startListening() }, delay)
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
@@ -118,33 +151,26 @@ class MainActivity : AppCompatActivity() {
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?: emptyList()
                         handleUtterances(texts)
-                        handler.postDelayed({ startListening() }, 250L)
+                        handler.postDelayed({ startListening() }, 180L)
                     }
                 })
             }
         }
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.US.toString())
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-        }
-
         listening = true
+        eyes.setListening(true)
         try {
-            recognizer?.startListening(intent)
+            recognizer?.startListening(buildIntent())
         } catch (_: Exception) {
             listening = false
-            handler.postDelayed({ startListening() }, 800L)
+            eyes.setListening(false)
+            handler.postDelayed({ startListening() }, 700L)
         }
     }
 
     private fun stopListening() {
         listening = false
+        eyes.setListening(false)
         handler.removeCallbacksAndMessages(null)
         try {
             recognizer?.stopListening()
@@ -157,8 +183,13 @@ class MainActivity : AppCompatActivity() {
     private fun handleUtterances(texts: List<String>) {
         for (text in texts) {
             val color = EyeColors.parseCommand(text) ?: continue
+            val name = EyeColors.map.entries.firstOrNull { it.value == color }?.key ?: color.toString()
+            val now = System.currentTimeMillis()
+            if (name == lastColorName && now - lastColorAt < 1200L) return
+            lastColorName = name
+            lastColorAt = now
             eyes.setEyeColor(color)
-            break
+            return
         }
     }
 }

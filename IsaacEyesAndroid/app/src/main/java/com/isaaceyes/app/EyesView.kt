@@ -15,6 +15,9 @@ class EyesView(context: Context) : View(context) {
         color = EyeColors.map.getValue("blue")
     }
     private val lidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF050608.toInt() }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF3AA0FF.toInt()
+    }
 
     private val leftEye = RectF()
     private val rightEye = RectF()
@@ -26,6 +29,10 @@ class EyesView(context: Context) : View(context) {
     private var eyeSize = 0f
     private var gap = 0f
     private var corner = 0f
+
+    /** 0 = hidden, ~0.35 listening, 1 = heard */
+    private var dotAlpha = 0.35f
+    private var heardUntil = 0L
 
     private val glanceRunnable = object : Runnable {
         override fun run() {
@@ -49,21 +56,47 @@ class EyesView(context: Context) : View(context) {
         }
     }
 
+    private val dotTick = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            val target = if (now < heardUntil) 1f else 0.35f
+            dotAlpha += (target - dotAlpha) * 0.25f
+            invalidate()
+            postDelayed(this, 33L)
+        }
+    }
+
     init {
         isClickable = false
         postDelayed(glanceRunnable, 1800L)
         postDelayed(blinkRunnable, 3500L)
+        post(dotTick)
+    }
+
+    fun setListening(active: Boolean) {
+        if (System.currentTimeMillis() >= heardUntil) {
+            dotAlpha = if (active) 0.35f else 0f
+            invalidate()
+        }
+    }
+
+    fun markHeard() {
+        heardUntil = System.currentTimeMillis() + 1600L
+        dotAlpha = 1f
+        invalidate()
     }
 
     fun setEyeColor(color: Int) {
         eyePaint.color = color
         blinkOnce()
+        markHeard()
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(glanceRunnable)
         removeCallbacks(blinkRunnable)
+        removeCallbacks(dotTick)
         super.onDetachedFromWindow()
     }
 
@@ -100,6 +133,14 @@ class EyesView(context: Context) : View(context) {
             drawLids(canvas, leftEye)
             drawLids(canvas, rightEye)
         }
+
+        // Top-right heard / listening dot
+        val density = resources.displayMetrics.density
+        val r = 7f * density
+        val cx = width - 12f * density - r
+        val cy = 12f * density + r
+        dotPaint.alpha = (dotAlpha.coerceIn(0f, 1f) * 255f).toInt()
+        canvas.drawCircle(cx, cy, r, dotPaint)
     }
 
     private fun drawLids(canvas: Canvas, eye: RectF) {

@@ -9,7 +9,8 @@ say **“hey robot eyes blue”** (or red/green/yellow/…).
 - Bright blue dot = command heard  
 - Tiny status text top-left shows loading/listening/heard  
 
-Needs mic permission. First build downloads the Vosk model into assets.
+Needs mic permission + internet once: first launch downloads the ~40MB voice model,
+then works offline. APK itself stays small (~17MB).
 
 ## Build
 

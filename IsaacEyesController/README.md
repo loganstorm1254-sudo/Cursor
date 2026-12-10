@@ -2,9 +2,9 @@
 
 Phone controller for Isaac Eyes (same Wi‑Fi).
 
-- **Joystick** — drag to aim the eyes (snappy)
+- **Joystick** — UDP look packets (smooth, no HTTP spam)
+- **Paint** — Both / Left / Right, then tap a color (`Send L|R` for split)
 - **Pulse** / **Stop**
-- **Split** — tap left color, then right
-- **Color pad** — including multi
+- Auto-discovers the tablet and keeps the link alive
 
-Scan Wi‑Fi or type the tablet IP from Eyes status (`control 192.168.x.x:8765`).
+Open Eyes on the tablet first. Status shows `control 192.168.x.x:8765`.

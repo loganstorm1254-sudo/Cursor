@@ -9,29 +9,37 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
+import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.ToggleButton
 import androidx.appcompat.app.AppCompatActivity
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
+    private lateinit var splitStatus: TextView
     private lateinit var ipField: EditText
     private var host: EyeClient.Host? = null
     private var scanning = false
-
-    private var splitMode = false
-    private var splitLeft: String? = null
+    private var listeningBeacons = false
     private var pulseOn = false
+
+    /** Which eye the next color tap paints in split mode. null = both eyes. */
+    private var paintTarget: PaintTarget = PaintTarget.BOTH
+    private var leftColor = "blue"
+    private var rightColor = "blue"
+
     private var lastLookSent = 0L
     private var lastLookX = 0f
     private var lastLookY = 0f
+    private var missPings = 0
+
+    private enum class PaintTarget { BOTH, LEFT, RIGHT }
 
     private val colors: List<Pair<String, Int>> = listOf(
         "blue" to Color.parseColor("#3AA0FF"),
@@ -57,6 +65,30 @@ class MainActivity : AppCompatActivity() {
         "multi" to Color.parseColor("#FFFFFF"),
     )
 
+    private val keepAlive = object : Runnable {
+        override fun run() {
+            val h = host
+            if (h != null) {
+                EyeClient.ping(h) { ok ->
+                    main.post {
+                        if (ok) {
+                            missPings = 0
+                            if (!status.text.toString().startsWith("linked")) {
+                                status.text = "linked ${h.ip}:${h.port}"
+                            }
+                        } else {
+                            missPings += 1
+                            if (missPings >= 2) {
+                                status.text = "connection weak — still trying ${h.ip}"
+                            }
+                        }
+                    }
+                }
+            }
+            main.postDelayed(this, 2500L)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -65,31 +97,49 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             text = "looking for Isaac Eyes…"
-            setPadding(0, 0, 0, dp(10))
+        }
+
+        splitStatus = TextView(this).apply {
+            setTextColor(Color.parseColor("#8FB4D8"))
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            text = "paint: BOTH eyes"
+            setPadding(0, dp(4), 0, dp(4))
         }
 
         ipField = EditText(this).apply {
-            hint = "tablet IP (optional)"
+            hint = "tablet IP"
             setHintTextColor(Color.parseColor("#557799"))
             setTextColor(Color.WHITE)
             inputType = InputType.TYPE_CLASS_TEXT
             setBackgroundColor(Color.parseColor("#152033"))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             setSingleLine()
         }
 
         val connectBtn = ghostBtn("Connect") { connectManual() }
-        val scanBtn = ghostBtn("Scan Wi‑Fi") { startScan() }
-        val row = LinearLayout(this).apply {
+        val scanBtn = ghostBtn("Scan") { startScan() }
+        val linkRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(connectBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            })
-            addView(scanBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(connectBtn, weightLp(1f, end = 8))
+            addView(scanBtn, weightLp(1f))
         }
 
         val joystick = JoystickView(this).apply {
             onMove = { x, y -> sendLook(x, y) }
+        }
+
+        val bothBtn = ghostBtn("Both") { setPaintTarget(PaintTarget.BOTH) }
+        val leftBtn = ghostBtn("Left") { setPaintTarget(PaintTarget.LEFT) }
+        val rightBtn = ghostBtn("Right") { setPaintTarget(PaintTarget.RIGHT) }
+        val applySplitBtn = ghostBtn("Send L|R") { sendCurrentSplit() }
+
+        val paintRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(bothBtn, weightLp(1f, end = 6))
+            addView(leftBtn, weightLp(1f, end = 6))
+            addView(rightBtn, weightLp(1f, end = 6))
+            addView(applySplitBtn, weightLp(1.2f))
         }
 
         val pulseBtn = ghostBtn("Pulse") {
@@ -108,31 +158,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        val splitToggle = ToggleButton(this).apply {
-            textOn = "Split ON"
-            textOff = "Split OFF"
-            isChecked = false
-            setOnCheckedChangeListener { _, checked ->
-                splitMode = checked
-                splitLeft = null
-                status.text = if (checked) "split: tap LEFT color, then RIGHT" else "split off"
-            }
-        }
-
         val tools = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(pulseBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
-            })
-            addView(stopBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
-            })
-            addView(splitToggle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(pulseBtn, weightLp(1f, end = 6))
+            addView(stopBtn, weightLp(1f))
         }
 
         val grid = GridLayout(this).apply {
             columnCount = 3
-            setPadding(0, dp(8), 0, dp(24))
+            setPadding(0, dp(4), 0, dp(20))
         }
         for ((name, color) in colors) {
             val btn = Button(this).apply {
@@ -140,7 +174,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(if (name == "multi" || isLight(color)) Color.BLACK else Color.WHITE)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(14).toFloat()
+                    cornerRadius = dp(12).toFloat()
                     if (name == "multi") {
                         colors = intArrayOf(
                             Color.parseColor("#FF3B3B"),
@@ -156,68 +190,137 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnClickListener { onColorTap(name) }
             }
-            val lp = GridLayout.LayoutParams().apply {
-                width = 0
-                height = dp(56)
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                setMargins(dp(5), dp(5), dp(5), dp(5))
-            }
-            grid.addView(btn, lp)
+            grid.addView(
+                btn,
+                GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(52)
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                },
+            )
         }
 
-        val content = LinearLayout(this).apply {
+        val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#070B12"))
-            setPadding(dp(16), dp(20), dp(16), dp(16))
+            setPadding(dp(16), dp(16), dp(16), dp(8))
             addView(title("ISAAC REMOTE"))
-            addView(hint("Same Wi‑Fi. Drag to look. Tap a color."))
+            addView(hint("Keep Eyes open on the tablet · same Wi‑Fi"))
             addView(status)
             addView(ipField, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8) })
-            addView(row)
+            ).apply { topMargin = dp(8); bottomMargin = dp(8) })
+            addView(linkRow)
             addView(section("LOOK"))
-            addView(joystick, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(240)).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(8)
-            })
-            addView(section("TOOLS"))
-            addView(tools)
+            addView(joystick, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(220),
+            ).apply { topMargin = dp(4); bottomMargin = dp(6) })
+            addView(section("PAINT"))
+            addView(paintRow)
+            addView(splitStatus)
+            addView(tools, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) })
             addView(section("COLORS"))
-            addView(grid)
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(
+                LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), 0, dp(16), dp(16))
+                    addView(grid)
+                },
+            )
         }
 
         setContentView(
-            ScrollView(this).apply {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 setBackgroundColor(Color.parseColor("#070B12"))
-                isFillViewport = true
-                addView(content)
+                addView(top, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ))
+                addView(scroll, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f,
+                ))
             },
         )
 
-        startScan()
+        refreshSplitLabel()
+        startBeaconListen()
+        status.text = "scanning Wi‑Fi…"
+        main.post(keepAlive)
+    }
+
+    override fun onDestroy() {
+        listeningBeacons = false
+        main.removeCallbacks(keepAlive)
+        EyeClient.clearHost()
+        super.onDestroy()
+    }
+
+    private fun setPaintTarget(target: PaintTarget) {
+        paintTarget = target
+        refreshSplitLabel()
+    }
+
+    private fun refreshSplitLabel() {
+        splitStatus.text = when (paintTarget) {
+            PaintTarget.BOTH -> "paint: BOTH · L=$leftColor R=$rightColor"
+            PaintTarget.LEFT -> "paint: LEFT next · L=$leftColor R=$rightColor"
+            PaintTarget.RIGHT -> "paint: RIGHT next · L=$leftColor R=$rightColor"
+        }
     }
 
     private fun onColorTap(name: String) {
-        if (splitMode && name != "multi") {
-            val left = splitLeft
-            if (left == null) {
-                splitLeft = name
-                status.text = "split left=$name — tap right color"
-                return
-            }
-            splitLeft = null
-            withHost { h ->
-                EyeClient.setSplit(h, left, name) { ok, d ->
-                    main.post { status.text = if (ok) "split $left|$name" else "fail: $d" }
+        when (paintTarget) {
+            PaintTarget.BOTH -> {
+                if (name != "multi") {
+                    leftColor = name
+                    rightColor = name
+                }
+                refreshSplitLabel()
+                withHost { h ->
+                    EyeClient.setColor(h, name) { ok, d ->
+                        main.post { status.text = if (ok) "sent $name" else "fail: $d" }
+                    }
                 }
             }
-            return
+            PaintTarget.LEFT -> {
+                if (name == "multi") {
+                    status.text = "multi is both-eyes only"
+                    return
+                }
+                leftColor = name
+                refreshSplitLabel()
+                sendCurrentSplit()
+            }
+            PaintTarget.RIGHT -> {
+                if (name == "multi") {
+                    status.text = "multi is both-eyes only"
+                    return
+                }
+                rightColor = name
+                refreshSplitLabel()
+                sendCurrentSplit()
+            }
         }
+    }
+
+    private fun sendCurrentSplit() {
         withHost { h ->
-            EyeClient.setColor(h, name) { ok, d ->
-                main.post { status.text = if (ok) "sent $name" else "fail: $d" }
+            EyeClient.setSplit(h, leftColor, rightColor) { ok, d ->
+                main.post {
+                    status.text = if (ok) "split $leftColor | $rightColor" else "fail: $d"
+                }
             }
         }
     }
@@ -225,36 +328,57 @@ class MainActivity : AppCompatActivity() {
     private fun sendLook(x: Float, y: Float) {
         val h = host ?: return
         val now = SystemClock.uptimeMillis()
-        val moved = abs(x - lastLookX) > 0.03f || abs(y - lastLookY) > 0.03f
-        val centering = abs(x) < 0.02f && abs(y) < 0.02f
+        val moved = abs(x - lastLookX) > 0.02f || abs(y - lastLookY) > 0.02f
+        val centering = abs(x) < 0.015f && abs(y) < 0.015f
         if (!moved && !centering) return
-        if (now - lastLookSent < 50L && !centering) return
+        if (now - lastLookSent < 33L && !centering) return
         lastLookSent = now
         lastLookX = x
         lastLookY = y
+        // UDP — do this on the UI thread path is fine (tiny datagram)
         EyeClient.setLook(h, x, y)
     }
 
-    private fun startScan() {
-        if (scanning) return
-        scanning = true
-        status.text = "scanning Wi‑Fi for Isaac Eyes…"
-        EyeClient.discover(
-            timeoutMs = 4500,
+    private fun linkHost(found: EyeClient.Host) {
+        host = found
+        EyeClient.bindHost(found)
+        missPings = 0
+        ipField.setText(found.ip)
+        status.text = "linked ${found.ip}:${found.port}"
+    }
+
+    private fun startBeaconListen() {
+        if (listeningBeacons) return
+        listeningBeacons = true
+        EyeClient.listenBeacons(
+            running = { listeningBeacons },
             onFound = { found ->
                 main.post {
-                    host = found
-                    ipField.setText(found.ip)
-                    status.text = "linked ${found.ip}:${found.port}"
-                }
-            },
-            onDone = {
-                main.post {
-                    scanning = false
-                    if (host == null) status.text = "not found — type tablet IP, then Connect"
+                    val current = host
+                    if (current == null || current.ip != found.ip) {
+                        linkHost(found)
+                    } else if (current.lookPort != found.lookPort || current.port != found.port) {
+                        linkHost(found)
+                    }
                 }
             },
         )
+        // If nothing links after a few seconds, nudge the user.
+        main.postDelayed({
+            if (host == null) {
+                status.text = "not found yet — type tablet IP, then Connect"
+            }
+        }, 5000L)
+    }
+
+    private fun startScan() {
+        status.text = "scanning Wi‑Fi…"
+        // Continuous beacon listener is already running; just wait for the next packet.
+        main.postDelayed({
+            if (host == null) {
+                status.text = "not found — type tablet IP, then Connect"
+            }
+        }, 4000L)
     }
 
     private fun connectManual() {
@@ -263,13 +387,12 @@ class MainActivity : AppCompatActivity() {
             status.text = "enter tablet IP first"
             return
         }
-        val h = EyeClient.Host(ip, EyeClient.DEFAULT_HTTP_PORT)
+        val h = EyeClient.Host(ip)
         status.text = "pinging $ip…"
         EyeClient.ping(h) { ok ->
             main.post {
                 if (ok) {
-                    host = h
-                    status.text = "linked $ip:${h.port}"
+                    linkHost(h)
                 } else {
                     status.text = "can't reach $ip — open Isaac Eyes on tablet"
                 }
@@ -291,13 +414,12 @@ class MainActivity : AppCompatActivity() {
         setTextColor(Color.WHITE)
         typeface = Typeface.DEFAULT_BOLD
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-        setPadding(0, 0, 0, dp(4))
     }
 
     private fun hint(t: String) = TextView(this).apply {
         text = t
         setTextColor(Color.parseColor("#7A93B0"))
-        setPadding(0, 0, 0, dp(12))
+        setPadding(0, 0, 0, dp(8))
     }
 
     private fun section(t: String) = TextView(this).apply {
@@ -305,13 +427,18 @@ class MainActivity : AppCompatActivity() {
         setTextColor(Color.parseColor("#6EA8DE"))
         typeface = Typeface.MONOSPACE
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        setPadding(0, dp(14), 0, dp(6))
+        setPadding(0, dp(10), 0, dp(4))
     }
 
     private fun ghostBtn(label: String, click: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { click() }
     }
+
+    private fun weightLp(weight: Float, end: Int = 0) =
+        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
+            if (end > 0) marginEnd = dp(end)
+        }
 
     private fun isLight(color: Int): Boolean {
         val r = Color.red(color)

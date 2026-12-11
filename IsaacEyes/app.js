@@ -297,8 +297,44 @@ window.addEventListener("resize", () => {
   look({ x: 0, y: 0 });
 });
 
+// Touch / Echo Show palette (Alexa owns the mic — taps work better there)
+const palette = document.getElementById("palette");
+const hint = document.getElementById("hint");
+const params = new URLSearchParams(location.search);
+const forceDesk = params.get("desk") === "1";
+const forceShow = params.get("show") === "1";
+const ua = navigator.userAgent || "";
+const looksLikeEcho =
+  forceShow ||
+  /Echo|Alexa|AFT[A-Z0-9]|Silk|AmazonWebAppPlatform/i.test(ua) ||
+  (navigator.maxTouchPoints > 0 && window.matchMedia("(pointer: coarse)").matches);
+
+if (forceDesk) {
+  document.body.classList.add("desk");
+}
+
+if (palette) {
+  palette.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-color]");
+    if (!btn) return;
+    const name = btn.getAttribute("data-color");
+    if (!name) return;
+    setEyeCommand(name);
+    if (hint) hint.classList.add("hide");
+  });
+}
+
+if (looksLikeEcho && hint) {
+  window.setTimeout(() => hint.classList.add("hide"), 8000);
+}
+
 setEyeCommand("blue");
 look({ x: 0, y: 0 });
 scheduleGlance();
 scheduleBlink();
-startVoice();
+// Voice is optional — Echo Show browsers usually block it.
+if (!looksLikeEcho || params.get("voice") === "1") {
+  startVoice();
+} else {
+  heardDot.classList.remove("listening", "on");
+}

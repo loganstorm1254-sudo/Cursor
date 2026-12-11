@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#050608" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Isaac Eyes</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="heardDot" class="heard-dot" aria-hidden="true"></div>
+    <main class="void" aria-label="Isaac eyes">
+      <div class="face" id="face">
+        <div class="eye" id="eyeL" aria-hidden="true">
+          <div class="lid"></div>
+        </div>
+        <div class="eye" id="eyeR" aria-hidden="true">
+          <div class="lid"></div>
+        </div>
+      </div>
+    </main>
+    <nav class="palette" id="palette" aria-label="Eye colors">
+      <button type="button" data-color="blue" style="--c:#3aa0ff">Blue</button>
+      <button type="button" data-color="red" style="--c:#ff3b3b">Red</button>
+      <button type="button" data-color="green" style="--c:#2fd67b">Green</button>
+      <button type="button" data-color="yellow" style="--c:#ffd400">Yellow</button>
+      <button type="button" data-color="purple" style="--c:#a855ff">Purple</button>
+      <button type="button" data-color="orange" style="--c:#ff8a1f">Orange</button>
+      <button type="button" data-color="cyan" style="--c:#22d3ee">Cyan</button>
+      <button type="button" data-color="pink" style="--c:#ff4f9a">Pink</button>
+      <button type="button" data-color="white" style="--c:#eef3f8">White</button>
+      <button type="button" data-color="multi" class="multi">Multi</button>
+    </nav>
+    <p class="hint" id="hint">Tap a color · works on Echo Show browser</p>
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

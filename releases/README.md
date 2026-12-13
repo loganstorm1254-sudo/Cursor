@@ -9,6 +9,7 @@
 | [`NovaAI.apk`](NovaAI.apk) | **Nova AI** — your own AI trained from scratch + Wikipedia lookups, unlocks with your master API key |
 | [`NovaAI-Windows.zip`](NovaAI-Windows.zip) | **Nova AI for Windows** — unzip, double-click `NovaAI.exe`, chat in your browser |
 | [`Reel-Windows.zip`](Reel-Windows.zip) | **Reel** — Wi‑Fi movie stream from `D:\Movies` (MKV/MP4). Unzip, double-click `Reel.bat` |
+| [`StoreBoot-unofficial.apk`](StoreBoot-unofficial.apk) | Unofficial rebuild of iDroid 0.7.1 that starts the App Store daemons at boot. Not an iDroid release. |
 
 ## Install on Samsung
 
@@ -41,6 +42,16 @@
 2. Double-click **`NovaAI.exe`**.
 3. Your browser opens the chat page. Unlock with `sk-nova-m00ny4xe` (or the long key in `MASTER_KEY.txt`).
 4. First run downloads the model (~11 MB); after that it works offline. Leave the console window open while you chat.
+
+### Store Boot (unofficial iDroid rebuild)
+
+This is not an iDroid release. It is iDroid 0.7.1 with one replacement: `libfwprep.so`, rebuilt so `amsaccountsd`, `appstored`, `itunesstored`, and `jetpackassetd` start at boot. The source diff is [`storeboot-fwprep.patch`](storeboot-fwprep.patch), against [tiann/iDroid](https://github.com/tiann/iDroid) `685e403`.
+
+Android will not install it on top of the official app. The signing key is different.
+
+1. Uninstall the official iDroid app. That deletes the iOS system already prepared on the phone.
+2. Install `StoreBoot-unofficial.apk` and allow unknown apps if asked.
+3. Open it and run setup again. The firmware download is about 11 GB.
 
 ### Reel (Wi‑Fi movies from D:\Movies)
 

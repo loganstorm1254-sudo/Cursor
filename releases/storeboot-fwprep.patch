@@ -1,0 +1,132 @@
+diff --git a/tools/fwprep/launchd.go b/tools/fwprep/launchd.go
+index 6863bc7..ff58467 100644
+--- a/tools/fwprep/launchd.go
++++ b/tools/fwprep/launchd.go
+@@ -12,10 +12,10 @@ import (
+ 	"github.com/blacktop/go-plist"
+ )
+ 
+-// Bump whenever launchdDisabledLabels, launchdDisabledAppExtensions, or
+-// launchdCoreKeepLabels changes so existing roots automatically re-prune from
+-// launchd.plist.orig on the next `fwprep data`.
+-const launchdPruneVersion = "p1-2-v16\n"
++// Bump whenever launchdDisabledLabels, launchdDisabledAppExtensions,
++// launchdCoreKeepLabels, or launchdBootLabels changes so existing roots
++// automatically re-prune from launchd.plist.orig on the next `fwprep data`.
++const launchdPruneVersion = "p1-2-v17\n"
+ 
+ // Daemons disabled in /private/var/db/com.apple.xpc.launchd/disabled.plist and removed
+ // from /System/Library/xpc/launchd.plist. Covers hardware drivers absent on Android,
+@@ -295,7 +295,11 @@ var launchdDisabledLabels = []string{
+ //	com.apple.amsaccountsd, com.apple.appstored, com.apple.itunesstored,
+ //	com.apple.jetpackassetd: the App Store's. It looks up com.apple.xpc.amsaccountsd as it
+ //	opens, and with these disabled the lookup fails ("No such process") and the store shows
+-//	only that it cannot connect (issue #804). They start only when asked for.
++//	only that it cannot connect and that the page could not be loaded (issue #804).
++//	Leaving them in the cache without RunAtLoad did not clear that screen on v0.7
++//	(#1423): the device test that did had the four already running. launchdBootLabels
++//	sets RunAtLoad and keeps KeepAlive. LaunchEvents still go. fairplayd stays disabled,
++//	so a first boot does not wait on it.
+ //	com.apple.duetexpertd: Settings' and the Lock Screen's wallpaper gallery (Add New
+ //	Wallpaper) is the poster suggestions it serves: with the daemon gone the gallery waits on
+ //	its spinner for good (issue #847).
+@@ -350,6 +354,20 @@ var launchdEagerLabels = map[string]bool{
+ 	"com.apple.chronod": true,
+ }
+ 
++// Daemons that must already be running when their client looks them up. RunAtLoad is set
++// even when the firmware job omitted it. KeepAlive stays. LaunchEvents are removed.
++//
++//	The App Store's four. On demand, after #1192, v0.7 still showed "cannot connect" /
++//	"the page could not be loaded" (#1423). The #804 device test that cleared
++//	com.apple.xpc.amsaccountsd's "No such process" lookups had these four running
++//	already, with RunAtLoad.
++var launchdBootLabels = map[string]bool{
++	"com.apple.amsaccountsd":  true,
++	"com.apple.appstored":     true,
++	"com.apple.itunesstored":  true,
++	"com.apple.jetpackassetd": true,
++}
++
+ // Core system daemons whose launchd.plist definitions stay completely untouched (eager
+ // RunAtLoad/KeepAlive/LaunchEvents preserved). Includes hardware-adjacent daemons whose
+ // clients spin-loop or stall backboardd if disabled or deferred.
+@@ -551,6 +569,11 @@ func pruneLaunchdDocFor(doc map[string]any, watch bool) {
+ 				delete(lds, key)
+ 				continue
+ 			}
++			if launchdBootLabels[label] {
++				job["RunAtLoad"] = true
++				delete(job, "LaunchEvents")
++				continue
++			}
+ 			// Keep MachServices (and all other attributes) so user-facing daemons start on demand.
+ 			delete(job, "RunAtLoad")
+ 			delete(job, "KeepAlive")
+diff --git a/tools/fwprep/launchd_test.go b/tools/fwprep/launchd_test.go
+index ed785a9..1bd9b13 100644
+--- a/tools/fwprep/launchd_test.go
++++ b/tools/fwprep/launchd_test.go
+@@ -158,7 +158,8 @@ func TestDNSJob(t *testing.T) {
+ // `fwprep job` restores previously pruned jobs and extensions without a firmware install.
+ // v7 predates eager chronod, v10 still disabled photoanalysisd, v11 siriactionsd and linkd,
+ // v12 intelligentroutingd and generativeexperiencesd, v13 kept the iPad's fairplayd.A2, v14
+-// the App Store's daemons, and v15 duetexpertd and mobileassetd.
++// the App Store's daemons, v15 duetexpertd and mobileassetd, and v17 starts the App Store
++// daemons at boot.
+ func TestJobRepruneOldRoot(t *testing.T) {
+ 	for _, stamp := range []string{"p1-2-v3\n", "p1-2-v7\n", "p1-2-v10\n", "p1-2-v11\n", "p1-2-v12\n", "p1-2-v13\n", "p1-2-v14\n", "p1-2-v15\n", ""} {
+ 		name := strings.TrimSpace(stamp)
+@@ -206,8 +207,11 @@ func repruneOldRoot(t *testing.T, stamp string) {
+ 	onDemand := []string{
+ 		"com.apple.photoanalysisd", "com.apple.siriactionsd", "com.apple.linkd",
+ 		"com.apple.intelligentroutingd", "com.apple.generativeexperiencesd",
++		"com.apple.duetexpertd", "com.apple.mobileassetd",
++	}
++	storeBoot := []string{
+ 		"com.apple.amsaccountsd", "com.apple.appstored", "com.apple.itunesstored",
+-		"com.apple.jetpackassetd", "com.apple.duetexpertd", "com.apple.mobileassetd",
++		"com.apple.jetpackassetd",
+ 	}
+ 	jobKey := func(label string) string { return "/System/Library/LaunchDaemons/" + label + ".plist" }
+ 	original := map[string]any{
+@@ -222,6 +226,14 @@ func repruneOldRoot(t *testing.T, stamp string) {
+ 			"RunAtLoad": true, "KeepAlive": true, "LaunchEvents": map[string]any{}}
+ 		overrides[label] = true
+ 	}
++	// Store jobs as an older prune left them out of the cache: the firmware job may not
++	// even have been marked RunAtLoad. The prune has to set that itself.
++	for _, label := range storeBoot {
++		original[jobKey(label)] = map[string]any{
++			"Label": label, "MachServices": map[string]any{label + ".example": true},
++			"KeepAlive": true, "LaunchEvents": map[string]any{}}
++		overrides[label] = true
++	}
+ 	const fairplay = "com.apple.fairplayd.A2"
+ 	original[jobKey(fairplay)] = map[string]any{
+ 		"Label": fairplay, "MachServices": map[string]any{"com.apple.fairplayd.versioned": true}}
+@@ -264,6 +276,15 @@ func repruneOldRoot(t *testing.T, stamp string) {
+ 			t.Errorf("%s job = %#v, want its Mach services only on demand", label, got)
+ 		}
+ 	}
++	for _, label := range storeBoot {
++		want := map[string]any{
++			"Label": label, "MachServices": map[string]any{label + ".example": true},
++			"RunAtLoad": true, "KeepAlive": true,
++		}
++		if got := jobs[jobKey(label)]; !reflect.DeepEqual(got, want) {
++			t.Errorf("%s job = %#v, want RunAtLoad, KeepAlive and its Mach services", label, got)
++		}
++	}
+ 	if jobs[installerJobKey] == nil {
+ 		t.Error("installer job missing")
+ 	}
+@@ -281,7 +302,7 @@ func repruneOldRoot(t *testing.T, stamp string) {
+ 	if _, ok := disabled["com.apple.chronod"]; ok {
+ 		t.Error("chronod still in disabled.plist")
+ 	}
+-	for _, label := range onDemand {
++	for _, label := range append(append([]string{}, onDemand...), storeBoot...) {
+ 		if _, ok := disabled[label]; ok {
+ 			t.Errorf("%s still in disabled.plist", label)
+ 		}

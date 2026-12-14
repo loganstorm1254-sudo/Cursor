@@ -83,7 +83,7 @@ setup-websetup.bat --add-quietos-ota
 serve-websetup.bat
 ```
 
-Then open Chrome at `http://localhost:8000/`. Full Windows steps: [`VectorCFW/WINDOWS.txt`](VectorCFW/WINDOWS.txt).
+`join-ota.bat` only rebuilds the OTA. Keep `serve-websetup.bat` running, then open Chrome at `http://localhost:8000/`. One-shot starter: `START-QUIETOS.bat`. Full Windows steps: [`VectorCFW/WINDOWS.txt`](VectorCFW/WINDOWS.txt).
 
 Linux / macOS:
 

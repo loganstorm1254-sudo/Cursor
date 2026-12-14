@@ -56,6 +56,10 @@ setup-websetup.bat --add-quietos-ota
 serve-websetup.bat
 ```
 
+Or, after those files exist, run `START-QUIETOS.bat`.
+
+`join-ota.bat` only rebuilds the `.ota` file. `http://localhost:8000/` starts after `serve-websetup.bat`, and that Command Prompt window must stay open.
+
 Then open Google Chrome at `http://localhost:8000/`.
 Choose the **quietos** stack, then `quietos-latest.ota`.
 

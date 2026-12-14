@@ -5,17 +5,25 @@ Install Node.js LTS from https://nodejs.org/ and Git for Windows
 from https://git-scm.com/download/win. Open a NEW Command Prompt
 after installing Node.js.
 
+If you already cloned the repo and ran join-ota.bat, localhost is
+still off. Start the server with:
+
+  cd /d C:\Users\Logan\Cursor\VectorCFW
+  setup-websetup.bat --add-quietos-ota
+  serve-websetup.bat
+
+Leave that Command Prompt window open, then open Google Chrome at:
+  http://localhost:8000/
+
+Full first-time path:
+
   cd /d C:\Users\Logan
   git clone https://github.com/loganstorm1254-sudo/Cursor.git
   cd Cursor
   git checkout cursor/vector-cfw-ignore-898-899-7b39
+  git pull
   cd VectorCFW
-  join-ota.bat
-  setup-websetup.bat --add-quietos-ota
-  serve-websetup.bat
-
-Then open Google Chrome and go to:
-  http://localhost:8000/
+  START-QUIETOS.bat
 
 On the web setup page, choose the quietos stack.
 Pick quietos-latest.ota to install QuietOS.
@@ -26,5 +34,3 @@ Hold the backpack button about 15 seconds for recovery / custom OTA.
 
 Chrome is required because Vector Web Setup uses Web Bluetooth.
 The robot must already be unlocked (dev / OSKR) to install custom firmware.
-Building QuietOS itself needs Linux + Docker. Windows is for joining
-the OTA, serving web setup, and flashing the robot.

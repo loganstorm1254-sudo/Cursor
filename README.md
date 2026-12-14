@@ -78,6 +78,14 @@ Windows Command Prompt (after cloning this repo):
 
 ```bat
 cd VectorCFW
+flash-ssh.bat
+```
+
+`flash-ssh.bat` installs QuietOS over SSH to `192.168.0.103` using the root key in Downloads.
+Web setup fallback:
+
+```bat
+cd VectorCFW
 join-ota.bat
 setup-websetup.bat --add-quietos-ota
 serve-websetup.bat

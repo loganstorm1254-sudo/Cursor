@@ -39,6 +39,26 @@ VectorCFW/
   out/                                              # built OTAs land here
 ```
 
+## SSH flash
+
+If the robot already has SSH and you have the root key, flash QuietOS over the network:
+
+```bat
+cd VectorCFW
+flash-ssh.bat
+```
+
+`flash-ssh.bat` uses robot IP `192.168.0.103` and looks for the root key in
+`%USERPROFILE%\Downloads` (`ssh_root_key`, `id_rsa`, or `id_rsa_Vector-*`).
+The PC serves the OTA on port 8010 and the robot installs it with `update-os`
+or the custom `update-engine`.
+
+Linux:
+
+```bash
+./scripts/flash-ssh.sh 192.168.0.103 --key ~/Downloads/ssh_root_key
+```
+
 ## Windows Command Prompt
 
 Install [Node.js LTS](https://nodejs.org/) and [Git for Windows](https://git-scm.com/download/win), then open a **new** Command Prompt.

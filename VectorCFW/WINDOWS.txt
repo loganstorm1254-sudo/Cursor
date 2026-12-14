@@ -30,6 +30,16 @@ Full first-time path:
   cd VectorCFW
   START-QUIETOS.bat
 
+SSH flash (skip the web spinner):
+
+  cd /d C:\Users\Logan\Cursor\VectorCFW
+  git -C .. pull
+  flash-ssh.bat
+
+Default robot IP is 192.168.0.103. The root key must be in
+C:\Users\Logan\Downloads (ssh_root_key, id_rsa, or id_rsa_Vector-*).
+Keep Vector on the charger and leave that window open.
+
 On the web setup page, choose the quietos stack.
 Pick quietos-latest.ota to install QuietOS.
 

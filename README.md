@@ -78,10 +78,10 @@ Windows Command Prompt (after cloning this repo):
 
 ```bat
 cd VectorCFW
-flash-ssh.bat
+flash-ssh.bat 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key OTA_URL
 ```
 
-`flash-ssh.bat` serves the GitHub-hosted QuietOS OTA over HTTP and runs `update-os` on `192.168.0.103`.
+`flash-ssh.bat` only runs `ssh -i KEY root@IP "update-os OTA_URL"`.
 Web setup fallback:
 
 ```bat

@@ -34,16 +34,14 @@ SSH flash (skip the web spinner):
 
   cd /d C:\Users\Logan\Cursor\VectorCFW
   git -C .. pull
-  flash-ssh.bat
+  flash-ssh.bat 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key OTA_URL
 
-Default robot IP is 192.168.0.103. The root key must be in
-C:\Users\Logan\Downloads (ssh_root_key, id_rsa, or id_rsa_Vector-*).
+That only runs:
+  ssh -i KEY root@IP "update-os OTA_URL"
+
 Keep Vector on the charger and leave that window open.
-flash-ssh.bat SSHs in and runs update-os. Vector cannot verify the GitHub
-HTTPS certificate, so this PC downloads the GitHub OTA and serves it over HTTP.
-update-os uses that HTTP URL. A progress percent means the download started.
-Leave the window open. If Windows Firewall blocks the download, allow Node.js
-on the private network and rerun flash-ssh.bat.
+Vector update-os failed the GitHub HTTPS link with CERTIFICATE_VERIFY_FAILED,
+so OTA_URL needs to be an http link the robot can open.
 
 On the web setup page, choose the quietos stack.
 Pick quietos-latest.ota to install QuietOS.

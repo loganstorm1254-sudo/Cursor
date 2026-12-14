@@ -3,10 +3,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PARTS="$ROOT/ota-parts"
 OUT="$ROOT/out"
-DEST="$OUT/quietos-3.0.1.898899d.ota"
+DEST="$OUT/quietos-3.0.1.898899p.ota"
 
 shopt -s nullglob
-mapfile -t files < <(ls "$PARTS"/quietos-3.0.1.898899d.ota.part* 2>/dev/null | sort)
+mapfile -t files < <(ls "$PARTS"/quietos-3.0.1.898899p.ota.part* 2>/dev/null | sort)
 if [[ ${#files[@]} -eq 0 ]]; then
   echo "No OTA parts in $PARTS"
   exit 1

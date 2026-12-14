@@ -16,8 +16,9 @@ QuietOS:
 3. Falls back to stub body data instead of raising `NO_BODY`
 4. Makes `vic-faultCodeDisplay`, rescue face draw, cloud face-error writer,
    and `vic-on-exit` no-op those codes if they somehow still appear
-5. Triple-click the backpack button to mute or unmute the mic. A small mute
-   icon stays on the right of the face while the mic is muted.
+5. Triple-click the backpack button to turn speaker sound off, and triple-click
+   again to turn it back on. A small sound-off icon stays on the right of the
+   face while the speaker is off.
 6. Stays on if gyro calibration stalls, and cancels a battery shutdown when
    the critical-battery flag clears before the delay expires. Holding the
    backpack button for 3 seconds still powers the robot off.
@@ -87,7 +88,7 @@ Choose the **quietos** stack, then `quietos-latest.ota`.
 
 Windows Command Prompt runs `.bat` files. Use the exact commands above.
 
-Put Vector on the charger. Double-tap the backpack button to pair. Triple-click the backpack button to mute or unmute. A small mute icon appears on the right of the face while muted. For recovery / custom OTA, hold the backpack button about 15 seconds.
+Put Vector on the charger. Double-tap the backpack button to pair. Triple-click the backpack button to turn speaker sound off or on. A small sound-off icon appears on the right of the face while the speaker is off. For recovery / custom OTA, hold the backpack button about 15 seconds.
 
 Chrome is required because Vector Web Setup uses Web Bluetooth.
 
@@ -169,6 +170,7 @@ Applied on top of `os-vector/wire-os-victor` commit in `patches/BASE_COMMIT.txt`
 - `hal.cpp` — no 898 hard-stop; no 899 on missing body; stub body fallback
 - `faultCodeDisplay.cpp` / `miniFaceDisplay.cpp` — refuse to draw 898/899
 - `cloud/.../error.go` / `vic-on-exit` — refuse to enqueue 898/899
-- `faceInfoScreenManager.cpp` — brand as QuietOS; triple backpack click toggles mic mute
-- `faceDisplay.cpp` — draw a small mute icon on the right of the face while muted
+- `faceInfoScreenManager.cpp` — brand as QuietOS; triple backpack click turns speaker sound off or on
+- `animProcessMessages.cpp` — speaker mute uses the robot volume state and restores the previous volume
+- `faceDisplay.cpp` — draw a small sound-off icon on the right of the face while the speaker is off
 - `cozmoBot.cpp` — keep the robot on after a stalled gyro calibration, and cancel a transient battery shutdown flag

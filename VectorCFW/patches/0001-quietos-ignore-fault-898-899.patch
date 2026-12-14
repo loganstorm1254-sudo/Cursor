@@ -1,5 +1,116 @@
+diff --git a/animProcess/src/cozmoAnim/animProcessMessages.cpp b/animProcess/src/cozmoAnim/animProcessMessages.cpp
+index 875a5088..e69c229f 100644
+--- a/animProcess/src/cozmoAnim/animProcessMessages.cpp
++++ b/animProcess/src/cozmoAnim/animProcessMessages.cpp
+@@ -30,6 +30,8 @@
+ #include "cozmoAnim/micData/micDataSystem.h"
+ #include "cozmoAnim/showAudioStreamStateManager.h"
+ #include "audioEngine/multiplexer/audioMultiplexer.h"
++#include "clad/audio/audioMessage.h"
++#include "clad/audio/audioStateTypes.h"
+ 
+ #include "coretech/common/engine/utils/timer.h"
+ #include "coretech/common/engine/utils/data/dataPlatform.h"
+@@ -78,6 +80,29 @@ namespace {
+   Anki::Vector::Anim::AnimationStreamer*            _animStreamer = nullptr;
+   Anki::Vector::Anim::StreamingAnimationModifier*   _streamingAnimationModifier = nullptr;
+   Anki::Vector::Audio::EngineRobotAudioInput* _engAudioInput = nullptr;
++
++  // QuietOS speaker toggle. The mic mute path is separate.
++  bool _speakerSoundOff = false;
++  Anki::AudioMetaData::GameState::GenericState _volumeBeforeSoundOff =
++      static_cast<Anki::AudioMetaData::GameState::GenericState>(
++          static_cast<uint32_t>(Anki::AudioMetaData::GameState::Robot_Vic_Volume::Medium));
++  Anki::AudioMetaData::GameState::GenericState _currentVolumeState = _volumeBeforeSoundOff;
++
++  Anki::AudioMetaData::GameState::GenericState VolumeState(Anki::AudioMetaData::GameState::Robot_Vic_Volume volume)
++  {
++    return static_cast<Anki::AudioMetaData::GameState::GenericState>(static_cast<uint32_t>(volume));
++  }
++
++  void ApplySpeakerVolume(Anki::AudioMetaData::GameState::GenericState state)
++  {
++    if (_engAudioInput == nullptr) {
++      return;
++    }
++    Anki::AudioEngine::Multiplexer::PostAudioGameState msg;
++    msg.stateGroup = Anki::AudioMetaData::GameState::StateGroupType::Robot_Vic_Volume;
++    msg.stateValue = state;
++    _engAudioInput->HandleMessage(msg);
++  }
+   Anki::Vector::Audio::ProceduralAudioClient* _proceduralAudioClient = nullptr;
+   const Anki::Vector::Anim::AnimContext*      _context = nullptr;
+ 
+@@ -357,6 +382,23 @@ void Process_stopAllAudioEvents(const Anki::AudioEngine::Multiplexer::StopAllAud
+ 
+ void Process_postAudioGameState(const Anki::AudioEngine::Multiplexer::PostAudioGameState& msg)
+ {
++  using AudioMetaData::GameState::Robot_Vic_Volume;
++  using AudioMetaData::GameState::StateGroupType;
++  if (msg.stateGroup == StateGroupType::Robot_Vic_Volume) {
++    const auto mute = VolumeState(Robot_Vic_Volume::Mute);
++    const auto invalid = VolumeState(Robot_Vic_Volume::Invalid);
++    if ((msg.stateValue != mute) && (msg.stateValue != invalid)) {
++      _currentVolumeState = msg.stateValue;
++      _volumeBeforeSoundOff = msg.stateValue;
++    }
++    // A later volume change from settings stays remembered, and the speaker stays off.
++    if (_speakerSoundOff && (msg.stateValue != mute)) {
++      auto muted = msg;
++      muted.stateValue = mute;
++      _engAudioInput->HandleMessage(muted);
++      return;
++    }
++  }
+   _engAudioInput->HandleMessage(msg);
+ }
+ 
+@@ -1071,5 +1113,28 @@ bool AnimProcessMessages::SendAnimToEngine(const RobotInterface::RobotToEngine &
+   return result;
+ }
+ 
++void AnimProcessMessages::ToggleSpeakerSound()
++{
++  using AudioMetaData::GameState::Robot_Vic_Volume;
++  if (_speakerSoundOff) {
++    _speakerSoundOff = false;
++    ApplySpeakerVolume(_volumeBeforeSoundOff);
++    LOG_INFO("AnimProcessMessages.ToggleSpeakerSound", "Speaker sound on");
++  } else {
++    if ((_currentVolumeState != VolumeState(Robot_Vic_Volume::Mute)) &&
++        (_currentVolumeState != VolumeState(Robot_Vic_Volume::Invalid))) {
++      _volumeBeforeSoundOff = _currentVolumeState;
++    }
++    _speakerSoundOff = true;
++    ApplySpeakerVolume(VolumeState(Robot_Vic_Volume::Mute));
++    LOG_INFO("AnimProcessMessages.ToggleSpeakerSound", "Speaker sound off");
++  }
++}
++
++bool AnimProcessMessages::IsSpeakerSoundOff()
++{
++  return _speakerSoundOff;
++}
++
+ } // namespace Vector
+ } // namespace Anki
+diff --git a/animProcess/src/cozmoAnim/animProcessMessages.h b/animProcess/src/cozmoAnim/animProcessMessages.h
+index 07f22371..0a752ea4 100644
+--- a/animProcess/src/cozmoAnim/animProcessMessages.h
++++ b/animProcess/src/cozmoAnim/animProcessMessages.h
+@@ -63,6 +63,10 @@ public:
+   // Dispatch message from robot
+   static void ProcessMessageFromRobot(const RobotInterface::RobotToEngine& msg);
+ 
++  // QuietOS: triple-click turns the speaker off, then back on.
++  static void ToggleSpeakerSound();
++  static bool IsSpeakerSoundOff();
++
+ #ifdef STANDALONE_SIM
+   // Used to slave the anim clock to sim-time
+   static uint32_t GetLastRobotStateTimestamp_ms();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
-index 471d0a74..d0506169 100755
+index 471d0a74..8d3c8e15 100755
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
 @@ -20,6 +20,9 @@
@@ -16,32 +127,42 @@ index 471d0a74..d0506169 100755
  : _stopDrawFace(false)
  , _readyFace(false)
  , _stopBootAnim(false)
-+, _showMuteIcon(false)
++, _showSoundOffIcon(false)
  {
    // Don't try to stop the boot anim in sim
    // or if we are not supposed to manunually stop it
-@@ -144,6 +148,30 @@ void FaceDisplay::DrawToFace(const Vision::ImageRGB565& img)
+@@ -144,6 +148,40 @@ void FaceDisplay::DrawToFace(const Vision::ImageRGB565& img)
    DrawToFaceInternal(img);
  }
  
-+void FaceDisplay::SetShowMuteIcon(bool show)
++void FaceDisplay::SetShowSoundOffIcon(bool show)
 +{
-+  _showMuteIcon.store(show);
++  _showSoundOffIcon.store(show);
 +}
 +
-+static void DrawMuteIcon(Vision::ImageRGB565& img)
++static void DrawSoundOffIcon(Vision::ImageRGB565& img)
 +{
-+  // Small mic-off badge on the right edge of the 184x96 face.
++  // Small speaker-off badge on the right edge of the 184x96 face.
 +  const ColorRGBA badge(0.08f, 0.08f, 0.08f);
-+  const ColorRGBA mic(1.f, 1.f, 1.f);
++  const ColorRGBA speaker(1.f, 1.f, 1.f);
 +  const ColorRGBA slash(1.f, 0.15f, 0.15f);
 +  const s32 left = FACE_DISPLAY_WIDTH - 16;
 +  const s32 top = (FACE_DISPLAY_HEIGHT / 2) - 8;
 +
 +  img.DrawFilledRect(Rectangle<s32>(left, top, 14, 16), badge);
-+  img.DrawFilledRect(Rectangle<s32>(left + 5, top + 2, 4, 7), mic);
-+  img.DrawRect(Rectangle<s32>(left + 3, top + 7, 8, 5), mic, 1);
-+  img.DrawFilledRect(Rectangle<s32>(left + 6, top + 12, 2, 2), mic);
++  img.DrawFilledRect(Rectangle<s32>(left + 2, top + 6, 3, 4), speaker);
++  img.DrawLine(Point2f(static_cast<f32>(left + 5), static_cast<f32>(top + 6)),
++               Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 3)),
++               speaker,
++               1);
++  img.DrawLine(Point2f(static_cast<f32>(left + 5), static_cast<f32>(top + 9)),
++               Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 12)),
++               speaker,
++               1);
++  img.DrawLine(Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 3)),
++               Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 12)),
++               speaker,
++               1);
 +  img.DrawLine(Point2f(static_cast<f32>(left + 2), static_cast<f32>(top + 13)),
 +               Point2f(static_cast<f32>(left + 12), static_cast<f32>(top + 2)),
 +               slash,
@@ -51,26 +172,26 @@ index 471d0a74..d0506169 100755
  void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
  {
    // Don't update images and pointers while the boot animation is still playing
-@@ -156,6 +184,9 @@ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
+@@ -156,6 +194,9 @@ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
      std::lock_guard<std::mutex> lock(_faceDrawMutex);
      UpdateNextImgPtr();
      img.CopyTo(*_faceDrawNextImg);
-+    if (_showMuteIcon.load()) {
-+      DrawMuteIcon(*_faceDrawNextImg);
++    if (_showSoundOffIcon.load()) {
++      DrawSoundOffIcon(*_faceDrawNextImg);
 +    }
    }
  
    // Notify the face-drawing thread that there is a face to draw
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
-index 5a6ae189..aedf7f14 100755
+index 5a6ae189..83c4e59d 100755
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
 @@ -46,6 +46,9 @@ public:
  
    void SetFaceBrightness(LCDBrightness level);
  
-+  // QuietOS: small mute badge on the right side of the face while the mic is muted
-+  void SetShowMuteIcon(bool show);
++  // QuietOS: small sound-off badge on the right side of the face while the speaker is off
++  void SetShowSoundOffIcon(bool show);
 +
    // Stops the boot animation process if it is running
    void StopBootAnim();
@@ -79,12 +200,12 @@ index 5a6ae189..aedf7f14 100755
    // Whether or not the boot animation process has been stopped
    // Atomic because it is checked by the face drawing thread
    std::atomic<bool> _stopBootAnim;
-+  std::atomic<bool> _showMuteIcon;
++  std::atomic<bool> _showSoundOffIcon;
    
    void DrawFaceLoop();
    void UpdateNextImgPtr();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-index 7ea15b82..00a35740 100644
+index 7ea15b82..36180e2f 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 @@ -66,9 +66,9 @@
@@ -212,20 +333,18 @@ index 7ea15b82..00a35740 100644
 -          CanEnterPairingFromScreen(currScreenName))
 -  {
 -    ToggleMute("DOUBLE_PRESS");
-+  // QuietOS: triple-click the backpack button to mute or unmute the mic.
++  // QuietOS: triple-click the backpack button to turn speaker sound off or on.
 +  if (triplePressDetected && _engineLoaded) {
-+    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotTriplePress", "Toggling mic mute");
-+    ToggleMute("TRIPLE_PRESS");
++    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotTriplePress", "Toggling speaker sound");
++    AnimProcessMessages::ToggleSpeakerSound();
    }
  
    // Check for button press to go to next debug screen
-@@ -1205,6 +1208,9 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
+@@ -1205,6 +1208,7 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
  void FaceInfoScreenManager::Update(const RobotState& state)
  {
    ProcessMenuNavigation(state);
-+  if (_context != nullptr && _context->GetMicDataSystem() != nullptr) {
-+    FaceDisplay::getInstance()->SetShowMuteIcon(_context->GetMicDataSystem()->IsMicMuted());
-+  }
++  FaceDisplay::getInstance()->SetShowSoundOffIcon(AnimProcessMessages::IsSpeakerSoundOff());
  
    const auto currScreenName = GetCurrScreenName();
  

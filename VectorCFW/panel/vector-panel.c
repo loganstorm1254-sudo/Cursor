@@ -1,6 +1,6 @@
 // QuietOS cloud panel agent.
 // Polls the Cloudflare site and applies every robot setting after the
-// double-click PIN and the arm-lift customer-care menu.
+// typed face PIN is accepted. The arm-lift menu is not required.
 #define _GNU_SOURCE
 #include <curl/curl.h>
 #include <ctype.h>
@@ -343,7 +343,7 @@ int main(void) {
       char code[32], command[64];
       LineValue(resp.data, "unlock_code", code, sizeof(code));
       LineValue(resp.data, "command_id", command, sizeof(command));
-      if (code[0] && st.menu && st.pin_shown) {
+      if (code[0] && st.pin_shown) {
         if (st.pin[0] && !strcmp(code, st.pin)) {
           if (!session[0]) {
             unsigned char raw[8];

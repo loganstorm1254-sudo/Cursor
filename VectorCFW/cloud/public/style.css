@@ -43,6 +43,10 @@ button {
   margin-top: 8px;
 }
 button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
+button.secondary {
+  background: #24343c;
+  color: var(--ink);
+}
 .status { min-height: 1.4em; color: var(--muted); }
 .hidden { display: none; }
 @media (max-width: 640px) {

@@ -6,14 +6,7 @@ const form = document.getElementById("settings");
 const pinInput = document.getElementById("pin");
 const openButton = document.getElementById("open");
 const bluetoothButton = document.getElementById("bluetooth");
-let pinUnblurred = false;
 let ble = null;
-
-function setPinReady(ready) {
-  pinUnblurred = ready;
-  pinInput.disabled = !ready;
-  openButton.disabled = !ready;
-}
 
 function showPanel(data) {
   unlock.classList.add("hidden");
@@ -35,34 +28,32 @@ async function loadPanel() {
 async function startLocked() {
   unlock.classList.remove("hidden");
   panel.classList.add("hidden");
-  setPinReady(false);
+  pinInput.disabled = false;
+  openButton.disabled = false;
   await fetch("/api/lock", { method: "POST", cache: "no-store" });
 }
 
 bluetoothButton.addEventListener("click", async () => {
-  setPinReady(false);
   bluetoothButton.disabled = true;
   try {
-    ble = new PanelBluetooth((text, ready) => {
+    ble = new PanelBluetooth((text) => {
       unlockStatus.textContent = text;
-      setPinReady(ready);
-      if (!ready) bluetoothButton.disabled = false;
     });
     await ble.connect();
   } catch (error) {
     bluetoothButton.disabled = false;
-    setPinReady(false);
     unlockStatus.textContent = error && error.message ? error.message : "Bluetooth connect failed.";
   }
 });
 
 openButton.addEventListener("click", async () => {
-  if (!pinUnblurred) {
-    unlockStatus.textContent = "Connect over Bluetooth first. The face has to change from ###### to the PIN.";
+  const code = pinInput.value.trim();
+  if (!code) {
+    unlockStatus.textContent = "Type the PIN from the face, then click Connect.";
     return;
   }
-  const code = pinInput.value.trim();
-  unlockStatus.textContent = "Checking Vector…";
+  openButton.disabled = true;
+  unlockStatus.textContent = "Connecting…";
   const started = await fetch("/api/unlock", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -70,13 +61,14 @@ openButton.addEventListener("click", async () => {
   });
   const body = await started.json();
   if (!started.ok) {
-    unlockStatus.textContent = body.error || "Could not start unlock.";
+    openButton.disabled = false;
+    unlockStatus.textContent = body.error || "Could not start the connection.";
     return;
   }
   unlockStatus.textContent = "Waiting for Vector to accept the PIN…";
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 30; i++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    const wait = await fetch(`/api/unlock/wait?ticket=${encodeURIComponent(body.ticket)}`);
+    const wait = await fetch(`/api/unlock/wait?ticket=${encodeURIComponent(body.ticket)}`, { cache: "no-store" });
     const result = await wait.json();
     if (result.ok) {
       unlockStatus.textContent = "";
@@ -84,7 +76,15 @@ openButton.addEventListener("click", async () => {
       return;
     }
   }
-  unlockStatus.textContent = "Vector did not accept that PIN. Check the face and the arm-lift menu, then try again.";
+  openButton.disabled = false;
+  unlockStatus.textContent = "Vector did not accept that PIN. Check the code on the face and click Connect again.";
+});
+
+pinInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    openButton.click();
+  }
 });
 
 form.addEventListener("submit", async (event) => {
@@ -107,7 +107,7 @@ form.addEventListener("submit", async (event) => {
   saveStatus.textContent = "Waiting for Vector to apply the settings…";
   for (let i = 0; i < 12; i++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    const panelRes = await fetch("/api/panel");
+    const panelRes = await fetch("/api/panel", { cache: "no-store" });
     if (!panelRes.ok) continue;
     const panelBody = await panelRes.json();
     if (!panelBody.pending) {

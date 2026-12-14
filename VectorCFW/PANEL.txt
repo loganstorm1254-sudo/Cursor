@@ -1,12 +1,14 @@
 QuietOS cloud panel
 
-Site:
+Site Vector can still reach:
 https://vector-quietos-panel.neat-anglerfish.workers.dev
+That host is still the previous page. It could not be redeployed.
 
-Claim this temporary Cloudflare account before it expires:
-https://dash.cloudflare.com/claim-preview?claimToken=v9M430DhiuKU-4Kks-iZWDs76eVWu_plAZJVBiT3ckE
-
-The live site is currently behind a Cloudflare human check, so Vector cannot check in until that check is turned off on the claimed account.
+The Connect page was deployed to:
+https://vector-quietos-panel.goofy-knuckle.workers.dev
+Cloudflare is challenging every request on that host, so Vector cannot check in there yet.
+Claim that temporary account before 9:37 PM London time:
+https://dash.cloudflare.com/claim-preview?claimToken=WCTPgGjxFDgsSczDigQ7zA8vOYYck2rR2d1-yldxzGM
 
 OTA on GitHub:
 https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cloud-panel-7b39/VectorCFW/hosted/quietos-3.0.1.898899p.ota
@@ -19,11 +21,10 @@ cd VectorCFW
 update-os 192.168.43.130 C:\Users\Logan\Downloads\ssh_root_key https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cloud-panel-7b39/VectorCFW/hosted/quietos-3.0.1.898899p.ota
 
 Unlock:
-1. Put Vector on the charger and double-click. The face shows ######.
-2. Open the site in Chrome or Edge and connect over Bluetooth. The face changes from ###### to the PIN.
-3. Lift the arm until the customer-care menu opens.
-4. Type that PIN. Opening the site again starts back at these steps and asks for the PIN again.
-4. The control panel then shows every stored setting. Save waits until Vector
+1. Put Vector on the charger and double-click. If the face shows ######, connect over Bluetooth so the PIN appears.
+2. Type that PIN and click Connect. The arm does not need to be lifted.
+   Opening the site again starts back at these steps and asks for the PIN again.
+3. The control panel then shows every stored setting. Save waits until Vector
    reports that it applied them. Flash this OTA again if an earlier panel
    firmware is already on the robot:
    clock, eye color, custom eye color, location, metric distance,

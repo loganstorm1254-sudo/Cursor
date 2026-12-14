@@ -111,7 +111,7 @@ async function robotSync(request, env) {
 
   const pending = await env.PANEL.get("pending-unlock");
   let unlockCode = "";
-  if (pending && robot.menu && robot.pin_shown) {
+  if (pending && robot.pin_shown) {
     unlockCode = pending;
   }
 
@@ -153,12 +153,12 @@ async function beginUnlock(request, env) {
   let ready = false;
   for (const device of devices) {
     const robot = await readRobot(env, device);
-    if (robot && robot.menu && robot.pin_shown && Date.now() - robot.updated < 15000) ready = true;
+    if (robot && robot.pin_shown && Date.now() - robot.updated < 60000) ready = true;
   }
   if (!ready) {
     return json({
       ok: false,
-      error: "Vector is not ready. Double-click, connect over Bluetooth so the PIN unblurs, then lift the arm until the menu opens.",
+      error: "Vector is not showing a PIN yet. Double-click the backpack. If the face still shows ######, use Bluetooth so the PIN appears, then click Connect.",
     }, 409);
   }
 

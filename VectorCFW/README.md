@@ -53,7 +53,13 @@ flash-ssh.bat
 ```
 
 That uses `192.168.0.103` and `C:\Users\Logan\Downloads\ssh_root_key`.
-It serves the OTA from this PC and runs `update-os` with this PC's LAN address.
+It joins the OTA parts, serves the file from this PC, and runs:
+
+```bat
+ssh -i C:\Users\Logan\Downloads\ssh_root_key root@192.168.0.103 "update-os http://THIS-PC:8010/quietos-3.0.1.898899d.ota"
+```
+
+The window prints the real PC address before `update-os` starts.
 
 Linux:
 

@@ -16,6 +16,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
+echo This runs update-os on the robot:
+echo   ssh -i %USERPROFILE%\Downloads\ssh_root_key root@192.168.0.103 "update-os http://THIS-PC:8010/quietos-3.0.1.898899d.ota"
 echo Robot: 192.168.0.103
 echo Key:   %USERPROFILE%\Downloads\ssh_root_key
 echo Keep Vector on the charger.

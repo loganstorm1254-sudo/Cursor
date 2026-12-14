@@ -29,9 +29,37 @@ function otaReady(filePath) {
   }
 }
 
+function joinParts() {
+  const parts = [0, 1, 2, 3, 4].map((i) =>
+    path.join(ROOT, "ota-parts", `${OTA_NAME}.part0${i}`),
+  );
+  if (!parts.every((part) => fs.existsSync(part))) {
+    return null;
+  }
+  const dest = path.join(ROOT, "out", OTA_NAME);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const fd = fs.openSync(dest, "w");
+  try {
+    for (const part of parts) {
+      fs.writeSync(fd, fs.readFileSync(part));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return otaReady(dest) ? dest : null;
+}
+
 function ensureOta() {
+  const outPath = path.join(ROOT, "out", OTA_NAME);
+  if (otaReady(outPath)) {
+    return outPath;
+  }
+  const joined = joinParts();
+  if (joined) {
+    return joined;
+  }
   for (const candidate of [
-    path.join(ROOT, "out", OTA_NAME),
+    outPath,
     path.join(ROOT, "hosted", OTA_NAME),
   ]) {
     if (otaReady(candidate)) {

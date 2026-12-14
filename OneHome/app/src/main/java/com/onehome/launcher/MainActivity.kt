@@ -1,13 +1,26 @@
 package com.onehome.launcher
 
+import android.Manifest
 import android.app.role.RoleManager
+import android.bluetooth.BluetoothManager
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.location.LocationManager
+import android.media.AudioManager
 import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.widget.SeekBar
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -46,6 +59,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layout: HomeLayout
     private var editing = false
     private var openFolder: Pair<Int, Int>? = null
+    private var torchOn = false
+    private var weatherText = "--°"
 
     private val clockHandler = Handler(Looper.getMainLooper())
     private val clockTick = object : Runnable {
@@ -75,6 +90,8 @@ class MainActivity : AppCompatActivity() {
         applyInsets()
         bindWallpaper()
         bindClock()
+        refreshBattery()
+        refreshWeather()
         setupPager()
         setupDrawer()
         setupFinder()
@@ -108,6 +125,11 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) refreshWeather()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         closeTopLayer()
@@ -137,7 +159,7 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 if (editing || overlayOpen()) return false
                 if (abs(velocityY) < abs(velocityX) || abs(velocityY) < 1400f) return false
-                if (velocityY < 0) openDrawer() else openFinder()
+                if (velocityY < 0) openDrawer() else openQuickShade()
                 return true
             }
         })
@@ -148,9 +170,10 @@ class MainActivity : AppCompatActivity() {
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
             )
-            binding.homeChrome.setPadding(dp(12), bars.top + dp(4), dp(12), bars.bottom)
+            binding.homeChrome.setPadding(dp(16), bars.top + dp(4), dp(16), bars.bottom)
             binding.drawer.setPadding(0, bars.top, 0, bars.bottom)
             binding.finder.setPadding(0, bars.top, 0, bars.bottom)
+            binding.quickShade.setPadding(dp(16), bars.top + dp(8), dp(16), bars.bottom + dp(12))
             binding.editSheet.setPadding(dp(16), dp(16), dp(16), bars.bottom + dp(12))
             insets
         }
@@ -168,8 +191,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindClock() {
         val now = LocalDateTime.now()
-        binding.clockTime.text = now.format(DateTimeFormatter.ofPattern("H:mm"))
-        binding.clockDate.text = now.format(DateTimeFormatter.ofPattern("EEE d MMM"))
+        binding.shadeTime.text = now.format(DateTimeFormatter.ofPattern("H:mm"))
+        binding.shadeDate.text = now.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
+        pageAdapter.notifyItemChanged(0)
     }
 
     private fun setupPager() {
@@ -205,17 +229,16 @@ class MainActivity : AppCompatActivity() {
             layout.pages.add(MutableList(LayoutStore.PAGE_SIZE) { null })
             persist()
             renderAll()
-            binding.pager.setCurrentItem(layout.pages.lastIndex, true)
+            binding.pager.setCurrentItem(layout.pages.size, true)
         }
         binding.folderOverlay.setOnClickListener { closeFolder() }
         binding.folderPanel.setOnClickListener { /* keep open */ }
         binding.folderName.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) saveFolderName()
         }
-        binding.clockBlock.setOnLongClickListener {
-            enterEdit()
-            true
-        }
+        binding.searchBar.setOnClickListener { openFinder() }
+        binding.quickShade.setOnClickListener { closeQuickShade() }
+        bindQuickShade()
     }
 
     private fun refreshDefaultBanner() {
@@ -235,6 +258,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderAll() {
         pageAdapter.notifyDataSetChanged()
+        refreshBattery()
         renderDock()
         renderDots()
         renderSuggested()
@@ -251,8 +275,8 @@ class MainActivity : AppCompatActivity() {
                 cell.icon.setImageDrawable(null)
                 cell.label.text = ""
             } else {
-                cell.icon.setImageDrawable(catalog.icon(app))
-                cell.label.text = app.label
+                cell.icon.setImageDrawable(circleIcon(app))
+                cell.label.visibility = View.GONE
                 cell.root.setOnClickListener {
                     if (editing) return@setOnClickListener
                     launch(app)
@@ -270,7 +294,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderDots() {
         binding.dots.removeAllViews()
         val current = binding.pager.currentItem
-        layout.pages.indices.forEach { index ->
+        (0 until pageAdapter.itemCount).forEach { index ->
             val dot = View(this)
             val size = dp(7)
             val params = LinearLayout.LayoutParams(size, size)
@@ -289,8 +313,8 @@ class MainActivity : AppCompatActivity() {
         picks.forEach { app ->
             val cell = ItemHomeCellBinding.inflate(layoutInflater, binding.suggestedRow, false)
             cell.root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            cell.icon.setImageDrawable(catalog.icon(app))
-            cell.label.text = app.label
+            cell.icon.setImageDrawable(circleIcon(app))
+            cell.label.visibility = View.GONE
             cell.root.setOnClickListener { launch(app) }
             binding.suggestedRow.addView(cell.root)
         }
@@ -322,8 +346,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 is HomeCell.App -> {
                     cell.icon.visibility = View.VISIBLE
-                    cell.icon.setImageDrawable(catalog.icon(item.app))
-                    cell.label.text = item.app.label
+                    cell.icon.setImageDrawable(circleIcon(item.app))
+                    cell.label.visibility = View.GONE
                     cell.root.setOnClickListener {
                         if (!editing) launch(item.app)
                     }
@@ -335,7 +359,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 is HomeCell.Folder -> {
                     cell.icon.visibility = View.VISIBLE
-                    cell.icon.setImageDrawable(catalog.icon(item.apps.first()))
+                    cell.icon.setImageDrawable(circleIcon(item.apps.first()))
+                    cell.label.visibility = View.VISIBLE
                     cell.label.text = item.name
                     cell.root.setOnClickListener { showFolder(pageIndex, index) }
                     cell.root.setOnLongClickListener { view ->
@@ -389,7 +414,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addToHome(app: LaunchApp) {
-        val pageIndex = binding.pager.currentItem.coerceIn(0, layout.pages.lastIndex)
+        val pageIndex = (binding.pager.currentItem - 1).coerceIn(0, layout.pages.lastIndex)
         val page = layout.pages[pageIndex]
         val slot = page.indexOfFirst { it == null }
         if (slot >= 0) {
@@ -428,13 +453,13 @@ class MainActivity : AppCompatActivity() {
     private fun enterEdit() {
         editing = true
         binding.editSheet.visibility = View.VISIBLE
-        binding.swipeHint.visibility = View.INVISIBLE
+        binding.searchBar.visibility = View.INVISIBLE
     }
 
     private fun exitEdit() {
         editing = false
         binding.editSheet.visibility = View.GONE
-        binding.swipeHint.visibility = View.VISIBLE
+        binding.searchBar.visibility = View.VISIBLE
         persist()
     }
 
@@ -474,7 +499,8 @@ class MainActivity : AppCompatActivity() {
         binding.folderGrid.removeAllViews()
         folder.apps.forEach { app ->
             val cell = ItemHomeCellBinding.inflate(layoutInflater, binding.folderGrid, false)
-            cell.icon.setImageDrawable(catalog.icon(app))
+            cell.icon.setImageDrawable(circleIcon(app))
+            cell.label.visibility = View.VISIBLE
             cell.label.text = app.label
             cell.root.setOnClickListener {
                 if (!editing) {
@@ -517,11 +543,15 @@ class MainActivity : AppCompatActivity() {
     private fun overlayOpen(): Boolean {
         return binding.drawer.visibility == View.VISIBLE ||
             binding.finder.visibility == View.VISIBLE ||
-            binding.folderOverlay.visibility == View.VISIBLE
+            binding.folderOverlay.visibility == View.VISIBLE ||
+            binding.quickShade.visibility == View.VISIBLE
     }
 
     private fun closeTopLayer(): Boolean {
         return when {
+            binding.quickShade.visibility == View.VISIBLE -> {
+                closeQuickShade(); true
+            }
             binding.folderOverlay.visibility == View.VISIBLE -> {
                 closeFolder(); true
             }
@@ -561,7 +591,7 @@ class MainActivity : AppCompatActivity() {
         binding.root.addView(session.ghost)
         binding.pager.isUserInputEnabled = false
         binding.editSheet.visibility = View.VISIBLE
-        binding.swipeHint.text = "Drop on the sheet to remove"
+        binding.searchBar.visibility = View.INVISIBLE
     }
 
     private fun makeGhost(item: HomeCell, source: View): ImageView {
@@ -599,7 +629,7 @@ class MainActivity : AppCompatActivity() {
         binding.root.removeView(session.ghost)
         drag = null
         binding.pager.isUserInputEnabled = true
-        binding.swipeHint.text = getString(R.string.swipe_hint)
+        if (!editing) binding.searchBar.visibility = View.VISIBLE
 
         if (hit(binding.editSheet, rawX, rawY)) {
             clearSource(session)
@@ -674,9 +704,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pageCellAt(rawX: Float, rawY: Float): Pair<Int, Int>? {
-        val page = binding.pager.currentItem
+        val pagerIndex = binding.pager.currentItem
+        if (pagerIndex == 0) return null
+        val page = pagerIndex - 1
         val recycler = binding.pager.getChildAt(0) as? RecyclerView ?: return null
-        val holder = recycler.findViewHolderForAdapterPosition(page) ?: return null
+        val holder = recycler.findViewHolderForAdapterPosition(pagerIndex) ?: return null
         val grid = holder.itemView.findViewById<GridLayout>(R.id.grid) ?: return null
         for (i in 0 until grid.childCount) {
             val child = grid.getChildAt(i)
@@ -705,6 +737,164 @@ class MainActivity : AppCompatActivity() {
         imm?.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
+    private fun circleIcon(app: LaunchApp): Drawable {
+        val bitmap = NothingIcons.circle(catalog.icon(app), dp(58))
+        return NothingIcons.asDrawable(resources, bitmap)
+    }
+
+    private fun bindWidgetPage(page: View) {
+        val now = LocalDateTime.now()
+        page.findViewById<TextView>(R.id.widgetDate).text = now.format(DateTimeFormatter.ofPattern("EEE d MMM"))
+        page.findViewById<TextView>(R.id.weatherPill).text = weatherText
+        page.setOnLongClickListener {
+            enterEdit()
+            true
+        }
+        page.findViewById<View>(R.id.torchButton).setOnClickListener { toggleTorch() }
+        val battery = readBattery()
+        page.findViewById<TextView>(R.id.batteryPercent).text = "${battery.first}%"
+        page.findViewById<BatteryMeterView>(R.id.batteryMeter).percent = battery.first
+        page.findViewById<TextView>(R.id.batteryStatus).text = battery.second
+    }
+
+    private fun refreshBattery() {
+        if (::binding.isInitialized) pageAdapter.notifyItemChanged(0)
+    }
+
+    private fun readBattery(): Pair<Int, String> {
+        val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val percent = if (level >= 0 && scale > 0) (level * 100) / scale else 0
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val label = when (status) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+            BatteryManager.BATTERY_STATUS_FULL -> "Full"
+            else -> "On battery"
+        }
+        return percent to label
+    }
+
+    private fun refreshWeather() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.CAMERA), 41)
+            return
+        }
+        val manager = getSystemService(LocationManager::class.java) ?: return
+        val location = manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            ?: manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            ?: return
+        Thread {
+            val temp = WeatherClient.currentCelsius(location.latitude, location.longitude) ?: return@Thread
+            runOnUiThread {
+                weatherText = "$temp°"
+                pageAdapter.notifyItemChanged(0)
+            }
+        }.start()
+    }
+
+    private fun toggleTorch() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 42)
+            return
+        }
+        val camera = getSystemService(CameraManager::class.java) ?: return
+        val id = camera.cameraIdList.firstOrNull { cameraId ->
+            camera.getCameraCharacteristics(cameraId).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return
+        torchOn = !torchOn
+        try {
+            camera.setTorchMode(id, torchOn)
+        } catch (_: Exception) {
+            torchOn = false
+        }
+        binding.torchTile.text = if (torchOn) "Torch on" else "Torch"
+    }
+
+    private fun openQuickShade() {
+        binding.quickShade.visibility = View.VISIBLE
+        bindClock()
+        val wifiOn = try {
+            applicationContext.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+        binding.wifiState.text = if (wifiOn) "On" else "Off"
+        val bluetoothOn = try {
+            getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+        binding.bluetoothState.text = if (bluetoothOn) "On" else "Off"
+        val audio = getSystemService(AudioManager::class.java)
+        binding.volumeBar.max = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+        binding.volumeBar.progress = audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+        val brightness = try {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        } catch (_: Exception) {
+            128
+        }
+        binding.brightnessBar.progress = brightness
+    }
+
+    private fun closeQuickShade() {
+        binding.quickShade.visibility = View.GONE
+    }
+
+    private fun bindQuickShade() {
+        binding.wifiTile.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        }
+        binding.bluetoothTile.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        }
+        binding.mediaTile.setOnClickListener {
+            val music = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
+            try {
+                startActivity(music)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+            }
+        }
+        binding.torchTile.setOnClickListener { toggleTorch() }
+        binding.settingsTile.setOnClickListener { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        binding.dndTile.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
+        }
+        binding.rotateTile.setOnClickListener {
+            if (!Settings.System.canWrite(this)) {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                return@setOnClickListener
+            }
+            val current = Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
+            Settings.System.putInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (current == 1) 0 else 1)
+        }
+        binding.volumeBar.setOnSeekBarChangeListener(simpleSeek { progress ->
+            getSystemService(AudioManager::class.java)?.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
+        })
+        binding.brightnessBar.setOnSeekBarChangeListener(simpleSeek { progress ->
+            if (!Settings.System.canWrite(this)) {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                return@simpleSeek
+            }
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, progress.coerceIn(1, 255))
+            val params = window.attributes
+            params.screenBrightness = progress / 255f
+            window.attributes = params
+        })
+    }
+
+    private fun simpleSeek(onChange: (Int) -> Unit): SeekBar.OnSeekBarChangeListener {
+        return object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) onChange(progress)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        }
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private data class DragSession(
@@ -716,22 +906,29 @@ class MainActivity : AppCompatActivity() {
     )
 
     private inner class HomePagerAdapter : RecyclerView.Adapter<HomePagerAdapter.Holder>() {
+        override fun getItemViewType(position: Int): Int = if (position == 0) 0 else 1
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val grid = layoutInflater.inflate(R.layout.page_home, parent, false) as GridLayout
-            grid.layoutParams = ViewGroup.LayoutParams(
+            val view = if (viewType == 0) {
+                layoutInflater.inflate(R.layout.page_widgets, parent, false)
+            } else {
+                layoutInflater.inflate(R.layout.page_home, parent, false)
+            }
+            view.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            return Holder(grid)
+            return Holder(view)
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            bindPage(holder.grid, position)
+            if (position == 0) bindWidgetPage(holder.itemView)
+            else holder.itemView.findViewById<GridLayout>(R.id.grid)?.let { bindPage(it, position - 1) }
         }
 
-        override fun getItemCount(): Int = layout.pages.size
+        override fun getItemCount(): Int = 1 + layout.pages.size
 
-        inner class Holder(val grid: GridLayout) : RecyclerView.ViewHolder(grid)
+        inner class Holder(view: View) : RecyclerView.ViewHolder(view)
     }
 
     private inner class AppRowAdapter(

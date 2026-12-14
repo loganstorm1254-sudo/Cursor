@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">One Home</string>
     <string name="swipe_hint">Swipe up for apps</string>
-    <string name="search_apps">Search apps</string>
-    <string name="finder_hint">Search apps</string>
+    <string name="search_apps">Search</string>
+    <string name="finder_hint">Search</string>
     <string name="suggested">Suggested</string>
     <string name="edit_title">Home screen</string>
     <string name="edit_done">Done</string>

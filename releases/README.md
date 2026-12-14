@@ -6,7 +6,7 @@
 | [`NotifyReceiver.apk`](NotifyReceiver.apk) | Notify: phone that should **get** notifications (Bluetooth only) |
 | [`NotifySender.apk`](NotifySender.apk) | Notify: phone that should **send** notifications (Bluetooth only) |
 | [`Walkie.apk`](Walkie.apk) | **Walkie-talkie** — install on any number of phones, works over internet on any network |
-| [`OneHome.apk`](OneHome.apk) | **One Home** — One UI–style launcher prototype for the S23 Ultra |
+| [`OneHome.apk`](OneHome.apk) | **One Home** — Nothing OS–style launcher prototype for the S23 Ultra |
 | [`NovaAI.apk`](NovaAI.apk) | **Nova AI** — your own AI trained from scratch + Wikipedia lookups, unlocks with your master API key |
 | [`NovaAI-Windows.zip`](NovaAI-Windows.zip) | **Nova AI for Windows** — unzip, double-click `NovaAI.exe`, chat in your browser |
 | [`Reel-Windows.zip`](Reel-Windows.zip) | **Reel** — Wi‑Fi movie stream from `D:\Movies` (MKV/MP4). Unzip, double-click `Reel.bat` |
@@ -28,7 +28,7 @@
 
 1. Install `OneHome.apk`.
 2. Open **One Home** → **Set as Home** → choose One Home.
-3. Swipe up for apps, swipe down for Finder, long-press the clock to edit. To return to Samsung’s home, set the Home app back to **One UI Home**.
+3. Swipe up for apps, tap Search, swipe down for the quick panel, long-press the widget page to edit. To return to Samsung’s home, set the Home app back to **One UI Home**.
 
 ### Walkie (walkie-talkie)
 

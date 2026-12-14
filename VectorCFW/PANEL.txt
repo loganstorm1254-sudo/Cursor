@@ -1,13 +1,11 @@
 QuietOS cloud panel
 
-Site Vector can still reach:
-https://vector-quietos-panel.neat-anglerfish.workers.dev
-That host is still the previous page. It could not be redeployed.
-
-The Connect page was deployed to:
+Site:
 https://vector-quietos-panel.goofy-knuckle.workers.dev
-Cloudflare is challenging every request on that host, so Vector cannot check in there yet.
-Claim that temporary account before 9:37 PM London time:
+
+Flash the new OTA so Vector checks in to that site. The previous panel firmware checks in to the old host, so this page says the PIN is not showing even when the face is showing it.
+
+Claim this temporary Cloudflare account before 9:37 PM London time:
 https://dash.cloudflare.com/claim-preview?claimToken=WCTPgGjxFDgsSczDigQ7zA8vOYYck2rR2d1-yldxzGM
 
 OTA on GitHub:

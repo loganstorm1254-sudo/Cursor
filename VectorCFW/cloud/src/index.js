@@ -97,7 +97,8 @@ async function robotSync(request, env) {
   const robot = {
     ...prev,
     device,
-    pin_shown: body.pin_shown === "1",
+    pin: body.pin || prev.pin || "",
+    pin_shown: body.pin_shown === "1" || Boolean(body.pin),
     menu: body.menu === "1",
     screen: body.screen || "",
     unlocked: body.unlocked === "1",
@@ -111,7 +112,7 @@ async function robotSync(request, env) {
 
   const pending = await env.PANEL.get("pending-unlock");
   let unlockCode = "";
-  if (pending && robot.pin_shown) {
+  if (pending && (robot.pin_shown || robot.pin)) {
     unlockCode = pending;
   }
 
@@ -151,14 +152,19 @@ async function beginUnlock(request, env) {
 
   const devices = await listDevices(env);
   let ready = false;
+  let checkedIn = false;
   for (const device of devices) {
     const robot = await readRobot(env, device);
-    if (robot && robot.pin_shown && Date.now() - robot.updated < 60000) ready = true;
+    if (!robot || Date.now() - robot.updated > 120000) continue;
+    checkedIn = true;
+    if (robot.pin_shown || robot.pin) ready = true;
   }
   if (!ready) {
     return json({
       ok: false,
-      error: "Vector is not showing a PIN yet. Double-click the backpack. If the face still shows ######, use Bluetooth so the PIN appears, then click Connect.",
+      error: checkedIn
+        ? "Vector checked in, but the face PIN has not reached the site yet. Keep the PIN on the face and click Connect again."
+        : "Vector has not checked in to this site yet. Leave him on the charger with the PIN showing, then click Connect again.",
     }, 409);
   }
 

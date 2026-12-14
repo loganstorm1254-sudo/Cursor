@@ -18,6 +18,7 @@
 #define DEVICE_PATH "/data/vector-panel/device"
 #define SESSION_PATH "/run/vector-panel/session"
 #define JDOC_DIR "/data/data/com.anki.victor/persistent/jdocs"
+#define CONNECT_URL "https://vector-quietos-panel.goofy-knuckle.workers.dev"
 
 typedef struct {
   char pin[16];
@@ -330,6 +331,9 @@ int main(void) {
 
     PanelState st;
     ReadState(&st);
+    // The face can already be drawing the PIN while the shown flag is late.
+    // A pairing screen with the current PIN counts as showing it.
+    if (!st.pin_shown && st.pin[0] && !strcmp(st.screen, "Pairing")) st.pin_shown = 1;
     char body[4096];
     snprintf(body, sizeof(body),
              "device=%s\npin=%s\npin_shown=%d\nmenu=%d\nscreen=%s\nunlocked=%d\nsession=%s\naccepted_code=%s\nunlock_result=%s\n",
@@ -337,14 +341,30 @@ int main(void) {
     AppendSettings(body, sizeof(body));
 
     char url[320];
-    snprintf(url, sizeof(url), "%s/api/robot/sync", base);
+    snprintf(url, sizeof(url), "%s/api/robot/sync", CONNECT_URL);
     Buf resp = {0};
-    if (Http(url, body, &resp) == 0 && resp.data) {
+    int synced = Http(url, body, &resp);
+    if (strcmp(base, CONNECT_URL) != 0) {
+      Buf other = {0};
+      snprintf(url, sizeof(url), "%s/api/robot/sync", base);
+      if (Http(url, body, &other) == 0 && other.data) {
+        char otherCode[32] = {0};
+        LineValue(other.data, "unlock_code", otherCode, sizeof(otherCode));
+        if (synced != 0 || otherCode[0]) {
+          free(resp.data);
+          resp = other;
+          synced = 0;
+        } else {
+          free(other.data);
+        }
+      }
+    }
+    if (synced == 0 && resp.data) {
       char code[32], command[64];
       LineValue(resp.data, "unlock_code", code, sizeof(code));
       LineValue(resp.data, "command_id", command, sizeof(command));
-      if (code[0] && st.pin_shown) {
-        if (st.pin[0] && !strcmp(code, st.pin)) {
+      if (code[0] && st.pin[0]) {
+        if (!strcmp(code, st.pin)) {
           if (!session[0]) {
             unsigned char raw[8];
             int fd = open("/dev/urandom", O_RDONLY);

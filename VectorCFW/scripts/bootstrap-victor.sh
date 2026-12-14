@@ -7,6 +7,7 @@ WORK="${QUIETOS_WORK:-$ROOT/.work}"
 VICTOR="$WORK/wire-os-victor"
 BASE_COMMIT="$(tr -d '[:space:]' < "$ROOT/patches/BASE_COMMIT.txt")"
 PATCH="$ROOT/patches/0001-quietos-ignore-fault-898-899.patch"
+PANEL_PATCH="$ROOT/patches/0002-quietos-cloud-panel.patch"
 
 mkdir -p "$WORK"
 
@@ -30,6 +31,13 @@ git -C "$VICTOR" apply "$PATCH" || {
   echo "Patch already applied or fuzzy — verifying QuietOS markers..."
   grep -q 'ShouldIgnoreFaultCode' \
     "$VICTOR/robot/include/anki/cozmo/shared/factory/faultCodes.h"
+}
+
+echo "==> Applying QuietOS cloud panel patch"
+git -C "$VICTOR" apply "$PANEL_PATCH" || {
+  echo "Panel patch already applied or fuzzy — verifying panel markers..."
+  grep -q 'PanelNotePairingPin' \
+    "$VICTOR/animProcess/src/cozmoAnim/connectionFlow.h"
 }
 
 echo "==> QuietOS victor ready at $VICTOR"

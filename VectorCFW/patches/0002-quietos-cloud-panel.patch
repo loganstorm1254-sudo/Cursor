@@ -1,0 +1,189 @@
+diff -ruN old/animProcess/src/cozmoAnim/connectionFlow.cpp new/animProcess/src/cozmoAnim/connectionFlow.cpp
+--- a/animProcess/src/cozmoAnim/connectionFlow.cpp	2026-12-14 19:30:22.906578265 +0000
++++ b/animProcess/src/cozmoAnim/connectionFlow.cpp	2026-12-14 19:30:22.906578265 +0000
+@@ -38,6 +38,9 @@
+ 
+ #include "osState/osState.h"
+ 
++#include <cstdio>
++#include <sys/stat.h>
++
+ namespace Anki {
+ namespace Vector {
+ 
+@@ -150,9 +153,50 @@
+   animStreamer->SetStreamingAnimation("anim_pairing_icon_awaitingapp", 0, 0, 0, shouldInterrupt);
+ }
+ 
++namespace {
++  uint32_t s_panelPin = 0;
++  bool s_panelPinShown = false;
++  bool s_panelMenuReady = false;
++  char s_panelScreen[32] = "None";
++
++  void WritePanelState()
++  {
++    mkdir("/run/vector-panel", 0755);
++    FILE* tmp = fopen("/run/vector-panel/state.tmp", "w");
++    if (tmp == nullptr) {
++      return;
++    }
++    fprintf(tmp, "pin=%u\npin_shown=%d\nmenu=%d\nscreen=%s\n",
++            s_panelPin, s_panelPinShown ? 1 : 0, s_panelMenuReady ? 1 : 0, s_panelScreen);
++    fclose(tmp);
++    rename("/run/vector-panel/state.tmp", "/run/vector-panel/state");
++  }
++}
++
++void PanelNotePairingPin(uint32_t pin)
++{
++  s_panelPin = pin;
++  s_panelPinShown = true;
++  s_panelMenuReady = false;
++  snprintf(s_panelScreen, sizeof(s_panelScreen), "Pairing");
++  WritePanelState();
++}
++
++void PanelNoteScreen(const char* screenName, bool armMenuReady)
++{
++  if (screenName != nullptr) {
++    snprintf(s_panelScreen, sizeof(s_panelScreen), "%s", screenName);
++  }
++  if (armMenuReady) {
++    s_panelMenuReady = true;
++  }
++  WritePanelState();
++}
++
+ void SetBLEPin(uint32_t pin)
+ {
+   _pin = pin;
++  PanelNotePairingPin(pin);
+ }
+ 
+ bool InitConnectionFlow(Anim::AnimationStreamer* animStreamer)
+diff -ruN old/animProcess/src/cozmoAnim/connectionFlow.h new/animProcess/src/cozmoAnim/connectionFlow.h
+--- a/animProcess/src/cozmoAnim/connectionFlow.h	2026-12-14 19:30:22.938578271 +0000
++++ b/animProcess/src/cozmoAnim/connectionFlow.h	2026-12-14 19:30:22.942578272 +0000
+@@ -28,6 +28,10 @@
+ 
+ void SetBLEPin(uint32_t pin);
+ 
++// QuietOS panel: pairing PIN and arm-lift menu state for the cloud control panel.
++void PanelNotePairingPin(uint32_t pin);
++void PanelNoteScreen(const char* screenName, bool armMenuReady);
++
+ bool InitConnectionFlow(Anim::AnimationStreamer* animStreamer);
+ 
+ void UpdateConnectionFlow(const SwitchboardInterface::SetConnectionStatus& msg,
+diff -ruN old/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp new/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp	2026-12-14 19:30:22.974578278 +0000
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp	2026-12-14 19:30:22.978578279 +0000
+@@ -557,6 +557,16 @@
+   // If currScreen is null now, you probably haven't called Init yet!
+   DEV_ASSERT(_currScreen != nullptr, "FaceInfoScreenManager.SetScreen.NullCurrScreen");
+ 
++  // Cloud panel unlock: double-click shows the PIN, then the arm lift opens this menu.
++  const bool armMenuReady = (GetCurrScreenName() == ScreenName::Main);
++  const char* panelScreen = "Other";
++  if (GetCurrScreenName() == ScreenName::Pairing) {
++    panelScreen = "Pairing";
++  } else if (GetCurrScreenName() == ScreenName::Main) {
++    panelScreen = "Main";
++  }
++  PanelNoteScreen(panelScreen, armMenuReady);
++
+   // Special handling for FAC screen to takeover None screen
+   if(_drawFAC && GetCurrScreenName() == ScreenName::None)
+   {
+diff -ruN old/engine/components/settingsCommManager.cpp new/engine/components/settingsCommManager.cpp
+--- a/engine/components/settingsCommManager.cpp	2026-12-14 19:30:23.026578288 +0000
++++ b/engine/components/settingsCommManager.cpp	2026-12-14 19:30:23.026578288 +0000
+@@ -177,6 +177,75 @@
+   }
+   CONSOLE_FUNC(DebugToggleKickstarterEyes, kConsoleGroupUserEntitlements);
+ 
++  void DebugSetClock24Hour(ConsoleFunctionContextRef context)
++  {
++    const bool value = ConsoleArg_Get_Bool(context, "enabled");
++    s_SettingsCommManager->HandleRobotSettingChangeRequest(external_interface::RobotSetting::clock_24_hour,
++                                                           Json::Value(value),
++                                                           kUpdateSettingsJdoc);
++  }
++  CONSOLE_FUNC(DebugSetClock24Hour, kConsoleGroup, bool enabled);
++
++  void DebugSetDistIsMetric(ConsoleFunctionContextRef context)
++  {
++    const bool value = ConsoleArg_Get_Bool(context, "metric");
++    s_SettingsCommManager->HandleRobotSettingChangeRequest(external_interface::RobotSetting::dist_is_metric,
++                                                           Json::Value(value),
++                                                           kUpdateSettingsJdoc);
++  }
++  CONSOLE_FUNC(DebugSetDistIsMetric, kConsoleGroup, bool metric);
++
++  void DebugSetTempIsFahrenheit(ConsoleFunctionContextRef context)
++  {
++    const bool value = ConsoleArg_Get_Bool(context, "fahrenheit");
++    s_SettingsCommManager->HandleRobotSettingChangeRequest(external_interface::RobotSetting::temp_is_fahrenheit,
++                                                           Json::Value(value),
++                                                           kUpdateSettingsJdoc);
++  }
++  CONSOLE_FUNC(DebugSetTempIsFahrenheit, kConsoleGroup, bool fahrenheit);
++
++  void DebugSetCustomEyeColor(ConsoleFunctionContextRef context)
++  {
++    const float hue = ConsoleArg_Get_Float(context, "hue");
++    const float saturation = ConsoleArg_Get_Float(context, "saturation");
++    const bool enabled = ConsoleArg_Get_Bool(context, "enabled");
++    Json::Value custom(Json::objectValue);
++    custom["hue"] = hue;
++    custom["saturation"] = saturation;
++    custom["enabled"] = enabled;
++    s_SettingsCommManager->HandleRobotSettingChangeRequest(external_interface::RobotSetting::custom_eye_color,
++                                                           custom,
++                                                           kUpdateSettingsJdoc);
++  }
++  CONSOLE_FUNC(DebugSetCustomEyeColor, kConsoleGroup, float hue, float saturation, bool enabled);
++
++  void DebugSetDataCollection(ConsoleFunctionContextRef context)
++  {
++    const bool value = ConsoleArg_Get_Bool(context, "enabled");
++    s_SettingsCommManager->HandleAccountSettingChangeRequest(external_interface::AccountSetting::DATA_COLLECTION,
++                                                             Json::Value(value),
++                                                             kUpdateAccountSettingsJdoc);
++  }
++  CONSOLE_FUNC(DebugSetDataCollection, kConsoleGroupAccountSettings, bool enabled);
++
++  void DebugSetAppLocale(ConsoleFunctionContextRef context)
++  {
++    const std::string& localeValue = ConsoleArg_Get_String(context, "localeValue");
++    s_SettingsCommManager->HandleAccountSettingChangeRequest(external_interface::AccountSetting::APP_LOCALE,
++                                                             Json::Value(localeValue),
++                                                             kUpdateAccountSettingsJdoc);
++  }
++  CONSOLE_FUNC(DebugSetAppLocale, kConsoleGroupAccountSettings, const char* localeValue);
++
++  void DebugSetKickstarterEyes(ConsoleFunctionContextRef context)
++  {
++    const bool value = ConsoleArg_Get_Bool(context, "enabled");
++    s_SettingsCommManager->HandleUserEntitlementChangeRequest(external_interface::UserEntitlement::KICKSTARTER_EYES,
++                                                              Json::Value(value),
++                                                              kUpdateUserEntitlementsJdoc);
++  }
++  CONSOLE_FUNC(DebugSetKickstarterEyes, kConsoleGroupUserEntitlements, bool enabled);
++
+ #endif
+ }
+ 
+diff -ruN old/platform/config/bin/vic-init.sh new/platform/config/bin/vic-init.sh
+--- a/platform/config/bin/vic-init.sh	2026-12-14 19:30:23.058578295 +0000
++++ b/platform/config/bin/vic-init.sh	2026-12-14 19:30:23.058578295 +0000
+@@ -39,3 +39,8 @@
+ # Clear fault code, if any
+ #
+ /bin/fault-code-clear
++
++# QuietOS cloud panel agent. Talks to the Cloudflare control panel.
++if [ -x /anki/bin/vector-panel ]; then
++  /anki/bin/vector-panel >/data/vector-panel.log 2>&1 &
++fi

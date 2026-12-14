@@ -50,15 +50,21 @@ flash-ssh.bat
 
 `flash-ssh.bat` uses robot IP `192.168.0.103` and looks for the root key in
 `%USERPROFILE%\Downloads` (`ssh_root_key`, `id_rsa`, or `id_rsa_Vector-*`).
-It SSHs in and runs only:
+The OTA is hosted on GitHub at:
 
 ```text
-update-os https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota
+https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota
 ```
 
-WireOS `update-os` downloads that URL with `curl -L`. A percent means the
-download started. Dots that never turn into a percent mean Vector cannot
-reach GitHub.
+WireOS `update-os` needs a plain HTTP URL. `flash-ssh.bat` downloads that
+GitHub file, copies it onto Vector over SSH, and runs:
+
+```text
+update-os http://127.0.0.1:18010/quietos-3.0.1.898899d.ota
+```
+
+A percent means the install started. If the window says SSH flash failed,
+the reason is printed above that line.
 
 Linux:
 

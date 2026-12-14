@@ -39,9 +39,11 @@ SSH flash (skip the web spinner):
 Default robot IP is 192.168.0.103. The root key must be in
 C:\Users\Logan\Downloads (ssh_root_key, id_rsa, or id_rsa_Vector-*).
 Keep Vector on the charger and leave that window open.
-flash-ssh.bat only SSHs in and runs update-os against the OTA hosted on GitHub.
-A progress percent means the download started. A line of dots that never
-becomes a percent means the robot could not reach that GitHub URL.
+flash-ssh.bat downloads the GitHub OTA, copies it onto Vector over SSH, then
+runs update-os on a local HTTP URL on the robot. Vector update-os needs http,
+and the GitHub file is https, so the robot installs the copied file.
+A progress percent means the install started. If the window says SSH flash
+failed, the reason is the line above that message.
 
 On the web setup page, choose the quietos stack.
 Pick quietos-latest.ota to install QuietOS.

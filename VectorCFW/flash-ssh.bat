@@ -19,7 +19,7 @@ if errorlevel 1 (
 set "ROBOT_IP=192.168.0.103"
 if not "%~1"=="" set "ROBOT_IP=%~1"
 
-echo Flashing QuietOS with update-os
+echo Flashing QuietOS from the GitHub OTA
 echo Robot: %ROBOT_IP%
 echo Root key: %%USERPROFILE%%\Downloads
 echo Keep Vector on the charger.
@@ -29,7 +29,7 @@ node "%~dp0scripts\flash-ssh.mjs" %ROBOT_IP% %2 %3 %4 %5
 set "STATUS=%ERRORLEVEL%"
 echo.
 if not "%STATUS%"=="0" (
-  echo SSH flash failed.
+  echo SSH flash failed. The reason is printed above this line.
   pause
   exit /b %STATUS%
 )

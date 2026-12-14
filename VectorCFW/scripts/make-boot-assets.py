@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the QuietOS static boot screen and the cropped Windows 7 boot animation."""
+"""Build the static Property of Anki boot screen and the cropped Windows 7 boot animation."""
 
 from pathlib import Path
 
@@ -7,12 +7,22 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT / "boot"
-PHOTO = BOOT / "robot.jpg"
 GIF = BOOT / "windows7-boot.webp"
 FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+FONT_SMALL = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 
 # Content bounds of the linked Windows 7 boot GIF, with the black bars removed.
 WIN_CROP = (58, 89, 235, 352)
+
+# Documented developer boot screen, with the unit line set for this DVT2.
+STATIC_LINES = (
+    ("PROPERTY OF ANKI", True),
+    ("NOT FOR SALE", False),
+    ("DVT2 TEST UNIT", True),
+    ("IF FOUND, CONTACT", False),
+    ("security@anki.com", False),
+)
+TEXT = (186, 206, 176)
 
 
 def pack_rgb565(image):
@@ -39,28 +49,25 @@ def fit_on_face(image, width, height):
 
 
 def static_screen(width, height):
-    photo = Image.open(PHOTO).convert("RGB")
-    draw = ImageDraw.Draw(photo)
-    # Cover the old boot text so the new screen does not contain a tiny copy of it.
-    draw.rectangle((145, 245, 580, 575), fill=(8, 8, 8))
-    robot = photo.crop((90, 20, 640, 430))
     canvas = Image.new("RGB", (width, height), (0, 0, 0))
-    text_band = max(12, height // 6)
-    scale = min((width - 8) / robot.width, (height - text_band - 2) / robot.height)
-    size = (max(1, int(robot.width * scale)), max(1, int(robot.height * scale)))
-    robot = robot.resize(size, Image.Resampling.LANCZOS)
-    canvas.paste(robot, ((width - robot.width) // 2, 1))
-    font = ImageFont.truetype(str(FONT), 12 if height >= 96 else 10)
-    text = "DVT2 VICTOR"
-    box = draw_text_box(text, font)
-    tw, th = box[2] - box[0], box[3] - box[1]
-    ImageDraw.Draw(canvas).text(((width - tw) / 2, height - th - 2), text, font=font, fill=(210, 224, 176))
+    draw = ImageDraw.Draw(canvas)
+    title = 11 if height >= 96 else 9
+    body = 9 if height >= 96 else 8
+    fonts = {
+        True: ImageFont.truetype(str(FONT), title),
+        False: ImageFont.truetype(str(FONT_SMALL), body),
+    }
+    gap = 3 if height >= 96 else 2
+    sizes = []
+    for text, bold in STATIC_LINES:
+        box = draw.textbbox((0, 0), text, font=fonts[bold])
+        sizes.append((text, bold, box[2] - box[0], box[3] - box[1]))
+    total = sum(item[3] for item in sizes) + gap * (len(sizes) - 1)
+    y = max(1, (height - total) // 2)
+    for text, bold, tw, th in sizes:
+        draw.text(((width - tw) / 2, y), text, font=fonts[bold], fill=TEXT)
+        y += th + gap
     return canvas
-
-
-def draw_text_box(text, font):
-    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    return probe.textbbox((0, 0), text, font=font)
 
 
 def windows_frames(width, height):

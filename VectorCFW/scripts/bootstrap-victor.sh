@@ -40,7 +40,7 @@ git -C "$VICTOR" apply "$BOOT_PATCH" || {
     "$VICTOR/animProcess/src/bootAnim/bootAnim.cpp"
 }
 
-echo "==> Installing the DVT2 boot screen and Windows boot animation"
+echo "==> Installing the Property of Anki boot screen and Windows boot animation"
 ANIM_DIR="$VICTOR/resources/config/engine/animations"
 cp -f "$ROOT/boot/boot_anim.raw" "$ANIM_DIR/boot_anim.raw"
 cp -f "$ROOT/boot/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw"

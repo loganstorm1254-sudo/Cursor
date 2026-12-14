@@ -23,8 +23,8 @@ index d1cc090b..147ffa6b 100644
      return rc;
    }
  
-+  // Static boot screen: the robot photo above DVT2 VICTOR.
-+  // Hold it briefly, then the Windows boot animation takes over.
++  // Static boot screen: PROPERTY OF ANKI, DVT2 TEST UNIT.
++  // Hold it, then the Windows boot animation takes over.
 +  {
 +    const char* static_path = use_santek_sizes() ? _staticPathSantek : _staticPathMidas;
 +    const size_t static_bytes = use_santek_sizes() ? NUM_BYTES_PER_FRAME_SANTEK : NUM_BYTES_PER_FRAME_MIDAS;

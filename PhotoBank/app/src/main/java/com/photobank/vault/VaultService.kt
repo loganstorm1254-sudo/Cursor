@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -14,6 +15,7 @@ class VaultService : Service() {
     private var server: BankServer? = null
     private var tunnel: CloudTunnel? = null
     private var announcer: BankAnnouncer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -23,8 +25,16 @@ class VaultService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val pin = intent?.getStringExtra(EXTRA_PIN).orEmpty()
+        val prefs = getSharedPreferences("photobank", MODE_PRIVATE)
+        val pin = intent?.getStringExtra(EXTRA_PIN)?.ifBlank { null } ?: prefs.getString("pin", "").orEmpty()
+        if (pin.isNotBlank()) prefs.edit().putString("pin", pin).apply()
         startForeground(7, notification())
+        if (server != null) return START_STICKY
+        if (wakeLock?.isHeld != true) {
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "photobank:upload")
+                .also { it.acquire() }
+        }
         Thread {
             try {
                 publish(STATUS_STARTING, "", "")
@@ -64,6 +74,8 @@ class VaultService : Service() {
         tunnel = null
         server = null
         cloudUrl = ""
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        wakeLock = null
         publish(STATUS_IDLE, "", "")
     }
 

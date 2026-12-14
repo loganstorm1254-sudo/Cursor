@@ -75,11 +75,23 @@ class MainActivity : AppCompatActivity() {
             return
         }
         prefs.edit().putString("pin", pin).apply()
+        val needed = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
+            needed += Manifest.permission.POST_NOTIFICATIONS
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                needed += Manifest.permission.READ_MEDIA_IMAGES
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
+                needed += Manifest.permission.READ_MEDIA_VIDEO
+            }
+        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            needed += Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 9)
         binding.status.text = VaultService.STATUS_STARTING
         running = true
         binding.toggle.text = getString(R.string.stop)
@@ -97,7 +109,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshFiles() {
-        val files = MediaBank(this).recent()
+        val files = try {
+            MediaBank(this).recent()
+        } catch (_: Exception) {
+            emptyList()
+        }
         binding.files.text = if (files.isEmpty()) getString(R.string.empty) else files.joinToString("\n")
     }
 }

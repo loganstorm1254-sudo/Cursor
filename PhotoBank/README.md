@@ -14,7 +14,7 @@ The other phone uploads with [`Photo Drop`](../PhotoDrop/).
 3. Tap **Start bank** and leave the notification running.
 4. On the other phone, open **Photo Drop**, enter the same PIN, choose photos or videos, and upload.
 
-The cloud link works while Photo Bank is started and the phone has internet. Stopping the bank closes the link. The link is a temporary public tunnel to this phone. Anyone who has both the link and the PIN can upload, so keep the PIN private.
+The cloud link works while Photo Bank is started and the phone has internet. Stopping the bank closes the link. The link is a temporary public tunnel to this phone. Anyone who has both the link and the PIN can upload, so keep the PIN private. Install version 1.0.1 or newer of both apps. An interrupted upload is discarded, so a half-written file is not left in the PhotoBank folder.
 
 ## Build
 

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// Defaults:
-//   IP   192.168.0.103
-//   KEY  %USERPROFILE%\Downloads\ssh_root_key
-// Serves the QuietOS OTA on this PC and runs:
+// Serves the QuietOS OTA on this PC and runs the normal WireOS command:
 //   ssh -i KEY root@IP "update-os http://THIS-PC:8010/quietos-3.0.1.898899d.ota"
+// Done is printed only after update-os prints Rebooting and the robot comes
+// back with the triple-click mute build in /anki/bin/vic-anim.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -18,8 +17,7 @@ const DEFAULT_KEY = path.join(os.homedir(), "Downloads", "ssh_root_key");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
 const OTA_SIZE = 188682240;
 const PORT = 8010;
-const GITHUB_OTA_URL =
-  "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota";
+const MUTE_MARK = "TRIPLE_PRESS";
 
 function otaReady(filePath) {
   try {
@@ -58,28 +56,9 @@ function ensureOta() {
   if (joined) {
     return joined;
   }
-  for (const candidate of [
-    outPath,
-    path.join(ROOT, "hosted", OTA_NAME),
-  ]) {
-    if (otaReady(candidate)) {
-      return candidate;
-    }
-  }
-  const dest = path.join(ROOT, "out", OTA_NAME);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  const tmp = `${dest}.download`;
-  console.log("Downloading the QuietOS OTA from GitHub...");
-  const curl = spawnSync(
-    "curl",
-    ["-L", "--fail", "--retry", "3", "--output", tmp, GITHUB_OTA_URL],
-    { stdio: "inherit" },
+  throw new Error(
+    `QuietOS OTA is missing or the wrong size. Run join-ota.bat, then flash again.`,
   );
-  if ((curl.status ?? 1) !== 0 || !otaReady(tmp)) {
-    throw new Error("Could not download the QuietOS OTA from GitHub.");
-  }
-  fs.renameSync(tmp, dest);
-  return dest;
 }
 
 function lanIp(robotIp) {
@@ -119,6 +98,7 @@ function allowFirewall() {
 function serveOta(otaPath) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
+    console.log(`HTTP ${req.method} ${url.pathname} from ${req.socket.remoteAddress}`);
     if (url.pathname !== `/${OTA_NAME}`) {
       res.writeHead(404);
       res.end();
@@ -162,13 +142,14 @@ function sshArgs(keyPath, ip, remote) {
     "PubkeyAcceptedAlgorithms=+ssh-rsa",
     "-o",
     "HostKeyAlgorithms=+ssh-rsa",
+    "-o",
+    "ConnectTimeout=15",
     `root@${ip}`,
     remote,
   ];
 }
 
-function runUpdate(keyPath, ip, otaUrl) {
-  const remote = `update-os ${otaUrl}`;
+function ssh(keyPath, ip, remote) {
   console.log(`ssh -i ${keyPath} root@${ip} "${remote}"`);
   return new Promise((resolve, reject) => {
     const child = spawn("ssh", sshArgs(keyPath, ip, remote), {
@@ -186,6 +167,25 @@ function runUpdate(keyPath, ip, otaUrl) {
     child.on("error", reject);
     child.on("close", (status) => resolve({ status: status ?? 1, out }));
   });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForMuteBuild(keyPath, ip) {
+  const remote = `grep -a -q ${MUTE_MARK} /anki/bin/vic-anim && echo QUIETOS_MUTE_BUILD && getprop ro.anki.version`;
+  for (let attempt = 1; attempt <= 36; attempt += 1) {
+    console.log(`Checking the robot after reboot (${attempt}/36)...`);
+    const result = await ssh(keyPath, ip, remote);
+    if (result.out.includes("QUIETOS_MUTE_BUILD")) {
+      return result.out;
+    }
+    await sleep(5000);
+  }
+  throw new Error(
+    "update-os did not put the new QuietOS build on Vector. The mute build is not in /anki/bin/vic-anim.",
+  );
 }
 
 async function main() {
@@ -207,23 +207,38 @@ async function main() {
   console.log(`Robot: ${ip}`);
   console.log(`Key:   ${keyPath}`);
   console.log(`OTA:   ${otaUrl}`);
+  console.log(`Running: update-os ${otaUrl}`);
   console.log("Keep Vector on the charger. Leave this window open.");
   console.log("");
 
   try {
-    const result = await runUpdate(keyPath, ip, otaUrl);
-    if (result.status === 0 || /Rebooting/i.test(result.out)) {
-      console.log("update-os finished. Vector should reboot into QuietOS.");
-      return;
+    const probe = await ssh(
+      keyPath,
+      ip,
+      "echo SSH_OK && command -v update-os && getprop ro.anki.version",
+    );
+    if (probe.status !== 0 || !probe.out.includes("SSH_OK") || !probe.out.includes("update-os")) {
+      throw new Error("SSH did not reach update-os on the robot. Nothing was installed.");
     }
-    if (result.status === 255 && !/Error updating OS/i.test(result.out)) {
-      console.log("SSH closed. If the download reached 100%, Vector is rebooting into QuietOS.");
-      return;
+
+    const result = await ssh(
+      keyPath,
+      ip,
+      `rm -f /run/update-engine/done /run/update-engine/error; update-os ${otaUrl}`,
+    );
+    const rebooted = /Rebooting/i.test(result.out);
+    if (!rebooted) {
+      spawnSync("ssh", sshArgs(keyPath, ip, "systemctl start anki-robot.target"), {
+        stdio: "inherit",
+      });
+      throw new Error(
+        "update-os did not finish. Vector was not updated. The robot output is above.",
+      );
     }
-    spawnSync("ssh", sshArgs(keyPath, ip, "systemctl start anki-robot.target"), {
-      stdio: "inherit",
-    });
-    throw new Error("update-os failed. The robot output is above. The face was asked to start again.");
+
+    console.log("update-os printed Rebooting. Waiting for Vector to come back...");
+    await waitForMuteBuild(keyPath, ip);
+    console.log("update-os finished. The triple-click mute build is on Vector.");
   } finally {
     server.close();
   }

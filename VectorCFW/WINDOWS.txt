@@ -36,9 +36,10 @@ SSH flash (skip the web spinner):
   git -C .. pull
   flash-ssh.bat
 
-flash-ssh.bat joins the OTA parts, serves the file from this PC, and runs:
+flash-ssh.bat joins the OTA parts, serves the file from this PC, and runs the normal command:
   ssh -i C:\Users\Logan\Downloads\ssh_root_key root@192.168.0.103 "update-os http://THIS-PC:8010/quietos-3.0.1.898899d.ota"
-The window prints the real PC address before update-os starts.
+The window prints the real PC address, then the update-os output.
+It says finished only after update-os prints Rebooting and Vector comes back with the mute build.
 Keep Vector on the charger and leave that window open.
 
 On the web setup page, choose the quietos stack.

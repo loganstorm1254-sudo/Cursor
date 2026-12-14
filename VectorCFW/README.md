@@ -59,7 +59,8 @@ It joins the OTA parts, serves the file from this PC, and runs:
 ssh -i C:\Users\Logan\Downloads\ssh_root_key root@192.168.0.103 "update-os http://THIS-PC:8010/quietos-3.0.1.898899d.ota"
 ```
 
-The window prints the real PC address before `update-os` starts.
+The window prints the real PC address, then the normal `update-os` output.
+It says finished only after `update-os` prints `Rebooting` and Vector comes back with the mute build.
 
 Linux:
 

@@ -27,9 +27,9 @@ node "%~dp0scripts\flash-ssh.mjs" 192.168.0.103 "%USERPROFILE%\Downloads\ssh_roo
 set "STATUS=%ERRORLEVEL%"
 echo.
 if not "%STATUS%"=="0" (
-  echo update-os failed. The robot output is above.
+  echo update-os did not finish. Vector was not updated. The robot output is above.
   pause
   exit /b %STATUS%
 )
-echo Done.
+echo update-os finished. The triple-click mute build is on Vector.
 pause

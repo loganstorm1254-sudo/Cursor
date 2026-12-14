@@ -3,6 +3,17 @@ const panel = document.getElementById("panel");
 const unlockStatus = document.getElementById("unlock-status");
 const saveStatus = document.getElementById("save-status");
 const form = document.getElementById("settings");
+const pinInput = document.getElementById("pin");
+const openButton = document.getElementById("open");
+const bluetoothButton = document.getElementById("bluetooth");
+let pinUnblurred = false;
+let ble = null;
+
+function setPinReady(ready) {
+  pinUnblurred = ready;
+  pinInput.disabled = !ready;
+  openButton.disabled = !ready;
+}
 
 function showPanel(data) {
   unlock.classList.add("hidden");
@@ -21,8 +32,29 @@ async function loadPanel() {
   return true;
 }
 
-document.getElementById("open").addEventListener("click", async () => {
-  const code = document.getElementById("pin").value.trim();
+bluetoothButton.addEventListener("click", async () => {
+  setPinReady(false);
+  bluetoothButton.disabled = true;
+  try {
+    ble = new PanelBluetooth((text, ready) => {
+      unlockStatus.textContent = text;
+      setPinReady(ready);
+      if (!ready) bluetoothButton.disabled = false;
+    });
+    await ble.connect();
+  } catch (error) {
+    bluetoothButton.disabled = false;
+    setPinReady(false);
+    unlockStatus.textContent = error && error.message ? error.message : "Bluetooth connect failed.";
+  }
+});
+
+openButton.addEventListener("click", async () => {
+  if (!pinUnblurred) {
+    unlockStatus.textContent = "Connect over Bluetooth first. The face has to change from ###### to the PIN.";
+    return;
+  }
+  const code = pinInput.value.trim();
   unlockStatus.textContent = "Checking Vector…";
   const started = await fetch("/api/unlock", {
     method: "POST",

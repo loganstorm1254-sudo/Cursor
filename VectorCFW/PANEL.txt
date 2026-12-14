@@ -19,9 +19,10 @@ cd VectorCFW
 update-os 192.168.43.130 C:\Users\Logan\Downloads\ssh_root_key https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cloud-panel-7b39/VectorCFW/hosted/quietos-3.0.1.898899p.ota
 
 Unlock:
-1. Put Vector on the charger and double-click. Read the PIN on his face.
-2. Lift the arm until the customer-care menu opens.
-3. Open the site and type that PIN.
+1. Put Vector on the charger and double-click. The face shows ######.
+2. Open the site in Chrome or Edge and connect over Bluetooth. The face changes from ###### to the PIN.
+3. Lift the arm until the customer-care menu opens.
+4. Type that PIN.
 4. The control panel then shows and saves every stored setting:
    clock, eye color, custom eye color, location, metric distance,
    locale, volume, temperature units, time zone, button wake word,

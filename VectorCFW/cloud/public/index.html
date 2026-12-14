@@ -13,13 +13,15 @@
 
     <section id="unlock" class="card">
       <ol class="steps">
-        <li>Put Vector on the charger and double-click the backpack. The PIN appears on his face.</li>
+        <li>Put Vector on the charger and double-click the backpack. The face shows ######.</li>
+        <li>Connect over Bluetooth, the same way Vector web setup does. The face then shows the PIN.</li>
         <li>Lift his arm until the customer-care menu opens.</li>
-        <li>Type that PIN here.</li>
+        <li>Type that unblurred PIN here.</li>
       </ol>
+      <button id="bluetooth" type="button">Connect over Bluetooth</button>
       <label for="pin">PIN from the face</label>
-      <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456">
-      <button id="open" type="button">Open control panel</button>
+      <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" disabled>
+      <button id="open" type="button" disabled>Open control panel</button>
       <p id="unlock-status" class="status" role="status"></p>
     </section>
 
@@ -72,6 +74,7 @@
       <p id="save-status" class="status" role="status"></p>
     </section>
   </main>
+  <script src="/panel-ble.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

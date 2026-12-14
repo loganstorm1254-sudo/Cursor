@@ -1,6 +1,6 @@
 diff -ruN old/animProcess/src/cozmoAnim/connectionFlow.cpp new/animProcess/src/cozmoAnim/connectionFlow.cpp
---- a/animProcess/src/cozmoAnim/connectionFlow.cpp	2026-12-14 19:30:22.906578265 +0000
-+++ b/animProcess/src/cozmoAnim/connectionFlow.cpp	2026-12-14 19:30:22.906578265 +0000
+--- a/animProcess/src/cozmoAnim/connectionFlow.cpp
++++ b/animProcess/src/cozmoAnim/connectionFlow.cpp
 @@ -38,6 +38,9 @@
  
  #include "osState/osState.h"
@@ -11,7 +11,7 @@ diff -ruN old/animProcess/src/cozmoAnim/connectionFlow.cpp new/animProcess/src/c
  namespace Anki {
  namespace Vector {
  
-@@ -150,9 +153,50 @@
+@@ -150,9 +153,67 @@
    animStreamer->SetStreamingAnimation("anim_pairing_icon_awaitingapp", 0, 0, 0, shouldInterrupt);
  }
  
@@ -38,8 +38,25 @@ diff -ruN old/animProcess/src/cozmoAnim/connectionFlow.cpp new/animProcess/src/c
 +void PanelNotePairingPin(uint32_t pin)
 +{
 +  s_panelPin = pin;
-+  s_panelPinShown = true;
++  s_panelPinShown = false;
 +  s_panelMenuReady = false;
++  snprintf(s_panelScreen, sizeof(s_panelScreen), "Pairing");
++  WritePanelState();
++}
++
++void PanelNotePinBlurred()
++{
++  s_panelPinShown = false;
++  snprintf(s_panelScreen, sizeof(s_panelScreen), "Pairing");
++  WritePanelState();
++}
++
++void PanelNotePinVisible()
++{
++  if (s_panelPin == 0) {
++    return;
++  }
++  s_panelPinShown = true;
 +  snprintf(s_panelScreen, sizeof(s_panelScreen), "Pairing");
 +  WritePanelState();
 +}
@@ -62,15 +79,39 @@ diff -ruN old/animProcess/src/cozmoAnim/connectionFlow.cpp new/animProcess/src/c
  }
  
  bool InitConnectionFlow(Anim::AnimationStreamer* animStreamer)
+@@ -224,11 +285,13 @@
+     break;
+     case ConnectionStatus::SHOW_PRE_PIN:
+     {
++      PanelNotePinBlurred();
+       DrawShowPinScreen(animStreamer, context, "######");
+     }
+     break;
+     case ConnectionStatus::SHOW_PIN:
+     {
++      PanelNotePinVisible();
+       DrawShowPinScreen(animStreamer, context, std::to_string(_pin));
+     }
+     break;
+@@ -254,6 +317,7 @@
+     break;
+     case ConnectionStatus::END_PAIRING:
+     {
++      PanelNotePinBlurred();
+       if(s_enteredAnyScreen)
+       {
+         animStreamer->Abort();
 diff -ruN old/animProcess/src/cozmoAnim/connectionFlow.h new/animProcess/src/cozmoAnim/connectionFlow.h
---- a/animProcess/src/cozmoAnim/connectionFlow.h	2026-12-14 19:30:22.938578271 +0000
-+++ b/animProcess/src/cozmoAnim/connectionFlow.h	2026-12-14 19:30:22.942578272 +0000
-@@ -28,6 +28,10 @@
+--- a/animProcess/src/cozmoAnim/connectionFlow.h
++++ b/animProcess/src/cozmoAnim/connectionFlow.h
+@@ -28,6 +28,12 @@
  
  void SetBLEPin(uint32_t pin);
  
 +// QuietOS panel: pairing PIN and arm-lift menu state for the cloud control panel.
 +void PanelNotePairingPin(uint32_t pin);
++void PanelNotePinBlurred();
++void PanelNotePinVisible();
 +void PanelNoteScreen(const char* screenName, bool armMenuReady);
 +
  bool InitConnectionFlow(Anim::AnimationStreamer* animStreamer);

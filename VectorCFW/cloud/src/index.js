@@ -138,7 +138,7 @@ async function beginUnlock(request, env) {
   if (!ready) {
     return json({
       ok: false,
-      error: "Vector is not ready. Double-click for the PIN, then lift the arm until the menu opens.",
+      error: "Vector is not ready. Double-click, connect over Bluetooth so the PIN unblurs, then lift the arm until the menu opens.",
     }, 409);
   }
 

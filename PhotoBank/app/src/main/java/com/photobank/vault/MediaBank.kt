@@ -82,34 +82,55 @@ class MediaBank(private val context: Context) {
         }
     }
 
-    fun recent(limit: Int = 30): List<String> {
-        val names = mutableListOf<Pair<Long, String>>()
-        names += query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, Environment.DIRECTORY_PICTURES)
-        names += query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, Environment.DIRECTORY_MOVIES)
-        return names.sortedByDescending { it.first }.take(limit).map { it.second }
+    fun items(limit: Int = 120): List<StoredItem> {
+        val found = mutableListOf<StoredItem>()
+        found += query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false)
+        found += query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
+        return found.sortedByDescending { it.added }.take(limit)
     }
 
-    private fun query(collection: Uri, parent: String): List<Pair<Long, String>> {
-        val path = "$parent/${BankProtocol.FOLDER}"
+    fun delete(item: StoredItem): Boolean {
+        return context.contentResolver.delete(item.uri, null, null) > 0
+    }
+
+    private fun query(collection: Uri, video: Boolean): List<StoredItem> {
         val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.MIME_TYPE,
         )
-        val selection = if (Build.VERSION.SDK_INT >= 29) "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" else null
+        val selection = if (Build.VERSION.SDK_INT >= 29) {
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING}=0"
+        } else {
+            null
+        }
         val args = if (Build.VERSION.SDK_INT >= 29) arrayOf("%${BankProtocol.FOLDER}%") else null
-        val out = mutableListOf<Pair<Long, String>>()
+        val out = mutableListOf<StoredItem>()
         context.contentResolver.query(collection, projection, selection, args, null)?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
             val pathCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+            val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
             while (cursor.moveToNext()) {
-                val relative = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else path
+                val relative = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else BankProtocol.FOLDER
                 if (Build.VERSION.SDK_INT >= 29 && !relative.contains(BankProtocol.FOLDER)) continue
                 val name = cursor.getString(nameCol) ?: continue
-                out += cursor.getLong(dateCol) to name
+                val id = cursor.getLong(idCol)
+                val uri = android.content.ContentUris.withAppendedId(collection, id)
+                val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                out += StoredItem(uri, name, cursor.getLong(dateCol), video || mime.startsWith("video/"))
             }
         }
         return out
     }
+
+    data class StoredItem(
+        val uri: Uri,
+        val name: String,
+        val added: Long,
+        val video: Boolean,
+    )
 }

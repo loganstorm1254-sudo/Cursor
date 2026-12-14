@@ -90,5 +90,12 @@
             android:text="@string/empty"
             android:textColor="@color/dim"
             android:textSize="14sp" />
+
+        <GridLayout
+            android:id="@+id/grid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:columnCount="3"
+            android:paddingTop="8dp" />
     </LinearLayout>
 </ScrollView>

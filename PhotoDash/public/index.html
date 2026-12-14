@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Photo Bank</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Photo Bank</p>
+    <h1>Upload to the storage phone</h1>
+    <p class="lead">Start Photo Bank on the phone, then send photos and videos here. They are saved in that phone’s PhotoBank folder.</p>
+
+    <label for="pin">Bank PIN</label>
+    <input id="pin" autocomplete="off" spellcheck="false" placeholder="PIN from the bank phone">
+
+    <label for="link">Cloud link <span>optional if the PIN can find the bank</span></label>
+    <input id="link" inputmode="url" placeholder="https://… shown on the bank phone">
+
+    <label class="picker" for="files">Choose photos and videos</label>
+    <input id="files" type="file" accept="image/*,video/*" multiple hidden>
+    <p id="picked" class="muted">Nothing selected.</p>
+
+    <button id="send" type="button">Upload</button>
+    <div class="bar" aria-hidden="true"><span id="progress"></span></div>
+    <p id="status" role="status">Waiting.</p>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>

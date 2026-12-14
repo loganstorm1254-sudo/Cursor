@@ -51,13 +51,25 @@ class BankServer(
                 val input = socket.getInputStream()
                 val request = HttpBody.readHead(input) ?: return
                 val output = socket.getOutputStream()
-                fun reply(code: Int, body: String) {
+                fun reply(code: Int, body: String, type: String = "text/plain") {
                     val bytes = body.toByteArray()
                     val reason = if (code == 200) "OK" else "ERR"
-                    val head = "HTTP/1.1 $code $reason\r\nContent-Type: text/plain\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                    val head = buildString {
+                        append("HTTP/1.1 $code $reason\r\n")
+                        append("Content-Type: $type\r\n")
+                        append("Content-Length: ${bytes.size}\r\n")
+                        append("Access-Control-Allow-Origin: *\r\n")
+                        append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+                        append("Access-Control-Allow-Headers: Content-Type, X-PhotoBank-Pin, X-PhotoBank-Name\r\n")
+                        append("Connection: close\r\n\r\n")
+                    }
                     output.write(head.toByteArray())
                     output.write(bytes)
                     output.flush()
+                }
+                if (request.line.startsWith("OPTIONS ")) {
+                    reply(200, "")
+                    return
                 }
                 if (request.line.startsWith("GET /health")) {
                     reply(200, "ok")

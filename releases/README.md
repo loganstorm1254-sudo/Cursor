@@ -27,9 +27,10 @@
 
 ### Photo Bank
 
-1. `PhotoBank.apk` on the storage phone → note the PIN → **Start bank**. Leave it running.
-2. `PhotoDrop.apk` on the other phone → same PIN → choose photos and videos → **Upload**.
-3. Files appear on the storage phone in `Pictures/PhotoBank` and `Movies/PhotoBank`.
+1. `PhotoBank.apk` 1.0.2 on the storage phone → note the PIN → **Start bank**. Leave it running.
+2. Open the web dash → same PIN → choose photos and videos → **Upload**. Paste the cloud link from the phone if the PIN does not find the bank.
+3. On the bank phone, the grid shows stored files. **Delete** removes one.
+4. Files are kept in `Pictures/PhotoBank` and `Movies/PhotoBank`. `PhotoDrop.apk` can still upload from another phone.
 
 ### Walkie (walkie-talkie)
 

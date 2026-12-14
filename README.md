@@ -32,8 +32,10 @@ Project: [`PhotoBank/`](PhotoBank/) and [`PhotoDrop/`](PhotoDrop/) · APKs: [`re
 ### Quick start
 
 1. Install `PhotoBank.apk` on the storage phone. Open it, note the PIN, tap **Start bank**, and leave it running.
-2. Install `PhotoDrop.apk` on the phone that has the photos.
-3. Enter the same PIN, choose photos and videos, tap **Upload**.
+2. Open the web dash, enter that PIN, choose photos and videos, tap **Upload**. If the PIN does not find the bank, paste the cloud link shown on the phone.
+3. On the bank phone, stored photos and videos appear in the grid. Tap **Delete** to remove one.
+
+Photo Drop can still upload from another phone with the same PIN. The dash source is [`PhotoDash/`](PhotoDash/).
 
 ## Notify apps (Android, Bluetooth)
 

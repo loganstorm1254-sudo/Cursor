@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photo Bank</string>
+    <string name="subtitle">This phone stores photos and videos in the PhotoBank folder. Leave the bank running so Photo Drop can upload over the internet.</string>
+    <string name="pin_label">Bank PIN</string>
+    <string name="start">Start bank</string>
+    <string name="stop">Stop bank</string>
+    <string name="status_idle">Bank is stopped</string>
+    <string name="status_starting">Opening the cloud link…</string>
+    <string name="status_live">Bank is open</string>
+    <string name="cloud_link">Cloud link</string>
+    <string name="local_link">Same Wi-Fi link</string>
+    <string name="stored">Stored files</string>
+    <string name="empty">Nothing stored yet.</string>
+    <string name="channel">Photo Bank</string>
+    <string name="notify_title">Photo Bank is open</string>
+    <string name="notify_text">Uploads are being saved in PhotoBank</string>
+    <string name="permission_needed">Allow notifications so the bank can stay open</string>
+</resources>

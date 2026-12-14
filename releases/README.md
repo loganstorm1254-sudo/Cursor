@@ -6,6 +6,8 @@
 | [`NotifyReceiver.apk`](NotifyReceiver.apk) | Notify: phone that should **get** notifications (Bluetooth only) |
 | [`NotifySender.apk`](NotifySender.apk) | Notify: phone that should **send** notifications (Bluetooth only) |
 | [`Walkie.apk`](Walkie.apk) | **Walkie-talkie** — install on any number of phones, works over internet on any network |
+| [`PhotoBank.apk`](PhotoBank.apk) | **Photo Bank** — storage phone that keeps uploaded photos and videos |
+| [`PhotoDrop.apk`](PhotoDrop.apk) | **Photo Drop** — upload photos and videos to the Photo Bank phone |
 | [`NovaAI.apk`](NovaAI.apk) | **Nova AI** — your own AI trained from scratch + Wikipedia lookups, unlocks with your master API key |
 | [`NovaAI-Windows.zip`](NovaAI-Windows.zip) | **Nova AI for Windows** — unzip, double-click `NovaAI.exe`, chat in your browser |
 | [`Reel-Windows.zip`](Reel-Windows.zip) | **Reel** — Wi‑Fi movie stream from `D:\Movies` (MKV/MP4). Unzip, double-click `Reel.bat` |
@@ -22,6 +24,12 @@
 1. Bluetooth **ON** on both phones. Keep them close.
 2. Receiver → **Start** (allow Bluetooth + notifications).
 3. Sender → **Link receiver** once → send messages anytime after that.
+
+### Photo Bank
+
+1. `PhotoBank.apk` on the storage phone → note the PIN → **Start bank**. Leave it running.
+2. `PhotoDrop.apk` on the other phone → same PIN → choose photos and videos → **Upload**.
+3. Files appear on the storage phone in `Pictures/PhotoBank` and `Movies/PhotoBank`.
 
 ### Walkie (walkie-talkie)
 

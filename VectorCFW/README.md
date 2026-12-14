@@ -56,15 +56,12 @@ The OTA is hosted on GitHub at:
 https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota
 ```
 
-WireOS `update-os` needs a plain HTTP URL. `flash-ssh.bat` downloads that
-GitHub file, copies it onto Vector over SSH, and runs:
+`flash-ssh.bat` SSHs in and runs `update-os`. Vector `/data` is full, so the
+OTA is downloaded during the install. The script tries the GitHub URL first.
+If Vector `curl` cannot fetch that HTTPS file, this PC serves the same GitHub
+download over HTTP and `update-os` uses that HTTP URL.
 
-```text
-update-os http://127.0.0.1:18010/quietos-3.0.1.898899d.ota
-```
-
-A percent means the install started. If the window says SSH flash failed,
-the reason is printed above that line.
+A percent means the download started. Leave the window open until Vector reboots.
 
 Linux:
 

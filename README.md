@@ -81,7 +81,7 @@ cd VectorCFW
 flash-ssh.bat
 ```
 
-`flash-ssh.bat` downloads the GitHub-hosted QuietOS OTA, copies it to `192.168.0.103`, and runs `update-os` on the robot.
+`flash-ssh.bat` SSHs to `192.168.0.103` and runs `update-os` so Vector downloads the QuietOS OTA.
 Web setup fallback:
 
 ```bat

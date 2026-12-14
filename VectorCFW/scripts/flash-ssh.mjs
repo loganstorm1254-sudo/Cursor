@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Flash the GitHub-hosted QuietOS OTA.
-// Vector update-os needs a plain HTTP URL, so the robot installs from
-// http://127.0.0.1 after this PC downloads the file from GitHub and copies it over SSH.
+// SSH in and run update-os. Vector has no room to store the OTA, so the
+// robot downloads it. GitHub is tried first. If Vector curl cannot fetch
+// that HTTPS URL, this PC serves the same GitHub file over HTTP.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,7 @@ const OUT = path.join(ROOT, "out");
 const DEFAULT_IP = "192.168.0.103";
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
 const OTA_SIZE = 190638080;
-const MIN_FREE_KB = 210 * 1024;
+const PORT = 8010;
 const GITHUB_OTA_URL =
   process.env.QUIETOS_OTA_URL ||
   "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota";
@@ -157,7 +158,7 @@ function otaReady(filePath) {
 function downloadOta(destPath) {
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   const tmp = `${destPath}.download`;
-  console.log(`==> Downloading QuietOS from GitHub`);
+  console.log("==> Downloading QuietOS from GitHub");
   console.log(GITHUB_OTA_URL);
   const curl = spawnSync(
     "curl",
@@ -170,12 +171,9 @@ function downloadOta(destPath) {
     } catch {
       // ignore
     }
-    throw new Error(
-      "Could not download the QuietOS OTA from GitHub. Check this PC's internet connection.",
-    );
+    throw new Error("Could not download the QuietOS OTA from GitHub.");
   }
   fs.renameSync(tmp, destPath);
-  console.log(`Saved ${destPath} (${OTA_SIZE} bytes)`);
 }
 
 function ensureLocalOta() {
@@ -191,78 +189,154 @@ function ensureLocalOta() {
   return dest;
 }
 
-function parseDf(text) {
-  const mounts = [];
-  for (const line of text.split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length < 6 || parts[0] === "Filesystem") {
-      continue;
-    }
-    const freeKb = Number(parts[3]);
-    const mount = parts[parts.length - 1];
-    if (Number.isFinite(freeKb)) {
-      mounts.push({ mount, freeKb });
-    }
-  }
-  return mounts;
-}
-
-function pickDest(dfText) {
-  const mounts = parseDf(dfText);
-  for (const mount of ["/data", "/cache", "/run", "/tmp"]) {
-    const hit = mounts.find((entry) => entry.mount === mount);
-    if (hit && hit.freeKb >= MIN_FREE_KB) {
-      return `${mount}/${OTA_NAME}`;
+function lanIps(robotIp) {
+  const prefix = robotIp.split(".").slice(0, 3).join(".");
+  const same = [];
+  const other = [];
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const addr of addrs || []) {
+      if (addr.family !== "IPv4" || addr.internal) {
+        continue;
+      }
+      if (addr.address.startsWith(`${prefix}.`)) {
+        same.push(addr.address);
+      } else {
+        other.push(addr.address);
+      }
     }
   }
-  return null;
+  return [...same, ...other];
 }
 
-function scpOta(keyPath, ip, otaPath, destPath) {
-  console.log(`==> Copying the GitHub OTA to root@${ip}:${destPath}`);
-  console.log("About 182 MB over Wi-Fi. Leave this window open.");
-  let result = spawnSync(
-    "scp",
-    ["-O", ...sshBase(keyPath), otaPath, `root@${ip}:${destPath}`],
-    { stdio: "inherit" },
+function allowFirewall() {
+  if (!isWin()) {
+    return;
+  }
+  const result = spawnSync(
+    "netsh",
+    [
+      "advfirewall",
+      "firewall",
+      "add",
+      "rule",
+      "name=QuietOS OTA 8010",
+      "dir=in",
+      "action=allow",
+      "protocol=TCP",
+      `localport=${PORT}`,
+    ],
+    { encoding: "utf8" },
   );
-  if ((result.status ?? 1) !== 0) {
-    console.log("Retrying the copy with the default scp protocol.");
-    result = spawnSync(
-      "scp",
-      [...sshBase(keyPath), otaPath, `root@${ip}:${destPath}`],
-      { stdio: "inherit" },
-    );
-  }
-  if ((result.status ?? 1) !== 0) {
-    throw new Error(`Could not copy the OTA to ${destPath}`);
+  if (result.status === 0) {
+    console.log("Windows Firewall allows inbound TCP 8010.");
+  } else {
+    console.log("Could not add a firewall rule. If Vector cannot fetch the file, allow Node.js on private networks.");
   }
 }
 
-function localUpdateCommand(destPath) {
-  const dir = destPath.slice(0, destPath.lastIndexOf("/"));
-  const url = `http://127.0.0.1:18010/${OTA_NAME}`;
-  return [
-    "set -e",
-    `test -s ${destPath}`,
-    "killall httpd 2>/dev/null || true",
-    `if command -v httpd >/dev/null 2>&1; then httpd -p 127.0.0.1:18010 -h ${dir}; elif command -v busybox >/dev/null 2>&1; then busybox httpd -p 127.0.0.1:18010 -h ${dir}; else echo 'No HTTP server on Vector'; exit 1; fi`,
-    "sleep 1",
-    `echo update-os ${url}`,
-    `update-os ${url}`,
-  ].join(" && ");
+function serveOta(otaPath) {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    if (url.pathname !== `/${OTA_NAME}` && url.pathname !== "/quietos-latest.ota") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const size = fs.statSync(otaPath).size;
+    const range = req.headers.range;
+    if (req.method === "HEAD") {
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": size,
+        "Accept-Ranges": "bytes",
+      });
+      res.end();
+      return;
+    }
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!match) {
+        res.writeHead(416, { "Content-Range": `bytes */${size}` });
+        res.end();
+        return;
+      }
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Number(match[2]) : size - 1;
+      if (start >= size || end >= size || start > end) {
+        res.writeHead(416, { "Content-Range": `bytes */${size}` });
+        res.end();
+        return;
+      }
+      res.writeHead(206, {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": end - start + 1,
+        "Content-Range": `bytes ${start}-${end}/${size}`,
+        "Accept-Ranges": "bytes",
+      });
+      fs.createReadStream(otaPath, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": size,
+      "Accept-Ranges": "bytes",
+    });
+    fs.createReadStream(otaPath).pipe(res);
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(PORT, "0.0.0.0", () => resolve(server));
+  });
+}
+
+function robotCanFetch(keyPath, ip, url) {
+  const cmd = `curl -fsS -L --max-time 25 --range 0-11 '${url}'`;
+  const result = runSsh(keyPath, ip, cmd);
+  const text = `${result.stdout || ""}${result.stderr || ""}`;
+  if (result.status !== 0) {
+    process.stdout.write(text);
+    return false;
+  }
+  const ok = text.includes("manifest.ini");
+  console.log(ok ? "Vector downloaded the start of the OTA." : "Vector did not receive the OTA header.");
+  return ok;
 }
 
 function printRobotUpdateError(keyPath, ip) {
   const result = runSsh(
     keyPath,
     ip,
-    "echo '--- update-engine error ---'; cat /run/update-engine/error 2>/dev/null; echo; echo '--- curl ---'; curl -V 2>/dev/null | head -n 2",
+    "echo '--- update-engine error ---'; cat /run/update-engine/error 2>/dev/null; echo; curl -V 2>/dev/null | head -n 3",
   );
   const text = `${result.stdout || ""}${result.stderr || ""}`.trim();
   if (text) {
     console.log(text);
   }
+}
+
+async function runUpdateOs(keyPath, ip, url) {
+  console.log(`==> update-os ${url}`);
+  console.log("A percent means the download started. Vector reboots when it finishes.");
+  const started = Date.now();
+  const install = await runSshLive(keyPath, ip, `update-os ${url}`);
+  const elapsedMs = Date.now() - started;
+
+  if (install.status === 0 || /Rebooting/i.test(install.out)) {
+    console.log("Install finished. Vector should reboot into QuietOS.");
+    return;
+  }
+  if (/Error updating OS/i.test(install.out)) {
+    printRobotUpdateError(keyPath, ip);
+    throw new Error("update-os reported an error. The robot message is above.");
+  }
+  if (elapsedMs > 60000 && !robotStillUp(keyPath, ip)) {
+    console.log("Vector dropped SSH after the install ran. It is rebooting into QuietOS.");
+    return;
+  }
+  printRobotUpdateError(keyPath, ip);
+  throw new Error(
+    `update-os exited with code ${install.status}. The SSH and update-engine messages are above.`,
+  );
 }
 
 async function main() {
@@ -277,62 +351,50 @@ async function main() {
   const keyPath = findKey(keyArg);
   console.log(`Robot: root@${ip}`);
   console.log(`Key:   ${keyPath}`);
-  console.log(`GitHub OTA: ${GITHUB_OTA_URL}`);
   console.log("Keep Vector on the charger. Leave this window open.");
   console.log("");
 
   console.log("==> SSH probe");
-  const probe = runSsh(
-    keyPath,
-    ip,
-    "echo SSH_OK; command -v update-os; command -v httpd; command -v busybox; command -v curl; df -k",
-  );
+  const probe = runSsh(keyPath, ip, "echo SSH_OK; command -v update-os; command -v curl");
   const probeText = `${probe.stdout || ""}${probe.stderr || ""}`;
   process.stdout.write(probeText);
   if (probe.status !== 0 || !probeText.includes("SSH_OK")) {
     throw new Error(
-      `SSH to root@${ip} failed.\n${probeText.trim() || "No reply from ssh."}\nSame Wi-Fi, unlocked bot, and the Downloads key are required.`,
+      `SSH to root@${ip} failed.\n${probeText.trim() || "No reply from ssh."}`,
     );
   }
 
-  const destPath = pickDest(probeText);
-  if (!destPath) {
-    throw new Error(
-      "Vector does not have about 210 MB free on /data, /cache, /run, or /tmp for the OTA copy.",
-    );
+  console.log("==> Checking whether Vector can download the GitHub OTA");
+  if (robotCanFetch(keyPath, ip, GITHUB_OTA_URL)) {
+    await runUpdateOs(keyPath, ip, GITHUB_OTA_URL);
+    return;
   }
 
+  console.log("Vector could not download the HTTPS GitHub URL. Serving the same file over HTTP from this PC.");
   const otaPath = ensureLocalOta();
-  scpOta(keyPath, ip, otaPath, destPath);
-
-  const remoteUrl = `http://127.0.0.1:18010/${OTA_NAME}`;
-  console.log("==> update-os");
-  console.log(remoteUrl);
-  console.log("A percent means the install started. Vector reboots when it finishes.");
-  const started = Date.now();
-  const install = await runSshLive(keyPath, ip, localUpdateCommand(destPath));
-  const elapsedMs = Date.now() - started;
-
-  if (install.status === 0 || /Rebooting/i.test(install.out)) {
-    console.log("Install finished. Vector should reboot into QuietOS.");
-    return;
+  allowFirewall();
+  const server = await serveOta(otaPath);
+  try {
+    const hosts = lanIps(ip);
+    console.log(`PC addresses: ${hosts.join(", ") || "(none)"}`);
+    let otaUrl = "";
+    for (const host of hosts) {
+      const url = `http://${host}:${PORT}/${OTA_NAME}`;
+      console.log(`==> Asking Vector to fetch ${url}`);
+      if (robotCanFetch(keyPath, ip, url)) {
+        otaUrl = url;
+        break;
+      }
+    }
+    if (!otaUrl) {
+      throw new Error(
+        "Vector cannot download the OTA from this PC. Allow Node.js through Windows Firewall on the private network, then rerun flash-ssh.bat.",
+      );
+    }
+    await runUpdateOs(keyPath, ip, otaUrl);
+  } finally {
+    server.close();
   }
-
-  if (/Error updating OS/i.test(install.out)) {
-    printRobotUpdateError(keyPath, ip);
-    throw new Error("update-os reported an error. The robot message is above.");
-  }
-
-  // A successful install reboots Vector and drops SSH, often with exit 255.
-  if (elapsedMs > 60000 && !robotStillUp(keyPath, ip)) {
-    console.log("Vector dropped SSH after the install ran. It is rebooting into QuietOS.");
-    return;
-  }
-
-  printRobotUpdateError(keyPath, ip);
-  throw new Error(
-    `update-os exited with code ${install.status}. The SSH and update-engine messages are above.`,
-  );
 }
 
 main().catch((err) => {

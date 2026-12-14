@@ -26,6 +26,8 @@
 
     <section id="panel" class="card hidden">
       <p id="who" class="status"></p>
+      <canvas id="face" width="184" height="96" aria-label="Vector screen"></canvas>
+      <p id="face-status" class="status">Waiting for Vector's screen…</p>
       <form id="settings">
         <label>Clock <select name="clock_24_hour"><option value="0">12 hour</option><option value="1">24 hour</option></select></label>
         <label>Eye color
@@ -74,6 +76,6 @@
     </section>
   </main>
   <script src="/panel-ble.js"></script>
-  <script src="/app.js?v=connect"></script>
+  <script src="/app.js?v=screen"></script>
 </body>
 </html>

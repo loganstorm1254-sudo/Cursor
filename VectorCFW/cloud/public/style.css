@@ -49,6 +49,15 @@ button.secondary {
 }
 .status { min-height: 1.4em; color: var(--muted); }
 .hidden { display: none; }
+#face {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  background: #000;
+  border-radius: 12px;
+  margin: 8px 0 4px;
+}
 @media (max-width: 640px) {
   main { margin-top: 20px; }
   h1 { font-size: 1.6rem; }

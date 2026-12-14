@@ -8,6 +8,7 @@ VICTOR="$WORK/wire-os-victor"
 BASE_COMMIT="$(tr -d '[:space:]' < "$ROOT/patches/BASE_COMMIT.txt")"
 PATCH="$ROOT/patches/0001-quietos-ignore-fault-898-899.patch"
 PANEL_PATCH="$ROOT/patches/0002-quietos-cloud-panel.patch"
+SCREEN_PATCH="$ROOT/patches/0003-quietos-panel-screen.patch"
 
 mkdir -p "$WORK"
 
@@ -38,6 +39,13 @@ git -C "$VICTOR" apply "$PANEL_PATCH" || {
   echo "Panel patch already applied or fuzzy — verifying panel markers..."
   grep -q 'PanelNotePairingPin' \
     "$VICTOR/animProcess/src/cozmoAnim/connectionFlow.h"
+}
+
+echo "==> Applying QuietOS panel screen patch"
+git -C "$VICTOR" apply "$SCREEN_PATCH" || {
+  echo "Screen patch already applied or fuzzy — verifying screen marker..."
+  grep -q 'WritePanelFrame' \
+    "$VICTOR/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp"
 }
 
 echo "==> QuietOS victor ready at $VICTOR"

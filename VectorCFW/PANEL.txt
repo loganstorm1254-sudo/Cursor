@@ -24,7 +24,7 @@ Unlock:
 1. Put Vector on the charger and double-click. If the face shows ######, connect over Bluetooth so the PIN appears.
 2. Type that PIN and click Connect. The arm does not need to be lifted.
    Opening the site again starts back at these steps and asks for the PIN again.
-3. The control panel then shows every stored setting. Save waits until Vector
+3. The control panel shows Vector's screen and every stored setting. Save waits until Vector
    reports that it applied them. Flash this OTA again if an earlier panel
    firmware is already on the robot:
    clock, eye color, custom eye color, location, metric distance,

@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#define FRAME_PATH "/run/vector-panel/face"
 #define STATE_PATH "/run/vector-panel/state"
 #define URL_PATH "/anki/etc/vector-panel.url"
 #define CA_PATH "/anki/etc/vector-panel-ca.pem"
@@ -235,6 +236,47 @@ static int Http(const char *url, const char *post, Buf *out) {
   return 0;
 }
 
+static void UrlEncode(const char *in, char *out, size_t cap);
+
+static int PostFrame(const char *url, const unsigned char *data, size_t len) {
+  CURL *curl = curl_easy_init();
+  if (!curl) return -1;
+  curl_easy_setopt(curl, CURLOPT_URL, url);
+  curl_easy_setopt(curl, CURLOPT_POST, 1L);
+  curl_easy_setopt(curl, CURLOPT_POSTFIELDS, data);
+  curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)len);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
+  curl_easy_setopt(curl, CURLOPT_CAINFO, CA_PATH);
+  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/octet-stream");
+  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+  CURLcode rc = curl_easy_perform(curl);
+  long code = 0;
+  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+  curl_slist_free_all(headers);
+  curl_easy_cleanup(curl);
+  return rc == CURLE_OK && code >= 200 && code < 300 ? 0 : -1;
+}
+
+static void UploadFrame(const char *base, const char *device) {
+  FILE *file = fopen(FRAME_PATH, "rb");
+  if (!file) return;
+  unsigned char frame[8 + 184 * 96 * 2];
+  size_t n = fread(frame, 1, sizeof(frame), file);
+  fclose(file);
+  if (n != sizeof(frame) || memcmp(frame, "VFCE", 4) != 0) return;
+
+  char encoded[96];
+  UrlEncode(device, encoded, sizeof(encoded));
+  char url[420];
+  snprintf(url, sizeof(url), "%s/api/robot/frame?device=%s", CONNECT_URL, encoded);
+  PostFrame(url, frame, n);
+  if (base && base[0] && strcmp(base, CONNECT_URL) != 0) {
+    snprintf(url, sizeof(url), "%s/api/robot/frame?device=%s", base, encoded);
+    PostFrame(url, frame, n);
+  }
+}
+
 static void UrlEncode(const char *in, char *out, size_t cap) {
   static const char *hex = "0123456789ABCDEF";
   size_t n = 0;
@@ -389,6 +431,10 @@ int main(void) {
       }
       free(resp.data);
     }
-    sleep(2);
+    // Keep the panel face close to the screen Vector is drawing.
+    for (int i = 0; i < 8; i++) {
+      UploadFrame(base, device);
+      usleep(250000);
+    }
   }
 }

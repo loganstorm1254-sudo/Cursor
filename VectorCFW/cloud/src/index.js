@@ -202,6 +202,41 @@ async function sessionRobot(request, env) {
   return robot;
 }
 
+const FRAME_BYTES = 8 + 184 * 96 * 2;
+
+async function robotFrame(request, env) {
+  const url = new URL(request.url);
+  const device = (url.searchParams.get("device") || "").trim();
+  if (!device) return new Response("missing device\n", { status: 400 });
+  const robot = await readRobot(env, device);
+  if (!robot || Date.now() - robot.updated > 180000) {
+    return new Response("unknown device\n", { status: 403 });
+  }
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength !== FRAME_BYTES) return new Response("bad frame\n", { status: 400 });
+  const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  const width = bytes[4] | (bytes[5] << 8);
+  const height = bytes[6] | (bytes[7] << 8);
+  if (magic !== "VFCE" || width !== 184 || height !== 96) {
+    return new Response("bad frame\n", { status: 400 });
+  }
+  await env.PANEL.put(`frame:${device}`, bytes, { expirationTtl: ROBOT_TTL });
+  return new Response("ok\n", { headers: { "content-type": "text/plain" } });
+}
+
+async function getFrame(request, env) {
+  const robot = await sessionRobot(request, env);
+  if (!robot) return new Response("locked\n", { status: 401 });
+  const frame = await env.PANEL.get(`frame:${robot.device}`, { type: "arrayBuffer" });
+  if (!frame) return new Response("no frame\n", { status: 404 });
+  return new Response(frame, {
+    headers: {
+      "content-type": "application/octet-stream",
+      "cache-control": "no-store",
+    },
+  });
+}
+
 async function getPanel(request, env) {
   const robot = await sessionRobot(request, env);
   if (!robot) return json({ ok: false, error: "locked" }, 401);
@@ -232,6 +267,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/robot/sync" && request.method === "POST") return robotSync(request, env);
+    if (url.pathname === "/api/robot/frame" && request.method === "POST") return robotFrame(request, env);
+    if (url.pathname === "/api/frame" && request.method === "GET") return getFrame(request, env);
     if (url.pathname === "/api/unlock" && request.method === "POST") return beginUnlock(request, env);
     if (url.pathname === "/api/unlock/wait" && request.method === "GET") return waitUnlock(url, env);
     if (url.pathname === "/api/lock" && request.method === "POST") return lockPanel(request, env);

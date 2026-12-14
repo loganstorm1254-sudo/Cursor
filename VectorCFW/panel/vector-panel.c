@@ -103,8 +103,8 @@ static int JsonBool(const char *json, const char *key, int fallback) {
   p = strchr(p + strlen(pat), ':');
   if (!p) return fallback;
   while (*p && (*p == ':' || *p == ' ')) p++;
-  if (!strncmp(p, "true", 4)) return 1;
-  if (!strncmp(p, "false", 5)) return 0;
+  if (!strncmp(p, "true", 4) || *p == '1') return 1;
+  if (!strncmp(p, "false", 5) || *p == '0') return 0;
   return fallback;
 }
 
@@ -267,23 +267,6 @@ static void EngineCall(const char *func, const char *args) {
   free(out.data);
 }
 
-static void EngineVar(const char *key, const char *value) {
-  char encKey[128], encVal[64], url[320];
-  UrlEncode(key, encKey, sizeof(encKey));
-  UrlEncode(value, encVal, sizeof(encVal));
-  snprintf(url, sizeof(url), "http://127.0.0.1:8888/consolevarset?key=%s&value=%s", encKey, encVal);
-  Buf out = {0};
-  CURL *curl = curl_easy_init();
-  if (!curl) return;
-  curl_easy_setopt(curl, CURLOPT_URL, url);
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteBuf);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out);
-  curl_easy_setopt(curl, CURLOPT_TIMEOUT, 4L);
-  curl_easy_perform(curl);
-  curl_easy_cleanup(curl);
-  free(out.data);
-}
-
 static const char *LineValue(const char *text, const char *key, char *out, size_t cap) {
   out[0] = 0;
   size_t keyLen = strlen(key);
@@ -303,47 +286,24 @@ static const char *LineValue(const char *text, const char *key, char *out, size_
 }
 
 static void ApplySettings(const char *resp) {
-  char value[160];
-  if (LineValue(resp, "set.master_volume", value, sizeof(value))[0]) {
-    EngineVar("kMasterVolumeLevel", value);
-    EngineCall("DebugSetMasterVolume", "");
+  mkdir("/run/vector-panel", 0755);
+  FILE *file = fopen("/run/vector-panel/apply.tmp", "w");
+  if (!file) return;
+  const char *p = resp;
+  while (p && *p) {
+    if (!strncmp(p, "set.", 4)) {
+      const char *eq = strchr(p, '=');
+      const char *nl = strchr(p, '\n');
+      if (eq && (!nl || eq < nl)) {
+        fprintf(file, "%.*s\n", (int)((nl ? nl : p + strlen(p)) - (p + 4)), p + 4);
+      }
+    }
+    p = strchr(p, '\n');
+    if (p) p++;
   }
-  if (LineValue(resp, "set.eye_color", value, sizeof(value))[0]) {
-    EngineVar("kEyeColor", value);
-    EngineCall("DebugSetEyeColor", "");
-  }
-  if (LineValue(resp, "set.button_wakeword", value, sizeof(value))[0]) {
-    EngineVar("kButtonWakeWord", value);
-    EngineCall("DebugSetButtonWakeWord", "");
-  }
-  if (LineValue(resp, "set.locale", value, sizeof(value))[0]) EngineCall("DebugSetLocale", value);
-  if (LineValue(resp, "set.time_zone", value, sizeof(value))[0]) EngineCall("DebugSetTimeZone", value);
-  if (LineValue(resp, "set.default_location", value, sizeof(value))[0]) EngineCall("DebugSetDefaultLocation", value);
-  if (LineValue(resp, "set.clock_24_hour", value, sizeof(value))[0]) {
-    EngineCall("DebugSetClock24Hour", atoi(value) ? "true" : "false");
-  }
-  if (LineValue(resp, "set.dist_is_metric", value, sizeof(value))[0]) {
-    EngineCall("DebugSetDistIsMetric", atoi(value) ? "true" : "false");
-  }
-  if (LineValue(resp, "set.temp_is_fahrenheit", value, sizeof(value))[0]) {
-    EngineCall("DebugSetTempIsFahrenheit", atoi(value) ? "true" : "false");
-  }
-  if (LineValue(resp, "set.data_collection", value, sizeof(value))[0]) {
-    EngineCall("DebugSetDataCollection", atoi(value) ? "true" : "false");
-  }
-  if (LineValue(resp, "set.app_locale", value, sizeof(value))[0]) EngineCall("DebugSetAppLocale", value);
-  if (LineValue(resp, "set.kickstarter_eyes", value, sizeof(value))[0]) {
-    EngineCall("DebugSetKickstarterEyes", atoi(value) ? "true" : "false");
-  }
-  char hue[32], sat[32], en[8];
-  LineValue(resp, "set.custom_hue", hue, sizeof(hue));
-  LineValue(resp, "set.custom_saturation", sat, sizeof(sat));
-  LineValue(resp, "set.custom_enabled", en, sizeof(en));
-  if (hue[0] && sat[0] && en[0]) {
-    char args[96];
-    snprintf(args, sizeof(args), "%s %s %s", hue, sat, atoi(en) ? "true" : "false");
-    EngineCall("DebugSetCustomEyeColor", args);
-  }
+  fclose(file);
+  rename("/run/vector-panel/apply.tmp", "/run/vector-panel/apply");
+  EngineCall("DebugApplyPanelSettings", "");
 }
 
 int main(void) {
@@ -372,8 +332,8 @@ int main(void) {
     ReadState(&st);
     char body[4096];
     snprintf(body, sizeof(body),
-             "device=%s\npin_shown=%d\nmenu=%d\nscreen=%s\nunlocked=%d\nsession=%s\naccepted_code=%s\nunlock_result=%s\n",
-             device, st.pin_shown, st.menu, st.screen, unlocked, session, accepted, "none");
+             "device=%s\npin=%s\npin_shown=%d\nmenu=%d\nscreen=%s\nunlocked=%d\nsession=%s\naccepted_code=%s\nunlock_result=%s\n",
+             device, st.pin_shown ? st.pin : "", st.pin_shown, st.menu, st.screen, unlocked, session, accepted, "none");
     AppendSettings(body, sizeof(body));
 
     char url[320];
@@ -385,15 +345,17 @@ int main(void) {
       LineValue(resp.data, "command_id", command, sizeof(command));
       if (code[0] && st.menu && st.pin_shown) {
         if (st.pin[0] && !strcmp(code, st.pin)) {
-          unsigned char raw[8];
-          int fd = open("/dev/urandom", O_RDONLY);
-          if (fd >= 0) {
-            read(fd, raw, sizeof(raw));
-            close(fd);
+          if (!session[0]) {
+            unsigned char raw[8];
+            int fd = open("/dev/urandom", O_RDONLY);
+            if (fd >= 0) {
+              read(fd, raw, sizeof(raw));
+              close(fd);
+            }
+            snprintf(session, sizeof(session), "%02x%02x%02x%02x%02x%02x%02x%02x",
+                     raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7]);
+            WriteFile(SESSION_PATH, session);
           }
-          snprintf(session, sizeof(session), "%02x%02x%02x%02x%02x%02x%02x%02x",
-                   raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7]);
-          WriteFile(SESSION_PATH, session);
           unlocked = 1;
           snprintf(accepted, sizeof(accepted), "%s", code);
           fprintf(stderr, "panel unlocked\n");

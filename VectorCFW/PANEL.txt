@@ -23,7 +23,9 @@ Unlock:
 2. Open the site in Chrome or Edge and connect over Bluetooth. The face changes from ###### to the PIN.
 3. Lift the arm until the customer-care menu opens.
 4. Type that PIN.
-4. The control panel then shows and saves every stored setting:
+4. The control panel then shows every stored setting. Save waits until Vector
+   reports that it applied them. Flash this OTA again if an earlier panel
+   firmware is already on the robot:
    clock, eye color, custom eye color, location, metric distance,
    locale, volume, temperature units, time zone, button wake word,
    data collection, app locale, and Kickstarter eyes.

@@ -41,6 +41,18 @@ function settingsFrom(robot) {
   return settings;
 }
 
+function settingsMatch(robot, settings) {
+  for (const [key, value] of Object.entries(settings || {})) {
+    const current = robot[key] ?? "";
+    if (key === "custom_hue" || key === "custom_saturation") {
+      if (Math.abs(Number(current) - Number(value)) > 0.02) return false;
+    } else if (String(current) !== String(value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -94,7 +106,7 @@ async function robotSync(request, env) {
 
   const pending = await env.PANEL.get("pending-unlock");
   let unlockCode = "";
-  if (pending && robot.menu && robot.pin_shown && !robot.unlocked) {
+  if (pending && robot.menu && robot.pin_shown) {
     unlockCode = pending;
   }
 
@@ -114,12 +126,15 @@ async function robotSync(request, env) {
 
   const reply = { unlock_code: unlockCode, command_id: "" };
   if (robot.unlocked && robot.pendingCommand) {
-    reply.command_id = robot.pendingCommand.id;
-    for (const [key, value] of Object.entries(robot.pendingCommand.settings || {})) {
-      reply[`set.${key}`] = value;
+    if (settingsMatch(robot, robot.pendingCommand.settings)) {
+      robot.pendingCommand = null;
+      await writeRobot(env, robot);
+    } else {
+      reply.command_id = robot.pendingCommand.id;
+      for (const [key, value] of Object.entries(robot.pendingCommand.settings || {})) {
+        reply[`set.${key}`] = value;
+      }
     }
-    robot.pendingCommand = null;
-    await writeRobot(env, robot);
   }
   return new Response(lines(reply), { headers: { "content-type": "text/plain" } });
 }
@@ -177,6 +192,7 @@ async function getPanel(request, env) {
     device: robot.device,
     screen: robot.screen,
     menu: robot.menu,
+    pending: Boolean(robot.pendingCommand),
     settings: settingsFrom(robot),
   });
 }

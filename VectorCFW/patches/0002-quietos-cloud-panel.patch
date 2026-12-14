@@ -140,7 +140,16 @@ diff -ruN old/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp ne
 diff -ruN old/engine/components/settingsCommManager.cpp new/engine/components/settingsCommManager.cpp
 --- a/engine/components/settingsCommManager.cpp	2026-12-14 19:30:23.026578288 +0000
 +++ b/engine/components/settingsCommManager.cpp	2026-12-14 19:30:23.026578288 +0000
-@@ -177,6 +177,75 @@
+@@ -27,4 +27,8 @@
+ #include "util/console/consoleInterface.h"
+ #include "util/logging/DAS.h"
+ 
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++
+ #include "clad/robotInterface/messageEngineToRobot.h"
+@@ -177,6 +181,152 @@
    }
    CONSOLE_FUNC(DebugToggleKickstarterEyes, kConsoleGroupUserEntitlements);
  
@@ -212,6 +221,83 @@ diff -ruN old/engine/components/settingsCommManager.cpp new/engine/components/se
 +                                                              kUpdateUserEntitlementsJdoc);
 +  }
 +  CONSOLE_FUNC(DebugSetKickstarterEyes, kConsoleGroupUserEntitlements, bool enabled);
++
++  // Panel agent writes key=value lines here. Console argument parsing splits on
++  // spaces, so location and other free text cannot be passed as call arguments.
++  void DebugApplyPanelSettings(ConsoleFunctionContextRef context)
++  {
++    (void)context;
++    FILE* file = fopen("/run/vector-panel/apply", "r");
++    if (file == nullptr) {
++      return;
++    }
++    char line[256];
++    char hue[32] = {0};
++    char saturation[32] = {0};
++    char enabled[8] = {0};
++    while (fgets(line, sizeof(line), file) != nullptr) {
++      char* newline = strchr(line, '\n');
++      if (newline) *newline = 0;
++      char* eq = strchr(line, '=');
++      if (eq == nullptr || eq == line) continue;
++      *eq = 0;
++      const char* key = line;
++      const char* value = eq + 1;
++      if (!strcmp(key, "master_volume")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::master_volume, Json::Value(atoi(value)), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "eye_color")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::eye_color, Json::Value(atoi(value)), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "button_wakeword")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::button_wakeword, Json::Value(atoi(value)), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "clock_24_hour")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::clock_24_hour, Json::Value(atoi(value) != 0), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "dist_is_metric")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::dist_is_metric, Json::Value(atoi(value) != 0), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "temp_is_fahrenheit")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::temp_is_fahrenheit, Json::Value(atoi(value) != 0), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "locale")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::locale, Json::Value(value), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "time_zone")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::time_zone, Json::Value(value), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "default_location")) {
++        s_SettingsCommManager->HandleRobotSettingChangeRequest(
++            external_interface::RobotSetting::default_location, Json::Value(value), kUpdateSettingsJdoc);
++      } else if (!strcmp(key, "data_collection")) {
++        s_SettingsCommManager->HandleAccountSettingChangeRequest(
++            external_interface::AccountSetting::DATA_COLLECTION, Json::Value(atoi(value) != 0), kUpdateAccountSettingsJdoc);
++      } else if (!strcmp(key, "app_locale")) {
++        s_SettingsCommManager->HandleAccountSettingChangeRequest(
++            external_interface::AccountSetting::APP_LOCALE, Json::Value(value), kUpdateAccountSettingsJdoc);
++      } else if (!strcmp(key, "kickstarter_eyes")) {
++        s_SettingsCommManager->HandleUserEntitlementChangeRequest(
++            external_interface::UserEntitlement::KICKSTARTER_EYES, Json::Value(atoi(value) != 0), kUpdateUserEntitlementsJdoc);
++      } else if (!strcmp(key, "custom_hue")) {
++        snprintf(hue, sizeof(hue), "%s", value);
++      } else if (!strcmp(key, "custom_saturation")) {
++        snprintf(saturation, sizeof(saturation), "%s", value);
++      } else if (!strcmp(key, "custom_enabled")) {
++        snprintf(enabled, sizeof(enabled), "%s", value);
++      }
++    }
++    fclose(file);
++    if (hue[0] && saturation[0] && enabled[0]) {
++      Json::Value custom(Json::objectValue);
++      custom["hue"] = strtof(hue, nullptr);
++      custom["saturation"] = strtof(saturation, nullptr);
++      custom["enabled"] = atoi(enabled) != 0;
++      s_SettingsCommManager->HandleRobotSettingChangeRequest(
++          external_interface::RobotSetting::custom_eye_color, custom, kUpdateSettingsJdoc);
++    }
++  }
++  CONSOLE_FUNC(DebugApplyPanelSettings, kConsoleGroup);
 +
  #endif
  }

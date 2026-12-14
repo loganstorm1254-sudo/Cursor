@@ -93,8 +93,23 @@ form.addEventListener("submit", async (event) => {
     body: JSON.stringify(settings),
   });
   const body = await res.json();
-  saveStatus.textContent = body.ok ? "Vector has the new settings." : (body.error || "Save failed.");
-  if (body.ok) setTimeout(loadPanel, 2500);
+  if (!body.ok) {
+    saveStatus.textContent = body.error || "Save failed.";
+    return;
+  }
+  saveStatus.textContent = "Waiting for Vector to apply the settings…";
+  for (let i = 0; i < 12; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const panelRes = await fetch("/api/panel");
+    if (!panelRes.ok) continue;
+    const panelBody = await panelRes.json();
+    if (!panelBody.pending) {
+      showPanel(panelBody);
+      saveStatus.textContent = "Vector applied every setting.";
+      return;
+    }
+  }
+  saveStatus.textContent = "Vector has not applied the settings yet. Leave the panel open and save again.";
 });
 
 loadPanel();

@@ -9,10 +9,6 @@
     {
       "url": "http://ota.pvic.xyz/vic/latest/dev.ota",
       "name": "wireos-latest-dev.ota"
-    },
-    {
-      "url": "http://127.0.0.1:8000/static/firmware/quietos/quietos-latest.ota",
-      "name": "quietos-latest.ota"
     }
   ]
 }

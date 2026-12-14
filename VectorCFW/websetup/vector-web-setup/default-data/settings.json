@@ -3,6 +3,10 @@
     "prod": {
       "accountEndpoints": "https://accounts.api.anki.com",
       "apiKeys": "luyain9ep5phahP8aph8xa"
+    },
+    "quietos": {
+      "accountEndpoints": "https://accounts.api.anki.com",
+      "apiKeys": "luyain9ep5phahP8aph8xa"
     }
   }
 }

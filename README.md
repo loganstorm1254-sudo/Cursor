@@ -74,12 +74,25 @@ packaged for flashing OTAs.
 
 Project: [`VectorCFW/`](VectorCFW/) · Docs: [`VectorCFW/README.md`](VectorCFW/README.md)
 
+Windows Command Prompt (after cloning this repo):
+
+```bat
+cd VectorCFW
+join-ota.bat
+setup-websetup.bat --add-quietos-ota
+serve-websetup.bat
+```
+
+Then open Chrome at `http://localhost:8000/`. Full Windows steps: [`VectorCFW/WINDOWS.txt`](VectorCFW/WINDOWS.txt).
+
+Linux / macOS:
+
 ```bash
 cd VectorCFW
-./scripts/setup-websetup.sh      # DDL configure + ota-sync
-./scripts/build-ota.sh -v 898899 # Docker; writes out/quietos-*.ota
+./scripts/setup-websetup.sh
+./scripts/build-ota.sh -v 898899
 ./scripts/setup-websetup.sh --add-quietos-ota
-./scripts/serve-websetup.sh      # Chrome → http://localhost:8000/
+./scripts/serve-websetup.sh
 ```
 
 ## `bot3.py` — Nova on Discord (your own AI as a bot)

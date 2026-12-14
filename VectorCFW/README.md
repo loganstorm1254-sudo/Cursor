@@ -30,20 +30,49 @@ VectorCFW/
   scripts/bootstrap-victor.sh                       # clone + apply patch
   scripts/build-anki.sh                             # build /anki (needs Docker)
   scripts/build-ota.sh                              # full QuietOS .ota (needs Docker)
-  scripts/setup-websetup.sh                         # DDL vector-web-setup per guide
-  scripts/serve-websetup.sh                         # start local web setup
+  scripts/setup-websetup.sh                         # Linux/macOS DDL bootstrap
+  scripts/serve-websetup.sh                         # Linux/macOS local web setup
+  setup-websetup.bat                                # Windows Command Prompt bootstrap
+  serve-websetup.bat                                # Windows Command Prompt server
+  WINDOWS.txt                                       # copy-paste Windows steps
   websetup/                                         # vendored digital-dream-labs/vector-web-setup
   out/                                              # built OTAs land here
 ```
 
-## One-time: Vector Web Setup (DDL guide)
+## Windows Command Prompt
+
+Install [Node.js LTS](https://nodejs.org/) and [Git for Windows](https://git-scm.com/download/win), then open a **new** Command Prompt.
+
+Clone the repo first. `C:\Users\Logan` does not already contain `VectorCFW`.
+
+```bat
+cd /d C:\Users\Logan
+git clone https://github.com/loganstorm1254-sudo/Cursor.git
+cd Cursor
+git checkout cursor/vector-cfw-ignore-898-899-7b39
+cd VectorCFW
+join-ota.bat
+setup-websetup.bat --add-quietos-ota
+serve-websetup.bat
+```
+
+Then open Google Chrome at `http://localhost:8000/`.
+Choose the **quietos** stack, then `quietos-latest.ota`.
+
+Windows Command Prompt runs `.bat` files. Use the exact commands above.
+
+Put Vector on the charger. Double-tap the backpack button to pair. For recovery / custom OTA, hold the backpack button about 15 seconds.
+
+Chrome is required because Vector Web Setup uses Web Bluetooth.
+
+## Linux / macOS: Vector Web Setup (DDL guide)
 
 Same flow as https://github.com/digital-dream-labs/vector-web-setup
 
 ```bash
 cd VectorCFW
-./scripts/setup-websetup.sh          # npm install + configure + ota-sync
-./scripts/serve-websetup.sh          # http://localhost:8000/  (Chrome + BLE)
+./scripts/setup-websetup.sh
+./scripts/serve-websetup.sh
 ```
 
 Chrome is required (Web Bluetooth). Pair Vector, then pick an OTA from the UI.
@@ -95,7 +124,9 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
-It is gitignored (too large for GitHub). Rebuild anytime with the scripts above.
+The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
+`ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.
+Rebuild anytime with the scripts above.
 
 ## Unlock / base firmware
 

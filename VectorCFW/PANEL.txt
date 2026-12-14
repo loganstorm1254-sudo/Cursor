@@ -8,13 +8,15 @@ https://dash.cloudflare.com/claim-preview?claimToken=v9M430DhiuKU-4Kks-iZWDs76eV
 
 The live site is currently behind a Cloudflare human check, so Vector cannot check in until that check is turned off on the claimed account.
 
+OTA on GitHub:
+https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cloud-panel-7b39/VectorCFW/hosted/quietos-3.0.1.898899p.ota
+
 Flash:
 cd /d C:\Users\Logan\Cursor
+git checkout cursor/vector-cloud-panel-7b39
 git pull
 cd VectorCFW
-update-os 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key http://192.168.42.PC:8010/quietos-3.0.1.898899p.ota
-
-Replace 192.168.42.PC with this PC's IPv4 address.
+update-os 192.168.43.130 C:\Users\Logan\Downloads\ssh_root_key https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cloud-panel-7b39/VectorCFW/hosted/quietos-3.0.1.898899p.ota
 
 Unlock:
 1. Put Vector on the charger and double-click. Read the PIN on his face.

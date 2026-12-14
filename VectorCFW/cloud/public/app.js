@@ -26,10 +26,17 @@ function showPanel(data) {
 }
 
 async function loadPanel() {
-  const res = await fetch("/api/panel");
+  const res = await fetch("/api/panel", { cache: "no-store" });
   if (!res.ok) return false;
   showPanel(await res.json());
   return true;
+}
+
+async function startLocked() {
+  unlock.classList.remove("hidden");
+  panel.classList.add("hidden");
+  setPinReady(false);
+  await fetch("/api/lock", { method: "POST", cache: "no-store" });
 }
 
 bluetoothButton.addEventListener("click", async () => {
@@ -112,4 +119,4 @@ form.addEventListener("submit", async (event) => {
   saveStatus.textContent = "Vector has not applied the settings yet. Leave the panel open and save again.";
 });
 
-loadPanel();
+startLocked();

@@ -56,8 +56,13 @@ function settingsMatch(robot, settings) {
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json", ...headers },
+    headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
   });
+}
+
+function clearSessionCookie(url) {
+  const secure = url.protocol === "https:" ? "; Secure" : "";
+  return `vector_session=; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=0`;
 }
 
 function cookie(request, name) {
@@ -173,6 +178,13 @@ async function waitUnlock(url, env) {
   });
 }
 
+async function lockPanel(request, env) {
+  const url = new URL(request.url);
+  const session = cookie(request, "vector_session");
+  if (session) await env.PANEL.delete(`session:${session}`);
+  return json({ ok: true }, 200, { "set-cookie": clearSessionCookie(url) });
+}
+
 async function sessionRobot(request, env) {
   const session = cookie(request, "vector_session");
   if (!session) return null;
@@ -216,6 +228,7 @@ export default {
     if (url.pathname === "/api/robot/sync" && request.method === "POST") return robotSync(request, env);
     if (url.pathname === "/api/unlock" && request.method === "POST") return beginUnlock(request, env);
     if (url.pathname === "/api/unlock/wait" && request.method === "GET") return waitUnlock(url, env);
+    if (url.pathname === "/api/lock" && request.method === "POST") return lockPanel(request, env);
     if (url.pathname === "/api/panel" && request.method === "GET") return getPanel(request, env);
     if (url.pathname === "/api/settings" && request.method === "POST") return saveSettings(request, env);
     if (url.pathname.startsWith("/api/")) return json({ ok: false, error: "not found" }, 404);

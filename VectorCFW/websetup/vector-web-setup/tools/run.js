@@ -26,9 +26,15 @@ app.use(bodyParser.urlencoded({ extended: false }));
 app.use(cors());
 
 app.get("/", (req, res) => {
+  // The browser must call this same origin. Binding 0.0.0.0 is not a usable
+  // AJAX host on many Windows Chrome builds, which leaves the setup spinner up.
+  const browserHost =
+    !serverIp || serverIp === "0.0.0.0" || String(serverIp).startsWith("127")
+      ? "localhost"
+      : serverIp;
   res.render(path.join(__dirname, "../templates/main.ejs"), {
-    networkIp: networkIp,
-    serverIp: serverIp,
+    networkIp: networkIp || "127.0.0.1",
+    serverIp: browserHost,
     port: port,
   });
 });

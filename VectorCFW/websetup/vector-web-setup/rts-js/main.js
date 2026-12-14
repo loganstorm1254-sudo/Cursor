@@ -139,12 +139,6 @@ function configurePtrem() {
 
 //**************** OTA *******************
 function setupOTAFiles() {
-  if (_version != 2) {
-    toggleIcon("iconOta", true);
-    setPhase("containerAccount");
-    return;
-  }
-
   if (_stack === null) {
     return;
   }
@@ -157,7 +151,8 @@ function setupOTAFiles() {
 
     var localOtas = data.message;
 
-    var localUrlPrefix = `http://${_networkIp}:${_serverPort}/static/firmware/${_stack.name}/`;
+    var otaHost = _networkIp && _networkIp !== "undefined" ? _networkIp : window.location.hostname;
+    var localUrlPrefix = `http://${otaHost}:${_serverPort}/static/firmware/${_stack.name}/`;
     var otaUrls = [];
 
     localOtas.map((endpoint) => {
@@ -203,6 +198,11 @@ function setupOTAFiles() {
         doOta();
       });
     }
+  }).catch(function (err) {
+    console.log(err);
+    setPhase("containerOta");
+    $("#containerOtaSelection").addClass("vec-hidden");
+    $("#containerOtaNoImage").removeClass("vec-hidden");
   });
 }
 
@@ -216,7 +216,7 @@ function getOtasPresent(env) {
   return new Promise((resolve, reject) => {
     $.ajax({
       type: "POST",
-      url: `http://${_serverIp}:${_serverPort}/firmware`,
+      url: `/firmware`,
       data: {
         env: env,
       },
@@ -360,21 +360,23 @@ function handleDisconnected() {
 }
 
 function doOta() {
-  if (_version == 2) {
-    rtsHandler.doOtaStart(getOtaUrl()).then(
-      function (msg) {
-        console.log("ota success");
-      },
-      function (msg) {
-        console.log(msg);
-        $("#otaErrorLabel").removeClass("vec-hidden");
-        $("#btnTryAgain").removeClass("vec-hidden");
-      }
-    );
-  } else {
-    toggleIcon("iconOta", true);
-    setPhase("containerAccount");
+  if (!rtsHandler || typeof rtsHandler.doOtaStart !== "function") {
+    $("#otaErrorLabel").removeClass("vec-hidden");
+    $("#btnTryAgain").removeClass("vec-hidden");
+    return;
   }
+
+  toggleIcon("iconOta", true);
+  rtsHandler.doOtaStart(getOtaUrl()).then(
+    function (msg) {
+      console.log("ota success");
+    },
+    function (msg) {
+      console.log(msg);
+      $("#otaErrorLabel").removeClass("vec-hidden");
+      $("#btnTryAgain").removeClass("vec-hidden");
+    }
+  );
 }
 
 function setView(mode, animate) {

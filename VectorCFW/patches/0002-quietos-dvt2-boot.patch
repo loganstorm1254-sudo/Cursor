@@ -1,0 +1,55 @@
+diff --git a/animProcess/src/bootAnim/bootAnim.cpp b/animProcess/src/bootAnim/bootAnim.cpp
+index d1cc090b..147ffa6b 100644
+--- a/animProcess/src/bootAnim/bootAnim.cpp
++++ b/animProcess/src/bootAnim/bootAnim.cpp
+@@ -15,6 +15,7 @@
+ #include "core/lcd.h"
+ 
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <fcntl.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
+@@ -37,6 +38,8 @@ namespace {
+   static const char* _animPathSantek = "/anki/data/assets/cozmo_resources/config/engine/animations/boot_anim.raw";
+   static const char* _animPathMidas = "/anki/data/assets/cozmo_resources/config/engine/animations/boot_anim_20.raw";
+   static const char* _animPathCustom = "/persist/boot_anim.raw";
++  static const char* _staticPathSantek = "/anki/data/assets/cozmo_resources/config/engine/animations/boot_static.raw";
++  static const char* _staticPathMidas = "/anki/data/assets/cozmo_resources/config/engine/animations/boot_static_20.raw";
+   bool gShutdown = false;
+ }
+ 
+@@ -86,6 +89,33 @@ int main(int argc, char** argv)
+     return rc;
+   }
+ 
++  // Static boot screen: the robot photo above DVT2 VICTOR.
++  // Hold it briefly, then the Windows boot animation takes over.
++  {
++    const char* static_path = use_santek_sizes() ? _staticPathSantek : _staticPathMidas;
++    const size_t static_bytes = use_santek_sizes() ? NUM_BYTES_PER_FRAME_SANTEK : NUM_BYTES_PER_FRAME_MIDAS;
++    int static_fd = open(static_path, O_RDONLY, 0644);
++    if (static_fd >= 0)
++    {
++      uint8_t* frame = (uint8_t*)malloc(static_bytes);
++      if (frame != nullptr && read(static_fd, frame, static_bytes) == (ssize_t)static_bytes)
++      {
++        animate(frame);
++        for (int i = 0; i < 30 && !gShutdown; ++i)
++        {
++          usleep(100000);
++        }
++      }
++      free(frame);
++      close(static_fd);
++    }
++    if (gShutdown)
++    {
++      lcd_shutdown();
++      return 0;
++    }
++  }
++
+   // Open animation file for reading
+   const char *anim_path = use_santek_sizes() ? _animPathSantek : _animPathMidas;
+   const char *true_anim_path = custom_exists() ? _animPathCustom : anim_path;

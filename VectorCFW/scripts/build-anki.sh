@@ -46,3 +46,16 @@ else
 fi
 
 echo "==> /anki build finished under $VICTOR/_build (or project output dirs)"
+
+# CMake only recopies assets it already knew about. Keep the static boot frames
+# beside the boot animation in the built and staged /anki trees.
+ANIM_REL="data/assets/cozmo_resources/config/engine/animations"
+for DEST in \
+  "$VICTOR/_build/vicos/Release/$ANIM_REL" \
+  "$VICTOR/_build/staging/Release/anki/$ANIM_REL"
+do
+  if [[ -d "$DEST" ]]; then
+    cp -f "$ROOT/boot/boot_static.raw" "$DEST/boot_static.raw"
+    cp -f "$ROOT/boot/boot_static_20.raw" "$DEST/boot_static_20.raw"
+  fi
+done

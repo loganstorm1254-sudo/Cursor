@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_IP = "192.168.0.103";
 const DEFAULT_KEY = path.join(os.homedir(), "Downloads", "ssh_root_key");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
-const OTA_SIZE = 192901120;
+const OTA_SIZE = 193054720;
 const PORT = 8010;
 
 function otaReady(filePath) {

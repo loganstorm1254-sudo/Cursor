@@ -7,6 +7,7 @@ WORK="${QUIETOS_WORK:-$ROOT/.work}"
 VICTOR="$WORK/wire-os-victor"
 BASE_COMMIT="$(tr -d '[:space:]' < "$ROOT/patches/BASE_COMMIT.txt")"
 PATCH="$ROOT/patches/0001-quietos-ignore-fault-898-899.patch"
+BOOT_PATCH="$ROOT/patches/0002-quietos-dvt2-boot.patch"
 
 mkdir -p "$WORK"
 
@@ -31,6 +32,20 @@ git -C "$VICTOR" apply "$PATCH" || {
   grep -q 'ShouldIgnoreFaultCode' \
     "$VICTOR/robot/include/anki/cozmo/shared/factory/faultCodes.h"
 }
+
+echo "==> Applying QuietOS boot screen patch"
+git -C "$VICTOR" apply "$BOOT_PATCH" || {
+  echo "Boot patch already applied or fuzzy — verifying boot marker..."
+  grep -q 'boot_static.raw' \
+    "$VICTOR/animProcess/src/bootAnim/bootAnim.cpp"
+}
+
+echo "==> Installing the DVT2 boot screen and Windows boot animation"
+ANIM_DIR="$VICTOR/resources/config/engine/animations"
+cp -f "$ROOT/boot/boot_anim.raw" "$ANIM_DIR/boot_anim.raw"
+cp -f "$ROOT/boot/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw"
+cp -f "$ROOT/boot/boot_static.raw" "$ANIM_DIR/boot_static.raw"
+cp -f "$ROOT/boot/boot_static_20.raw" "$ANIM_DIR/boot_static_20.raw"
 
 echo "==> QuietOS victor ready at $VICTOR"
 echo "    Next: ./scripts/build-anki.sh   or   ./scripts/build-ota.sh -v <n>"

@@ -50,6 +50,18 @@ No server setup: every phone connects to several public MQTT brokers **at the sa
 
 Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](releases/Walkie.apk)
 
+## One Home — launcher prototype (Android, Galaxy S23 Ultra)
+
+A Nothing OS–style home screen you can install beside One UI Home. Frosted widgets, circular dock icons, a Search bar, swipe up for apps, and a quick panel. Set it as the Home app to use it from the Home button.
+
+Project: [`OneHome/`](OneHome/) · Ready APK: [`releases/OneHome.apk`](releases/OneHome.apk)
+
+### Quick start
+
+1. Install `releases/OneHome.apk`.
+2. Open **One Home** and tap **Set as Home**.
+3. Swipe up for apps, tap Search, swipe down for the quick panel, long-press the widget page to edit.
+
 ### Quick start
 
 1. Install `releases/Walkie.apk` on every phone (2, 3, 10 — as many as you want).

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#FF111114</color>
+    <color name="ink_dim">#FF5C5C64</color>
+    <color name="ink_faint">#FF8A8A92</color>
+    <color name="paper">#F2FFFFFF</color>
+    <color name="frost">#B8FFFFFF</color>
+    <color name="frost_strong">#E6FFFFFF</color>
+    <color name="scrim">#00000000</color>
+    <color name="panel">#F4F3F1F4</color>
+    <color name="panel_soft">#66FFFFFF</color>
+    <color name="field">#F2FFFFFF</color>
+    <color name="field_text">#FF111114</color>
+    <color name="field_hint">#FF6B6B73</color>
+    <color name="accent">#FF1C1C1E</color>
+    <color name="torch">#FF7CBA3D</color>
+    <color name="shade">#F2141416</color>
+    <color name="shade_card">#FF1C1C1E</color>
+    <color name="shade_ink">#FFF4F4F5</color>
+    <color name="shade_dim">#FFB0B0B6</color>
+    <color name="ic_launcher_background">#FF111114</color>
+    <color name="fallback_top">#FFD7E7C8</color>
+    <color name="fallback_bottom">#FFC9B7E6</color>
+</resources>

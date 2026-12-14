@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">One Home</string>
+    <string name="swipe_hint">Swipe up for apps</string>
+    <string name="search_apps">Search</string>
+    <string name="finder_hint">Search</string>
+    <string name="suggested">Suggested</string>
+    <string name="edit_title">Home screen</string>
+    <string name="edit_done">Done</string>
+    <string name="edit_add_page">Add page</string>
+    <string name="set_default">Set as Home</string>
+    <string name="default_banner">One Home is installed. Set it as the Home app to use it from the Home button.</string>
+    <string name="open_app">Open</string>
+    <string name="app_info">App info</string>
+    <string name="remove_home">Remove from Home</string>
+    <string name="add_home">Add to Home</string>
+    <string name="folder_default">Folder</string>
+    <string name="no_results">No matches</string>
+</resources>

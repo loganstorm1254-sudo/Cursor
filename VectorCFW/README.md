@@ -49,15 +49,10 @@ VectorCFW/
 If the robot already has SSH and you have the root key, flash QuietOS over the network:
 
 ```bat
-flash-ssh.bat
+update-os 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
 ```
 
-That serves the OTA from this PC and runs:
-
-```bat
-update-os http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
-```
-
+That one command serves the OTA and runs `update-os` on the robot.
 The window shows the normal `update-os` output, including the percent line.
 
 Linux:

@@ -32,12 +32,12 @@ Full first-time path:
 
 SSH flash (skip the web spinner):
 
-  cd /d C:\Users\Logan\Cursor\VectorCFW
-  git -C .. pull
-  flash-ssh.bat
+  cd /d C:\Users\Logan\Cursor
+  git pull
+  cd VectorCFW
+  update-os 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
 
-flash-ssh.bat serves the OTA from this PC and runs:
-  update-os http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
+That one command serves the OTA and runs update-os on the robot.
 The window shows the normal update-os output, including the percent.
 Keep Vector on the charger and leave that window open.
 

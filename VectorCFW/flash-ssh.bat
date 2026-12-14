@@ -16,21 +16,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "out\quietos-3.0.1.898899d.ota" (
-  echo Joining QuietOS OTA parts...
-  call "%~dp0join-ota.bat" nopause
-  if errorlevel 1 (
-    echo Join failed.
-    pause
-    exit /b 1
-  )
-)
-
 set "ROBOT_IP=192.168.0.103"
 if not "%~1"=="" set "ROBOT_IP=%~1"
 
-echo Flashing QuietOS over SSH to %ROBOT_IP%
-echo Root key is taken from %%USERPROFILE%%\Downloads
+echo Flashing QuietOS with update-os
+echo Robot: %ROBOT_IP%
+echo Root key: %%USERPROFILE%%\Downloads
 echo Keep Vector on the charger.
 echo.
 

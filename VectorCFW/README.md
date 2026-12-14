@@ -50,10 +50,15 @@ flash-ssh.bat
 
 `flash-ssh.bat` uses robot IP `192.168.0.103` and looks for the root key in
 `%USERPROFILE%\Downloads` (`ssh_root_key`, `id_rsa`, or `id_rsa_Vector-*`).
-The script copies the OTA onto the robot over SSH, then runs `update-os`
-against a local URL on Vector. A growing line of dots means `update-os` is
-waiting for the download; the current script stops that wait by putting the
-file on the robot first.
+It SSHs in and runs only:
+
+```text
+update-os https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota
+```
+
+WireOS `update-os` downloads that URL with `curl -L`. A percent means the
+download started. Dots that never turn into a percent mean Vector cannot
+reach GitHub.
 
 Linux:
 

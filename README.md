@@ -81,7 +81,7 @@ cd VectorCFW
 flash-ssh.bat
 ```
 
-`flash-ssh.bat` installs QuietOS over SSH to `192.168.0.103` using the root key in Downloads.
+`flash-ssh.bat` SSHs to `192.168.0.103` and runs `update-os` against the QuietOS OTA hosted on GitHub.
 Web setup fallback:
 
 ```bat

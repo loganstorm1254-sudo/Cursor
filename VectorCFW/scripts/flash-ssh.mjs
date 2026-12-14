@@ -118,6 +118,7 @@ function serveOta(otaPath) {
 function sshArgs(keyPath, ip, remote) {
   const knownHosts = isWin() ? "NUL" : "/dev/null";
   return [
+    "-tt",
     "-i",
     keyPath,
     "-o",
@@ -156,25 +157,15 @@ async function main() {
   console.log("");
 
   try {
-    const result = await new Promise((resolve, reject) => {
+    const status = await new Promise((resolve, reject) => {
       const child = spawn("ssh", sshArgs(keyPath, ip, remote), {
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      let out = "";
-      child.stdout.on("data", (chunk) => {
-        out += chunk.toString();
-        process.stdout.write(chunk);
-      });
-      child.stderr.on("data", (chunk) => {
-        out += chunk.toString();
-        process.stderr.write(chunk);
+        stdio: "inherit",
       });
       child.on("error", reject);
-      child.on("close", (status) => resolve({ status: status ?? 1, out }));
+      child.on("close", (code) => resolve(code ?? 1));
     });
-
-    if (!/Rebooting/i.test(result.out)) {
-      throw new Error("update-os did not finish.");
+    if (status !== 0) {
+      process.exitCode = status;
     }
   } finally {
     server.close();

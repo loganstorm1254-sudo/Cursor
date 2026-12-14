@@ -58,6 +58,8 @@ That serves the OTA from this PC and runs:
 update-os http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
 ```
 
+The window shows the normal `update-os` output, including the percent line.
+
 Linux:
 
 ```bash

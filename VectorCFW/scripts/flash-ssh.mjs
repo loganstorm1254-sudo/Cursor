@@ -290,7 +290,19 @@ function serveOta(otaPath) {
 }
 
 function robotCanFetch(keyPath, ip, url) {
-  const cmd = `curl -fsS -L --max-time 25 --range 0-11 '${url}'`;
+  // update-os opens the URL with Python urllib, so the check uses that same downloader.
+  const cmd = [
+    "if command -v python >/dev/null 2>&1; then PY=python; elif command -v python3 >/dev/null 2>&1; then PY=python3; else echo NO_PYTHON; exit 1; fi",
+    "$PY - <<'PY'",
+    "import sys",
+    "try:",
+    "    from urllib.request import urlopen",
+    "except ImportError:",
+    "    from urllib2 import urlopen",
+    `data = urlopen(${JSON.stringify(url)}, timeout=20).read(12)`,
+    "sys.stdout.write(data if isinstance(data, str) else data.decode('latin1'))",
+    "PY",
+  ].join("\n");
   const result = runSsh(keyPath, ip, cmd);
   const text = `${result.stdout || ""}${result.stderr || ""}`;
   if (result.status !== 0) {
@@ -364,13 +376,9 @@ async function main() {
     );
   }
 
-  console.log("==> Checking whether Vector can download the GitHub OTA");
-  if (robotCanFetch(keyPath, ip, GITHUB_OTA_URL)) {
-    await runUpdateOs(keyPath, ip, GITHUB_OTA_URL);
-    return;
-  }
-
-  console.log("Vector could not download the HTTPS GitHub URL. Serving the same file over HTTP from this PC.");
+  // Vector curl can reach GitHub, but update-os uses Python urllib and fails
+  // GitHub certificate verification. Serve the GitHub file over HTTP instead.
+  console.log("Serving the GitHub OTA over HTTP, then running update-os.");
   const otaPath = ensureLocalOta();
   allowFirewall();
   const server = await serveOta(otaPath);

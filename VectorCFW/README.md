@@ -56,10 +56,9 @@ The OTA is hosted on GitHub at:
 https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota
 ```
 
-`flash-ssh.bat` SSHs in and runs `update-os`. Vector `/data` is full, so the
-OTA is downloaded during the install. The script tries the GitHub URL first.
-If Vector `curl` cannot fetch that HTTPS file, this PC serves the same GitHub
-download over HTTP and `update-os` uses that HTTP URL.
+`flash-ssh.bat` SSHs in and runs `update-os`. Vector `update-os` fails GitHub
+certificate verification, so this PC downloads the GitHub OTA and serves it
+over HTTP. `update-os` then uses `http://<pc-ip>:8010/quietos-3.0.1.898899d.ota`.
 
 A percent means the download started. Leave the window open until Vector reboots.
 

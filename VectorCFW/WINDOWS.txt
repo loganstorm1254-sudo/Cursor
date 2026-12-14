@@ -1,0 +1,55 @@
+QuietOS on Windows (Command Prompt)
+===================================
+
+Install Node.js LTS from https://nodejs.org/ and Git for Windows
+from https://git-scm.com/download/win. Open a NEW Command Prompt
+after installing Node.js.
+
+If serve-websetup.bat printed 'C:\Program' is not recognized, pull
+the latest scripts first:
+
+  cd /d C:\Users\Logan\Cursor
+  git pull
+  cd VectorCFW
+  setup-websetup.bat --add-quietos-ota
+  serve-websetup.bat
+
+If you already cloned the repo and ran join-ota.bat, localhost is
+still off until the server is started with the commands above.
+
+Leave that Command Prompt window open, then open Google Chrome at:
+  http://localhost:8000/
+
+Full first-time path:
+
+  cd /d C:\Users\Logan
+  git clone https://github.com/loganstorm1254-sudo/Cursor.git
+  cd Cursor
+  git checkout cursor/vector-cfw-ignore-898-899-7b39
+  git pull
+  cd VectorCFW
+  START-QUIETOS.bat
+
+SSH flash (skip the web spinner):
+
+  cd /d C:\Users\Logan\Cursor
+  git pull
+  cd VectorCFW
+  update-os 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
+
+That one command serves the OTA and runs update-os on the robot.
+The window shows the normal update-os output, including the percent.
+Keep Vector on the charger and leave that window open.
+
+On the web setup page, choose the quietos stack.
+Pick quietos-latest.ota to install QuietOS.
+
+Put Vector on the charger.
+Double-tap the backpack button to pair.
+Triple-click the backpack button to turn speaker sound off or on.
+A small sound-off icon stays on the right of the face while the speaker is off.
+Hold the backpack button about 15 seconds for recovery / custom OTA.
+Holding the backpack button for 3 seconds still powers Vector off.
+
+Chrome is required because Vector Web Setup uses Web Bluetooth.
+The robot must already be unlocked (dev / OSKR) to install custom firmware.

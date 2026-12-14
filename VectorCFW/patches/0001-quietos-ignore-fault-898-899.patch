@@ -1,0 +1,545 @@
+diff --git a/animProcess/src/cozmoAnim/animProcessMessages.cpp b/animProcess/src/cozmoAnim/animProcessMessages.cpp
+index 875a5088..e69c229f 100644
+--- a/animProcess/src/cozmoAnim/animProcessMessages.cpp
++++ b/animProcess/src/cozmoAnim/animProcessMessages.cpp
+@@ -30,6 +30,8 @@
+ #include "cozmoAnim/micData/micDataSystem.h"
+ #include "cozmoAnim/showAudioStreamStateManager.h"
+ #include "audioEngine/multiplexer/audioMultiplexer.h"
++#include "clad/audio/audioMessage.h"
++#include "clad/audio/audioStateTypes.h"
+ 
+ #include "coretech/common/engine/utils/timer.h"
+ #include "coretech/common/engine/utils/data/dataPlatform.h"
+@@ -78,6 +80,29 @@ namespace {
+   Anki::Vector::Anim::AnimationStreamer*            _animStreamer = nullptr;
+   Anki::Vector::Anim::StreamingAnimationModifier*   _streamingAnimationModifier = nullptr;
+   Anki::Vector::Audio::EngineRobotAudioInput* _engAudioInput = nullptr;
++
++  // QuietOS speaker toggle. The mic mute path is separate.
++  bool _speakerSoundOff = false;
++  Anki::AudioMetaData::GameState::GenericState _volumeBeforeSoundOff =
++      static_cast<Anki::AudioMetaData::GameState::GenericState>(
++          static_cast<uint32_t>(Anki::AudioMetaData::GameState::Robot_Vic_Volume::Medium));
++  Anki::AudioMetaData::GameState::GenericState _currentVolumeState = _volumeBeforeSoundOff;
++
++  Anki::AudioMetaData::GameState::GenericState VolumeState(Anki::AudioMetaData::GameState::Robot_Vic_Volume volume)
++  {
++    return static_cast<Anki::AudioMetaData::GameState::GenericState>(static_cast<uint32_t>(volume));
++  }
++
++  void ApplySpeakerVolume(Anki::AudioMetaData::GameState::GenericState state)
++  {
++    if (_engAudioInput == nullptr) {
++      return;
++    }
++    Anki::AudioEngine::Multiplexer::PostAudioGameState msg;
++    msg.stateGroup = Anki::AudioMetaData::GameState::StateGroupType::Robot_Vic_Volume;
++    msg.stateValue = state;
++    _engAudioInput->HandleMessage(msg);
++  }
+   Anki::Vector::Audio::ProceduralAudioClient* _proceduralAudioClient = nullptr;
+   const Anki::Vector::Anim::AnimContext*      _context = nullptr;
+ 
+@@ -357,6 +382,23 @@ void Process_stopAllAudioEvents(const Anki::AudioEngine::Multiplexer::StopAllAud
+ 
+ void Process_postAudioGameState(const Anki::AudioEngine::Multiplexer::PostAudioGameState& msg)
+ {
++  using AudioMetaData::GameState::Robot_Vic_Volume;
++  using AudioMetaData::GameState::StateGroupType;
++  if (msg.stateGroup == StateGroupType::Robot_Vic_Volume) {
++    const auto mute = VolumeState(Robot_Vic_Volume::Mute);
++    const auto invalid = VolumeState(Robot_Vic_Volume::Invalid);
++    if ((msg.stateValue != mute) && (msg.stateValue != invalid)) {
++      _currentVolumeState = msg.stateValue;
++      _volumeBeforeSoundOff = msg.stateValue;
++    }
++    // A later volume change from settings stays remembered, and the speaker stays off.
++    if (_speakerSoundOff && (msg.stateValue != mute)) {
++      auto muted = msg;
++      muted.stateValue = mute;
++      _engAudioInput->HandleMessage(muted);
++      return;
++    }
++  }
+   _engAudioInput->HandleMessage(msg);
+ }
+ 
+@@ -1071,5 +1113,28 @@ bool AnimProcessMessages::SendAnimToEngine(const RobotInterface::RobotToEngine &
+   return result;
+ }
+ 
++void AnimProcessMessages::ToggleSpeakerSound()
++{
++  using AudioMetaData::GameState::Robot_Vic_Volume;
++  if (_speakerSoundOff) {
++    _speakerSoundOff = false;
++    ApplySpeakerVolume(_volumeBeforeSoundOff);
++    LOG_INFO("AnimProcessMessages.ToggleSpeakerSound", "Speaker sound on");
++  } else {
++    if ((_currentVolumeState != VolumeState(Robot_Vic_Volume::Mute)) &&
++        (_currentVolumeState != VolumeState(Robot_Vic_Volume::Invalid))) {
++      _volumeBeforeSoundOff = _currentVolumeState;
++    }
++    _speakerSoundOff = true;
++    ApplySpeakerVolume(VolumeState(Robot_Vic_Volume::Mute));
++    LOG_INFO("AnimProcessMessages.ToggleSpeakerSound", "Speaker sound off");
++  }
++}
++
++bool AnimProcessMessages::IsSpeakerSoundOff()
++{
++  return _speakerSoundOff;
++}
++
+ } // namespace Vector
+ } // namespace Anki
+diff --git a/animProcess/src/cozmoAnim/animProcessMessages.h b/animProcess/src/cozmoAnim/animProcessMessages.h
+index 07f22371..0a752ea4 100644
+--- a/animProcess/src/cozmoAnim/animProcessMessages.h
++++ b/animProcess/src/cozmoAnim/animProcessMessages.h
+@@ -63,6 +63,10 @@ public:
+   // Dispatch message from robot
+   static void ProcessMessageFromRobot(const RobotInterface::RobotToEngine& msg);
+ 
++  // QuietOS: triple-click turns the speaker off, then back on.
++  static void ToggleSpeakerSound();
++  static bool IsSpeakerSoundOff();
++
+ #ifdef STANDALONE_SIM
+   // Used to slave the anim clock to sim-time
+   static uint32_t GetLastRobotStateTimestamp_ms();
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
+index 471d0a74..8d3c8e15 100755
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
+@@ -20,6 +20,9 @@
+ #include "util/cpuProfiler/cpuProfiler.h"
+ #include "util/threading/threadPriority.h"
+ #include "cozmoAnim/execCommand/exec_command.h"
++#include "coretech/common/engine/colorRGBA.h"
++#include "coretech/common/shared/math/rect.h"
++#include "anki/cozmo/shared/cozmoConfig.h"
+ 
+ #define LOG_CHANNEL "FaceDisplay"
+ 
+@@ -63,6 +66,7 @@ FaceDisplay::FaceDisplay()
+ : _stopDrawFace(false)
+ , _readyFace(false)
+ , _stopBootAnim(false)
++, _showSoundOffIcon(false)
+ {
+   // Don't try to stop the boot anim in sim
+   // or if we are not supposed to manunually stop it
+@@ -144,6 +148,40 @@ void FaceDisplay::DrawToFace(const Vision::ImageRGB565& img)
+   DrawToFaceInternal(img);
+ }
+ 
++void FaceDisplay::SetShowSoundOffIcon(bool show)
++{
++  _showSoundOffIcon.store(show);
++}
++
++static void DrawSoundOffIcon(Vision::ImageRGB565& img)
++{
++  // Small speaker-off badge on the right edge of the 184x96 face.
++  const ColorRGBA badge(0.08f, 0.08f, 0.08f);
++  const ColorRGBA speaker(1.f, 1.f, 1.f);
++  const ColorRGBA slash(1.f, 0.15f, 0.15f);
++  const s32 left = FACE_DISPLAY_WIDTH - 16;
++  const s32 top = (FACE_DISPLAY_HEIGHT / 2) - 8;
++
++  img.DrawFilledRect(Rectangle<s32>(left, top, 14, 16), badge);
++  img.DrawFilledRect(Rectangle<s32>(left + 2, top + 6, 3, 4), speaker);
++  img.DrawLine(Point2f(static_cast<f32>(left + 5), static_cast<f32>(top + 6)),
++               Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 3)),
++               speaker,
++               1);
++  img.DrawLine(Point2f(static_cast<f32>(left + 5), static_cast<f32>(top + 9)),
++               Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 12)),
++               speaker,
++               1);
++  img.DrawLine(Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 3)),
++               Point2f(static_cast<f32>(left + 9), static_cast<f32>(top + 12)),
++               speaker,
++               1);
++  img.DrawLine(Point2f(static_cast<f32>(left + 2), static_cast<f32>(top + 13)),
++               Point2f(static_cast<f32>(left + 12), static_cast<f32>(top + 2)),
++               slash,
++               2);
++}
++
+ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
+ {
+   // Don't update images and pointers while the boot animation is still playing
+@@ -156,6 +194,9 @@ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
+     std::lock_guard<std::mutex> lock(_faceDrawMutex);
+     UpdateNextImgPtr();
+     img.CopyTo(*_faceDrawNextImg);
++    if (_showSoundOffIcon.load()) {
++      DrawSoundOffIcon(*_faceDrawNextImg);
++    }
+   }
+ 
+   // Notify the face-drawing thread that there is a face to draw
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
+index 5a6ae189..83c4e59d 100755
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
+@@ -46,6 +46,9 @@ public:
+ 
+   void SetFaceBrightness(LCDBrightness level);
+ 
++  // QuietOS: small sound-off badge on the right side of the face while the speaker is off
++  void SetShowSoundOffIcon(bool show);
++
+   // Stops the boot animation process if it is running
+   void StopBootAnim();
+   
+@@ -73,6 +76,7 @@ private:
+   // Whether or not the boot animation process has been stopped
+   // Atomic because it is checked by the face drawing thread
+   std::atomic<bool> _stopBootAnim;
++  std::atomic<bool> _showSoundOffIcon;
+   
+   void DrawFaceLoop();
+   void UpdateNextImgPtr();
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
+index 7ea15b82..36180e2f 100644
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
+@@ -66,9 +66,9 @@
+ #endif
+ 
+ // CHANGE THIS TO BE YOUR PROJECT'S STUFF
+-const std::string OSProject = "WireOS";
+-const std::string Creator = "By Wire/kercre123";
+-const std::string CreatorWebsite = "kerigan.dev";
++const std::string OSProject = "QuietOS";
++const std::string Creator = "By Logan / QuietOS";
++const std::string CreatorWebsite = "github.com/loganstorm1254-sudo/Cursor";
+ 
+ // Log options
+ #define LOG_CHANNEL    "FaceInfoScreenManager"
+@@ -933,11 +933,12 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+                                                 bool& buttonPressedEvent,
+                                                 bool& buttonReleasedEvent,
+                                                 bool& singlePressDetected, 
+-                                                bool& doublePressDetected)
++                                                bool& doublePressDetected,
++                                                bool& triplePressDetected)
+ {
+   static u32  lastPressTime_ms   = 0;
+-  static bool singlePressPending = false;
+-  static bool doublePressPending = false;
++  static u32  lastReleaseTime_ms = 0;
++  static int  clickCount         = 0;
+   static bool buttonWasPressed   = false;
+ 
+   // Whether or not the shutdown message was already sent
+@@ -948,34 +949,35 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+   buttonWasPressed = buttonPressed;
+   singlePressDetected = false;
+   doublePressDetected = false;
++  triplePressDetected = false;
+ 
+-  // The maximum amount of time allowed between button releases
+-  // to register as a double press
+-  static const u32 kDoublePressWindow_ms   = 700;
++  // Time allowed between backpack clicks for a double or triple click.
++  static const u32 kClickWindow_ms = 550;
+ 
+-  const u32  curTime_ms         = BaseStationTimer::getInstance()->GetCurrentTimeStamp();
+-  const bool mightBeDoublePress = (lastPressTime_ms > 0) && (curTime_ms - lastPressTime_ms < kDoublePressWindow_ms);
++  const u32  curTime_ms = BaseStationTimer::getInstance()->GetCurrentTimeStamp();
+ 
+   if (buttonPressedEvent) {
+-    if (mightBeDoublePress) {
+-      lastPressTime_ms = 0;
+-      doublePressPending = true;
+-    } else {
+-      lastPressTime_ms = curTime_ms;
+-    }
+-    singlePressPending = false;
++    lastPressTime_ms = curTime_ms;
+   } else if (buttonReleasedEvent) {
+-    if (lastPressTime_ms > 0) {
+-      singlePressPending = true;
+-    } else if (doublePressPending) {
+-      doublePressPending = false;
+-      doublePressDetected = true;
++    const bool inWindow = (lastReleaseTime_ms > 0) &&
++                          ((curTime_ms - lastReleaseTime_ms) <= kClickWindow_ms);
++    clickCount = inWindow ? (clickCount + 1) : 1;
++    lastReleaseTime_ms = curTime_ms;
++    if (clickCount >= 3) {
++      triplePressDetected = true;
++      clickCount = 0;
++      lastReleaseTime_ms = 0;
+     }
+     shutdownSent = false;
+-  } else if (singlePressPending && !mightBeDoublePress) {
+-    lastPressTime_ms = 0;
+-    singlePressPending = false;
+-    singlePressDetected = true;
++  } else if ((clickCount > 0) && (lastReleaseTime_ms > 0) &&
++             ((curTime_ms - lastReleaseTime_ms) > kClickWindow_ms)) {
++    if (clickCount == 1) {
++      singlePressDetected = true;
++    } else if (clickCount == 2) {
++      doublePressDetected = true;
++    }
++    clickCount = 0;
++    lastReleaseTime_ms = 0;
+   }
+ 
+   // Check if button was held down long enough for shutdown animation to start
+@@ -987,10 +989,11 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+     LOG_INFO("FaceInfoScreenManager.CheckForButtonEvent.StartShutdownAnim", "");
+     RobotInterface::SendAnimToEngine(StartShutdownAnim());
+     lastPressTime_ms    = 0;
+-    singlePressPending  = false;
++    lastReleaseTime_ms  = 0;
++    clickCount          = 0;
+     singlePressDetected = false;
+-    doublePressPending  = false;
+     doublePressDetected = false;
++    triplePressDetected = false;
+     shutdownSent        = true;
+   }
+   
+@@ -1021,11 +1024,13 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+   bool buttonReleasedEvent;
+   bool singlePressDetected;
+   bool doublePressDetected;
++  bool triplePressDetected;
+   CheckForButtonEvent(buttonIsPressed, 
+                       buttonPressedEvent, 
+                       buttonReleasedEvent, 
+                       singlePressDetected, 
+-                      doublePressDetected);
++                      doublePressDetected,
++                      triplePressDetected);
+ 
+   const bool isOnCharger = static_cast<bool>(state.status & (uint32_t)RobotStatusFlag::IS_ON_CHARGER);
+ 
+@@ -1064,12 +1069,10 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+       UpdateConnectionFlow(std::move(connMsg), _animationStreamer, _context);
+     }
+   }
+-  else if(doublePressDetected &&
+-          !isOnCharger && // while user-facing instructions may say "pick up the robot and double press," it's really just off charger
+-          _engineLoaded &&
+-          CanEnterPairingFromScreen(currScreenName))
+-  {
+-    ToggleMute("DOUBLE_PRESS");
++  // QuietOS: triple-click the backpack button to turn speaker sound off or on.
++  if (triplePressDetected && _engineLoaded) {
++    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotTriplePress", "Toggling speaker sound");
++    AnimProcessMessages::ToggleSpeakerSound();
+   }
+ 
+   // Check for button press to go to next debug screen
+@@ -1205,6 +1208,7 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
+ void FaceInfoScreenManager::Update(const RobotState& state)
+ {
+   ProcessMenuNavigation(state);
++  FaceDisplay::getInstance()->SetShowSoundOffIcon(AnimProcessMessages::IsSpeakerSoundOff());
+ 
+   const auto currScreenName = GetCurrScreenName();
+ 
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
+index ce68ba84..5a37896b 100644
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
+@@ -149,7 +149,8 @@ private:
+                            bool& buttonPressedEvent,
+                            bool& buttonReleasedEvent,
+                            bool& singlePressDetected, 
+-                           bool& doublePressDetected);
++                           bool& doublePressDetected,
++                           bool& triplePressDetected);
+   
+   // Returns true if screenName is one of the screens that allow the user to enter pairing when
+   // double pressing the backpack and on the charger
+diff --git a/cloud/internal/robot/error.go b/cloud/internal/robot/error.go
+index 3a1a1393..a0b05b52 100644
+--- a/cloud/internal/robot/error.go
++++ b/cloud/internal/robot/error.go
+@@ -7,6 +7,11 @@ import (
+ 
+ // WriteFaceErrorCode writes the given numerical code to the robot's face with an error message
+ func WriteFaceErrorCode(code uint16) error {
++	// QuietOS: completely ignore body communication faults 898 & 899
++	if code == 898 || code == 899 {
++		fmt.Printf("WriteFaceErrorCode: QuietOS ignoring fault %d\n", code)
++		return nil
++	}
+ 	file, err := os.OpenFile("/run/fault_code", os.O_RDWR|os.O_APPEND, 0777)
+ 	if err != nil {
+ 		return err
+diff --git a/platform/config/bin/vic-on-exit b/platform/config/bin/vic-on-exit
+index d06f9fe9..4007137a 100755
+--- a/platform/config/bin/vic-on-exit
++++ b/platform/config/bin/vic-on-exit
+@@ -36,6 +36,11 @@ function exit_clean ()
+ function exit_error ()
+ {
+     if [ "${VIC_ONFAILURE_FAULTCODE}" != "0" ]; then
++        # QuietOS: never surface body faults 898 / 899 from systemd stop hooks
++        if [ "${VIC_ONFAILURE_FAULTCODE}" = "898" ] || [ "${VIC_ONFAILURE_FAULTCODE}" = "899" ]; then
++            echo "vic-on-exit: QuietOS ignoring fault ${VIC_ONFAILURE_FAULTCODE}"
++            return 0
++        fi
+         if [ ! -e /run/fault_code.pending ]; then
+             echo ${VIC_ONFAILURE_FAULTCODE} > /run/fault_code
+         fi
+diff --git a/platform/faultCodeDisplay/faultCodeDisplay.cpp b/platform/faultCodeDisplay/faultCodeDisplay.cpp
+index 52344d12..c94745e0 100644
+--- a/platform/faultCodeDisplay/faultCodeDisplay.cpp
++++ b/platform/faultCodeDisplay/faultCodeDisplay.cpp
+@@ -194,6 +194,12 @@ int main(int argc,char*argv[])
+   if(v==0||v>std::numeric_limits<uint16_t>::max()){ usage(stderr); return -1; }
+   uint16_t code=static_cast<uint16_t>(v);
+ 
++  // QuietOS: completely stop / ignore body communication faults 898 & 899
++  if (FaultCode::ShouldIgnoreFaultCode(code)) {
++    fprintf(stderr, "vic-faultCodeDisplay: QuietOS ignoring fault %u\n", code);
++    return 0;
++  }
++
+   lcd_init();
+ 
+   auto it=kFaultText.find(code);
+diff --git a/platform/switchboard/rescue/miniFaceDisplay.cpp b/platform/switchboard/rescue/miniFaceDisplay.cpp
+index e543fc6e..515d586c 100644
+--- a/platform/switchboard/rescue/miniFaceDisplay.cpp
++++ b/platform/switchboard/rescue/miniFaceDisplay.cpp
+@@ -44,6 +44,11 @@ extern "C" void core_common_on_exit(void)
+ 
+ void DrawFaultCode(uint16_t fault, bool willRestart)
+ {
++  // QuietOS: never paint 898 / 899 on the face during rescue pairing
++  if (FaultCode::ShouldIgnoreFaultCode(fault)) {
++    return;
++  }
++
+   // Image in which the fault code is drawn
+   static Vision::ImageRGB img(FACE_DISPLAY_HEIGHT, FACE_DISPLAY_WIDTH);
+ 
+diff --git a/robot/hal/src/hal.cpp b/robot/hal/src/hal.cpp
+index b84875b2..9d209e68 100644
+--- a/robot/hal/src/hal.cpp
++++ b/robot/hal/src/hal.cpp
+@@ -201,9 +201,12 @@ bool check_spine_readable(spine_ctx_t spine)
+ {
+   static u8 selectTimeoutCount = 0;
+   if (selectTimeoutCount >= SELECT_TIMEOUT_ATTEMPTS) {
+-    AnkiError("HAL.check_spine_readable.timeoutCountReached","");
+-    FaultCode::DisplayFaultCode(FaultCode::SPINE_SELECT_TIMEOUT);
+-    maxNumSelectTimeoutsReached_ = true;
++    // QuietOS: never raise 898 / never hard-stop spine I/O. Keep retrying
++    // so a transient body-board glitch does not brick the robot face.
++    AnkiWarn("HAL.check_spine_readable.timeoutCountReached.QuietOSIgnore",
++             "Ignoring SPINE_SELECT_TIMEOUT and resetting retry counter");
++    selectTimeoutCount = 0;
++    maxNumSelectTimeoutsReached_ = false;
+     return false;
+   }
+ 
+@@ -396,11 +399,19 @@ Result spine_wait_for_first_frame(spine_ctx_t spine, const int * shutdownSignal)
+     read_count++;
+   }
+ 
+-  // If we failed to initialize or we don't have valid syscon
+-  // display a fault code
++  // QuietOS: never raise 899 (NO_BODY). If the body board is missing or
++  // still in bootloader, fall back to stub body data and keep running so
++  // the face/services stay up instead of locking on the fault screen.
+   if(!initialized || !haveValidSyscon_)
+   {
+-    FaultCode::DisplayFaultCode(FaultCode::NO_BODY);
++    AnkiWarn("spine_wait_for_first_frame.QuietOSIgnoreNO_BODY",
++             "initialized=%d haveValidSyscon=%d — using stub body data",
++             (int)initialized, (int)haveValidSyscon_);
++    if (!initialized) {
++      haveValidSyscon_ = false;
++      bodyData_ = &BootBodyData_;
++      initialized = true;
++    }
+   }
+ 
+   return (initialized ? RESULT_OK : RESULT_FAIL_IO);
+diff --git a/robot/include/anki/cozmo/shared/factory/faultCodes.h b/robot/include/anki/cozmo/shared/factory/faultCodes.h
+index f7c4f284..cad69c82 100644
+--- a/robot/include/anki/cozmo/shared/factory/faultCodes.h
++++ b/robot/include/anki/cozmo/shared/factory/faultCodes.h
+@@ -114,11 +114,23 @@ enum : uint16_t {
+   COUNT = 1000
+ };
+ 
++// QuietOS: suppress body-spine faults that brick the face on transient
++// software bugs / flaky connectors (SPINE_SELECT_TIMEOUT=898, NO_BODY=899).
++static inline bool ShouldIgnoreFaultCode(uint16_t code)
++{
++  return code == SPINE_SELECT_TIMEOUT || code == NO_BODY;
++}
++
+ // Displays a fault code to the face
+ // Will queue fault codes until animation process is able to read
+ // from the fifo
+ static int DisplayFaultCode(uint16_t code)
+ {
++  if (ShouldIgnoreFaultCode(code)) {
++    printf("DisplayFaultCode: ignoring QuietOS-suppressed fault %u\n", code);
++    return 0;
++  }
++
+   printf("DisplayFaultCode: %u\n", code);
+   tracepoint(anki_ust, anki_fault_code, code);
+   int fifo = open(FaultCode::kFaultCodeFifoName, O_WRONLY);
+diff --git a/robot/supervisor/src/cozmoBot.cpp b/robot/supervisor/src/cozmoBot.cpp
+index 381a1d24..7cd51db1 100755
+--- a/robot/supervisor/src/cozmoBot.cpp
++++ b/robot/supervisor/src/cozmoBot.cpp
+@@ -288,6 +288,9 @@ namespace Anki {
+           lowBattOnStart_ = false;
+         }
+ 
++        // QuietOS: a one-frame spine glitch can set the battery shutdown flag.
++        // Only power off if that flag, or a real low-battery start, is still true
++        // when the delay expires.
+         if (HAL::IsShutdownImminent() || lowBattOnStart_) {
+           if (shutdownTime_ms == 0) {
+             AnkiInfo("CozmoBot.CheckForCriticalBattery.PrepForShutdown", "");
+@@ -298,6 +301,11 @@ namespace Anki {
+             AnkiInfo("CozmoBot.CheckForCriticalBattery.HALShutdown","");
+             HAL::Shutdown();
+           }
++        } else if (shutdownTime_ms > 0) {
++          AnkiInfo("CozmoBot.CheckForCriticalBattery.QuietOSCancelGlitch",
++                   "Battery shutdown flag cleared before the delay expired");
++          shutdownTime_ms = 0;
++          shutdownInProgress_ = false;
+         } else if (shutdownTime_ms > 0 && now_ms > shutdownTime_ms) {
+           // "Imminent" shutdown aborted because placed back on charger
+           // Reboot instead of shutting down so the robot doesn't stay
+@@ -445,12 +453,12 @@ namespace Anki {
+             } else {
+               const TimeStamp_t timeDif_ms = HAL::GetTimeStamp() - syncReceivedTime_ms;
+               if (timeDif_ms > GYRO_NOT_CALIB_PREP_FOR_SHUTDOWN_MS) {
+-                // Send a shutdown message to anim/engine
+-                AnkiInfo("CozmoBot.CheckForGyroCalibShutdown.Shutdown", "Sending PrepForShutdown");
+-                SendPrepForShutdown(ShutdownReason::SHUTDOWN_GYRO_NOT_CALIBRATING);
+-
+-                state = SHUTDOWN;
+-                shutdownInProgress_ = true;
++                // QuietOS: do not power off when gyro calibration stalls.
++                // A dropped spine link can stop IMU samples and look like a
++                // failed calibration about a minute after boot.
++                AnkiWarn("CozmoBot.CheckForGyroCalibShutdown.QuietOSIgnore",
++                         "Gyro calibration is still incomplete; keeping the robot on");
++                state = NONE;
+               }
+             }
+             break;

@@ -1,0 +1,14 @@
+{
+  "prod": [
+    {
+      "url": "https://github.com/GooeyChickenman/victor/raw/master/firmware/prod/1.6.0.3331.ota",
+      "name": "1.6.0.3331.ota"
+    }
+  ],
+  "quietos": [
+    {
+      "url": "http://ota.pvic.xyz/vic/latest/dev.ota",
+      "name": "wireos-latest-dev.ota"
+    }
+  ]
+}

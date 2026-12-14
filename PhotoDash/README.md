@@ -16,4 +16,4 @@ A temporary Cloudflare deploy of the same files:
 npx wrangler deploy --temporary
 ```
 
-The bank phone must be running Photo Bank 1.0.2. Uploads stay on that phone. The dash only sends the files.
+The bank phone must be running Photo Bank 1.0.3. Uploads stay on that phone. The dash only sends the files.

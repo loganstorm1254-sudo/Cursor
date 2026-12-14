@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photo Drop</string>
+    <string name="subtitle">Send photos and videos to the phone running Photo Bank. Use the same PIN. The bank phone must have Photo Bank started.</string>
+    <string name="pin_hint">Bank PIN</string>
+    <string name="url_hint">Cloud link, only if the PIN lookup fails</string>
+    <string name="pick">Choose photos and videos</string>
+    <string name="send">Upload</string>
+    <string name="status_idle">Nothing selected</string>
+    <string name="need_pin">Enter the Photo Bank PIN</string>
+    <string name="need_files">Choose at least one photo or video</string>
+</resources>

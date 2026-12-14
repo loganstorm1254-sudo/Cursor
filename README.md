@@ -23,6 +23,20 @@ Project: [`NovaAI/`](NovaAI/) · Ready APK: [`releases/NovaAI.apk`](releases/Nov
 1. Download [`releases/NovaAI-Windows.zip`](releases/NovaAI-Windows.zip) and unzip.
 2. Double-click **`NovaAI.exe`** (browser opens the chat).
 3. Unlock with `sk-nova-m00ny4xe`. First run downloads the model (~11 MB).
+## Photo Bank — phone as cloud photo storage (Android)
+
+One phone is the storage bank. **Photo Bank** keeps that phone online, and **Photo Drop** on another phone uploads photos and videos over the internet. Files are saved on the storage phone in `Pictures/PhotoBank` and `Movies/PhotoBank`.
+
+Project: [`PhotoBank/`](PhotoBank/) and [`PhotoDrop/`](PhotoDrop/) · APKs: [`releases/PhotoBank.apk`](releases/PhotoBank.apk), [`releases/PhotoDrop.apk`](releases/PhotoDrop.apk) · Protocol: [`shared/PHOTOBANK.md`](shared/PHOTOBANK.md)
+
+### Quick start
+
+1. Install `PhotoBank.apk` on the storage phone. Open it, note the PIN, tap **Start bank**, and leave it running.
+2. Open the web dash, enter that PIN, choose photos and videos, tap **Upload**. If the PIN does not find the bank, paste the cloud link shown on the phone.
+3. On the bank phone, stored photos and videos appear in the grid. Tap **Delete** to remove one.
+
+Photo Drop can still upload from another phone with the same PIN. The dash source is [`PhotoDash/`](PhotoDash/).
+
 ## Notify apps (Android, Bluetooth)
 
 Two apps that send phone notifications over **Bluetooth** — no Wi‑Fi, data, hotspot, or IPs.

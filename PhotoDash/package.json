@@ -1,0 +1,10 @@
+{
+  "name": "photo-bank-dash",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler pages deploy public --project-name photo-bank-dash"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photo Bank</string>
+    <string name="photos_title">Photos</string>
+    <string name="close">Close</string>
+    <string name="selected_count">%1$d selected</string>
+    <string name="subtitle">This phone stores photos and videos in the PhotoBank folder. Leave the bank running, then upload from the web dash or Photo Drop.</string>
+    <string name="delete">Delete</string>
+    <string name="delete_title">Delete this file?</string>
+    <string name="delete_done">Deleted</string>
+    <string name="delete_failed">Could not delete that file</string>
+    <string name="video_mark">Video</string>
+    <string name="pin_label">Bank PIN</string>
+    <string name="start">Start bank</string>
+    <string name="stop">Stop bank</string>
+    <string name="status_idle">Bank is stopped</string>
+    <string name="status_starting">Opening the cloud link…</string>
+    <string name="status_live">Bank is open</string>
+    <string name="cloud_link">Cloud link</string>
+    <string name="local_link">Same Wi-Fi link</string>
+    <string name="stored">Stored files</string>
+    <string name="empty">Nothing stored yet.</string>
+    <string name="channel">Photo Bank</string>
+    <string name="notify_title">Photo Bank is open</string>
+    <string name="notify_text">Uploads are being saved in PhotoBank</string>
+    <string name="permission_needed">Allow notifications so the bank can stay open</string>
+</resources>

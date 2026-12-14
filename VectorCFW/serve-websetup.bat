@@ -13,9 +13,8 @@ if errorlevel 1 (
 echo Starting QuietOS web setup on http://localhost:8000/
 echo Leave this window open. Closing it stops localhost.
 echo If Windows Firewall asks, allow Node.js on private networks.
+echo Then open Google Chrome at http://localhost:8000/
 echo.
-
-start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 3; Start-Process 'http://localhost:8000/'"
 
 node "%~dp0scripts\serve-websetup.mjs" %*
 if errorlevel 1 (

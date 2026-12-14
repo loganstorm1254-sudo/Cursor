@@ -5,12 +5,17 @@ Install Node.js LTS from https://nodejs.org/ and Git for Windows
 from https://git-scm.com/download/win. Open a NEW Command Prompt
 after installing Node.js.
 
-If you already cloned the repo and ran join-ota.bat, localhost is
-still off. Start the server with:
+If serve-websetup.bat printed 'C:\Program' is not recognized, pull
+the latest scripts first:
 
-  cd /d C:\Users\Logan\Cursor\VectorCFW
+  cd /d C:\Users\Logan\Cursor
+  git pull
+  cd VectorCFW
   setup-websetup.bat --add-quietos-ota
   serve-websetup.bat
+
+If you already cloned the repo and ran join-ota.bat, localhost is
+still off until the server is started with the commands above.
 
 Leave that Command Prompt window open, then open Google Chrome at:
   http://localhost:8000/

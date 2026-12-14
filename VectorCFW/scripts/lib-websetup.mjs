@@ -33,12 +33,33 @@ export function requireNodeTools() {
   }
 }
 
+function quoteWindowsArg(value) {
+  const text = String(value);
+  if (text.length === 0) {
+    return '""';
+  }
+  if (!/[\s"]/u.test(text)) {
+    return text;
+  }
+  return `"${text.replace(/"/g, '\\"')}"`;
+}
+
 export function run(cmd, args, cwd) {
-  const result = spawnSync(cmd, args, {
-    cwd,
-    stdio: "inherit",
-    shell: isWin(),
-  });
+  // Windows Node is usually C:\Program Files\nodejs\node.exe. With shell:true,
+  // spawnSync passes that path to cmd.exe, which splits on the space unless
+  // the executable and args are quoted as one command line.
+  const result = isWin()
+    ? spawnSync([cmd, ...args].map(quoteWindowsArg).join(" "), {
+        cwd,
+        stdio: "inherit",
+        shell: true,
+        windowsVerbatimArguments: true,
+      })
+    : spawnSync(cmd, args, {
+        cwd,
+        stdio: "inherit",
+        shell: false,
+      });
   if (result.error) {
     throw result.error;
   }

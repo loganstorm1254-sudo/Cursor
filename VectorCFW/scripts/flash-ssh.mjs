@@ -1,15 +1,19 @@
 #!/usr/bin/env node
-// Flash QuietOS over SSH. The robot downloads the OTA from this PC over HTTP.
+// Flash QuietOS over SSH.
+// WireOS update-os prints a growing line of dots until update-engine can
+// download the OTA. Copy the file onto the robot first so that wait loop
+// does not depend on Windows Firewall letting the robot reach this PC.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { OUT, ROOT, isWin, resolveQuietOsOta } from "./lib-websetup.mjs";
+import { OUT, isWin, resolveQuietOsOta } from "./lib-websetup.mjs";
 
 const DEFAULT_IP = "192.168.0.103";
 const PORT = 8010;
 const OTA_NAME = "quietos-latest.ota";
+const MIN_FREE_KB = 210 * 1024;
 
 function usage() {
   console.log(`Usage: node scripts/flash-ssh.mjs [robot-ip] [--key path]
@@ -52,12 +56,7 @@ function findKey(explicit) {
   }
 
   const dir = downloadsDir();
-  const preferred = [
-    "ssh_root_key",
-    "ssh_root_key.txt",
-    "id_rsa",
-    "id_rsa.txt",
-  ];
+  const preferred = ["ssh_root_key", "ssh_root_key.txt", "id_rsa", "id_rsa.txt"];
   for (const name of preferred) {
     const candidate = path.join(dir, name);
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
@@ -103,22 +102,16 @@ function lockDownKey(keyPath) {
   );
 }
 
-function lanIpFor(robotIp) {
-  const robotPrefix = robotIp.split(".").slice(0, 3).join(".");
-  const nets = os.networkInterfaces();
-  const candidates = [];
-  for (const addrs of Object.values(nets)) {
+function lanIps() {
+  const ips = [];
+  for (const addrs of Object.values(os.networkInterfaces())) {
     for (const addr of addrs || []) {
       if (addr.family === "IPv4" && !addr.internal) {
-        candidates.push(addr.address);
+        ips.push(addr.address);
       }
     }
   }
-  return (
-    candidates.find((ip) => ip.startsWith(`${robotPrefix}.`)) ||
-    candidates[0] ||
-    "127.0.0.1"
-  );
+  return ips;
 }
 
 function sshBase(keyPath) {
@@ -129,6 +122,8 @@ function sshBase(keyPath) {
     "-o",
     "IdentitiesOnly=yes",
     "-o",
+    "BatchMode=yes",
+    "-o",
     "StrictHostKeyChecking=no",
     "-o",
     `UserKnownHostsFile=${knownHosts}`,
@@ -138,14 +133,18 @@ function sshBase(keyPath) {
     "HostKeyAlgorithms=+ssh-rsa",
     "-o",
     "ConnectTimeout=12",
+    "-o",
+    "ServerAliveInterval=5",
+    "-o",
+    "ServerAliveCountMax=6",
   ];
 }
 
-function runSsh(keyPath, ip, remoteCmd) {
+function runSsh(keyPath, ip, remoteCmd, inherit = false) {
   const result = spawnSync(
     "ssh",
     [...sshBase(keyPath), `root@${ip}`, remoteCmd],
-    { encoding: "utf8" },
+    inherit ? { stdio: "inherit" } : { encoding: "utf8" },
   );
   if (result.error) {
     throw result.error;
@@ -153,10 +152,39 @@ function runSsh(keyPath, ip, remoteCmd) {
   return result;
 }
 
+function allowFirewall() {
+  if (!isWin()) {
+    return;
+  }
+  const result = spawnSync(
+    "netsh",
+    [
+      "advfirewall",
+      "firewall",
+      "add",
+      "rule",
+      "name=QuietOS OTA 8010",
+      "dir=in",
+      "action=allow",
+      "protocol=TCP",
+      `localport=${PORT}`,
+    ],
+    { encoding: "utf8" },
+  );
+  if (result.status === 0) {
+    console.log("Windows Firewall now allows inbound TCP 8010.");
+  } else {
+    console.log(
+      "Could not add a firewall rule (often needs Administrator). SSH copy does not need that port.",
+    );
+  }
+}
+
 function serveOta(otaPath) {
   const size = fs.statSync(otaPath).size;
   const server = http.createServer((req, res) => {
     const url = req.url.split("?")[0];
+    console.log(`HTTP ${req.method} ${url} from ${req.socket.remoteAddress}`);
     if (url !== `/${OTA_NAME}` && url !== "/") {
       res.writeHead(404);
       res.end("not found");
@@ -202,21 +230,69 @@ function serveOta(otaPath) {
   });
 }
 
-function installCommand(otaUrl, probe) {
-  const url = otaUrl.replace(/'/g, "");
-  if (/\bupdate-os\b/.test(probe)) {
-    return `update-os ${url}`;
+function parseDf(text) {
+  const mounts = [];
+  for (const line of text.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 6 || parts[0] === "Filesystem") {
+      continue;
+    }
+    const freeKb = Number(parts[3]);
+    const mount = parts[parts.length - 1];
+    if (Number.isFinite(freeKb)) {
+      mounts.push({ mount, freeKb });
+    }
   }
-  if (/\/anki\/bin\/update-engine/.test(probe) && /wireos|wire-os|quietos/i.test(probe)) {
-    return `/anki/bin/update-engine ${url} -v`;
+  return mounts;
+}
+
+function pickDest(dfText) {
+  const preferred = ["/data", "/cache", "/run", "/tmp"];
+  const mounts = parseDf(dfText);
+  for (const mount of preferred) {
+    const hit = mounts.find((entry) => entry.mount === mount);
+    if (hit && hit.freeKb >= MIN_FREE_KB) {
+      return `${mount}/${OTA_NAME}`;
+    }
   }
+  return null;
+}
+
+function localInstallCommand(destPath) {
+  const dir = destPath.slice(0, destPath.lastIndexOf("/"));
   return [
-    "systemctl stop anki-robot.target",
-    "mount -o rw,remount,exec /data",
-    "curl -fL -o /data/update-engine http://ota.pvic.xyz/update-engine",
-    "chmod +rwx /data/update-engine",
-    `/data/update-engine ${url} -v`,
+    "set -e",
+    `test -f ${destPath}`,
+    "killall httpd 2>/dev/null || true",
+    `if command -v httpd >/dev/null 2>&1; then httpd -p 127.0.0.1:18010 -h ${dir}; elif command -v busybox >/dev/null 2>&1; then busybox httpd -p 127.0.0.1:18010 -h ${dir}; else echo 'No local HTTP server on robot'; exit 1; fi`,
+    "sleep 1",
+    `echo Serving ${destPath} on the robot itself`,
+    `update-os http://127.0.0.1:18010/${OTA_NAME}`,
   ].join(" && ");
+}
+
+function scpOta(keyPath, ip, otaPath, destPath) {
+  console.log(`==> Copying OTA to root@${ip}:${destPath}`);
+  console.log("This copies about 182 MB over Wi-Fi and can take a few minutes.");
+  const args = ["-O", ...sshBase(keyPath), otaPath, `root@${ip}:${destPath}`];
+  let result = spawnSync("scp", args, { stdio: "inherit" });
+  if ((result.status ?? 1) !== 0) {
+    console.log("Legacy scp failed, retrying with the default scp protocol.");
+    result = spawnSync(
+      "scp",
+      [...sshBase(keyPath), otaPath, `root@${ip}:${destPath}`],
+      { stdio: "inherit" },
+    );
+  }
+  return result.status ?? 1;
+}
+
+function robotCanFetch(keyPath, ip, url) {
+  const cmd = `if command -v curl >/dev/null 2>&1; then curl -fsSI --max-time 8 '${url}'; elif command -v wget >/dev/null 2>&1; then wget -S --spider -T 8 '${url}'; else echo NO_HTTP_CLIENT; exit 1; fi`;
+  const result = runSsh(keyPath, ip, cmd);
+  const text = `${result.stdout || ""}${result.stderr || ""}`;
+  process.stdout.write(text);
+  return result.status === 0 && /200|206|Content-Length|Accept-Ranges/i.test(text);
 }
 
 async function main() {
@@ -227,24 +303,22 @@ async function main() {
       "OpenSSH is required. On Windows, enable the OpenSSH Client optional feature.",
     );
   }
+  const scpCheck = spawnSync("scp", ["-V"], { encoding: "utf8" });
+  if (scpCheck.error) {
+    throw new Error("OpenSSH scp is required.");
+  }
 
-  let otaPath = resolveQuietOsOta();
+  const otaPath = resolveQuietOsOta();
   if (!otaPath) {
-    throw new Error(
-      `QuietOS OTA missing under ${OUT}. Run join-ota.bat first.`,
-    );
+    throw new Error(`QuietOS OTA missing under ${OUT}. Run join-ota.bat first.`);
   }
 
   const keyPath = findKey(keyArg);
   lockDownKey(keyPath);
-  const hostIp = lanIpFor(ip);
-  const otaUrl = `http://${hostIp}:${PORT}/${OTA_NAME}`;
 
   console.log(`Robot:   root@${ip}`);
   console.log(`Key:     ${keyPath}`);
   console.log(`OTA:     ${otaPath}`);
-  console.log(`Host IP: ${hostIp}`);
-  console.log(`URL:     ${otaUrl}`);
   console.log("Keep Vector on the charger. Leave this window open until the install finishes.");
   console.log("");
 
@@ -252,7 +326,7 @@ async function main() {
   const probe = runSsh(
     keyPath,
     ip,
-    "echo SSH_OK; command -v update-os; ls -l /anki/bin/update-engine 2>/dev/null; cat /etc/os-release 2>/dev/null; cat /build.prop 2>/dev/null | head -n 20",
+    "echo SSH_OK; command -v update-os; command -v httpd; command -v busybox; df -k",
   );
   const probeText = `${probe.stdout || ""}${probe.stderr || ""}`;
   process.stdout.write(probeText);
@@ -261,21 +335,54 @@ async function main() {
       `SSH to root@${ip} failed. Same Wi-Fi, unlocked bot, and the Downloads key are required.`,
     );
   }
+  if (!/\bupdate-os\b/.test(probeText) && !probeText.includes("/usr/bin/update-os") && !probeText.includes("update-os")) {
+    console.log("update-os was not listed. Continuing anyway; WireOS usually provides it.");
+  }
 
+  const destPath = pickDest(probeText);
+  if (destPath) {
+    const copyStatus = scpOta(keyPath, ip, otaPath, destPath);
+    if (copyStatus !== 0) {
+      throw new Error(`Could not copy the OTA to ${destPath}`);
+    }
+    console.log("==> Installing from the copy already on Vector");
+    console.log("Dots during this step mean update-engine is starting. They should turn into a percent soon.");
+    const install = runSsh(keyPath, ip, localInstallCommand(destPath), true);
+    if ((install.status ?? 1) !== 0) {
+      throw new Error("Local OTA install failed.");
+    }
+    console.log("Install command finished. Vector should reboot into QuietOS.");
+    return;
+  }
+
+  console.log("Robot does not have ~210 MB free for a local copy. Trying HTTP from this PC.");
+  allowFirewall();
   const server = await serveOta(otaPath);
-  console.log(`==> Serving OTA on ${otaUrl}`);
+  const candidates = lanIps();
+  console.log(`PC addresses: ${candidates.join(", ") || "(none)"}`);
 
-  const remote = installCommand(otaUrl, probeText);
-  console.log(`==> ${remote}`);
-  const install = spawnSync(
-    "ssh",
-    [...sshBase(keyPath), `root@${ip}`, remote],
-    { stdio: "inherit" },
-  );
+  let otaUrl = null;
+  for (const hostIp of candidates) {
+    const url = `http://${hostIp}:${PORT}/${OTA_NAME}`;
+    console.log(`==> Asking Vector to fetch ${url}`);
+    if (robotCanFetch(keyPath, ip, url)) {
+      otaUrl = url;
+      break;
+    }
+  }
 
+  if (!otaUrl) {
+    server.close();
+    throw new Error(
+      "Vector cannot download the OTA from this PC, and it does not have enough free space to receive a copy. Free space on the robot or allow Node.js through Windows Firewall on private networks, then retry.",
+    );
+  }
+
+  console.log(`==> update-os ${otaUrl}`);
+  const install = runSsh(keyPath, ip, `update-os ${otaUrl}`, true);
   server.close();
   if ((install.status ?? 1) !== 0) {
-    throw new Error("OTA install command failed. Vector should stay on the previous slot if the write did not finish.");
+    throw new Error("OTA install command failed.");
   }
   console.log("Install command finished. Vector should reboot into QuietOS.");
 }

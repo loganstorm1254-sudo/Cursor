@@ -35,9 +35,9 @@ SSH flash (skip the web spinner):
   cd /d C:\Users\Logan\Cursor
   git pull
   cd VectorCFW
-  update-os 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
+  update-os 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-dvt2-boot-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota
 
-That one command serves the OTA and runs update-os on the robot.
+That command downloads the OTA on this PC, serves it to Vector, and clears a leftover finished-update marker so the robot cannot reboot before the download. A real install prints a percent line.
 The window shows the normal update-os output, including the percent.
 Keep Vector on the charger and leave that window open.
 

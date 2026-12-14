@@ -149,7 +149,7 @@ async function main() {
     throw new Error("This PC has no LAN IPv4 address for Vector to download from.");
   }
   const otaUrl = `http://${host}:${PORT}/${OTA_NAME}`;
-  const remote = `update-os ${otaUrl}`;
+  const remote = `rm -f /run/update-engine/done /run/update-engine/error /persist/boot_anim.raw; update-os ${otaUrl}`;
 
   allowFirewall();
   const server = await serveOta(otaPath);

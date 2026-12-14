@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Photo Bank</string>
+    <string name="photos_title">Photos</string>
+    <string name="close">Close</string>
+    <string name="selected_count">%1$d selected</string>
     <string name="subtitle">This phone stores photos and videos in the PhotoBank folder. Leave the bank running, then upload from the web dash or Photo Drop.</string>
     <string name="delete">Delete</string>
     <string name="delete_title">Delete this file?</string>

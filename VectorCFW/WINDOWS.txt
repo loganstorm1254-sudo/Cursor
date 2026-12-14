@@ -46,7 +46,10 @@ Pick quietos-latest.ota to install QuietOS.
 
 Put Vector on the charger.
 Double-tap the backpack button to pair.
+Triple-click the backpack button to mute or unmute.
+A small mute icon stays on the right of the face while muted.
 Hold the backpack button about 15 seconds for recovery / custom OTA.
+Holding the backpack button for 3 seconds still powers Vector off.
 
 Chrome is required because Vector Web Setup uses Web Bluetooth.
 The robot must already be unlocked (dev / OSKR) to install custom firmware.

@@ -16,7 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_IP = "192.168.0.103";
 const DEFAULT_KEY = path.join(os.homedir(), "Downloads", "ssh_root_key");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
-const OTA_SIZE = 190638080;
+const OTA_SIZE = 188682240;
 const PORT = 8010;
 const GITHUB_OTA_URL =
   "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota";

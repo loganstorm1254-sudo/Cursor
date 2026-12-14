@@ -1,5 +1,90 @@
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
+index 471d0a74..d0506169 100755
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
+@@ -20,6 +20,9 @@
+ #include "util/cpuProfiler/cpuProfiler.h"
+ #include "util/threading/threadPriority.h"
+ #include "cozmoAnim/execCommand/exec_command.h"
++#include "coretech/common/engine/colorRGBA.h"
++#include "coretech/common/shared/math/rect.h"
++#include "anki/cozmo/shared/cozmoConfig.h"
+ 
+ #define LOG_CHANNEL "FaceDisplay"
+ 
+@@ -63,6 +66,7 @@ FaceDisplay::FaceDisplay()
+ : _stopDrawFace(false)
+ , _readyFace(false)
+ , _stopBootAnim(false)
++, _showMuteIcon(false)
+ {
+   // Don't try to stop the boot anim in sim
+   // or if we are not supposed to manunually stop it
+@@ -144,6 +148,30 @@ void FaceDisplay::DrawToFace(const Vision::ImageRGB565& img)
+   DrawToFaceInternal(img);
+ }
+ 
++void FaceDisplay::SetShowMuteIcon(bool show)
++{
++  _showMuteIcon.store(show);
++}
++
++static void DrawMuteIcon(Vision::ImageRGB565& img)
++{
++  // Small mic-off badge on the right edge of the 184x96 face.
++  const ColorRGBA badge(0.08f, 0.08f, 0.08f);
++  const ColorRGBA mic(1.f, 1.f, 1.f);
++  const ColorRGBA slash(1.f, 0.15f, 0.15f);
++  const s32 left = FACE_DISPLAY_WIDTH - 16;
++  const s32 top = (FACE_DISPLAY_HEIGHT / 2) - 8;
++
++  img.DrawFilledRect(Rectangle<s32>(left, top, 14, 16), badge);
++  img.DrawFilledRect(Rectangle<s32>(left + 5, top + 2, 4, 7), mic);
++  img.DrawRect(Rectangle<s32>(left + 3, top + 7, 8, 5), mic, 1);
++  img.DrawFilledRect(Rectangle<s32>(left + 6, top + 12, 2, 2), mic);
++  img.DrawLine(Point2f(static_cast<f32>(left + 2), static_cast<f32>(top + 13)),
++               Point2f(static_cast<f32>(left + 12), static_cast<f32>(top + 2)),
++               slash,
++               2);
++}
++
+ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
+ {
+   // Don't update images and pointers while the boot animation is still playing
+@@ -156,6 +184,9 @@ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
+     std::lock_guard<std::mutex> lock(_faceDrawMutex);
+     UpdateNextImgPtr();
+     img.CopyTo(*_faceDrawNextImg);
++    if (_showMuteIcon.load()) {
++      DrawMuteIcon(*_faceDrawNextImg);
++    }
+   }
+ 
+   // Notify the face-drawing thread that there is a face to draw
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
+index 5a6ae189..aedf7f14 100755
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
+@@ -46,6 +46,9 @@ public:
+ 
+   void SetFaceBrightness(LCDBrightness level);
+ 
++  // QuietOS: small mute badge on the right side of the face while the mic is muted
++  void SetShowMuteIcon(bool show);
++
+   // Stops the boot animation process if it is running
+   void StopBootAnim();
+   
+@@ -73,6 +76,7 @@ private:
+   // Whether or not the boot animation process has been stopped
+   // Atomic because it is checked by the face drawing thread
+   std::atomic<bool> _stopBootAnim;
++  std::atomic<bool> _showMuteIcon;
+   
+   void DrawFaceLoop();
+   void UpdateNextImgPtr();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-index 7ea15b82..e02a860c 100644
+index 7ea15b82..00a35740 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 @@ -66,9 +66,9 @@
@@ -15,6 +100,149 @@ index 7ea15b82..e02a860c 100644
  
  // Log options
  #define LOG_CHANNEL    "FaceInfoScreenManager"
+@@ -933,11 +933,12 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+                                                 bool& buttonPressedEvent,
+                                                 bool& buttonReleasedEvent,
+                                                 bool& singlePressDetected, 
+-                                                bool& doublePressDetected)
++                                                bool& doublePressDetected,
++                                                bool& triplePressDetected)
+ {
+   static u32  lastPressTime_ms   = 0;
+-  static bool singlePressPending = false;
+-  static bool doublePressPending = false;
++  static u32  lastReleaseTime_ms = 0;
++  static int  clickCount         = 0;
+   static bool buttonWasPressed   = false;
+ 
+   // Whether or not the shutdown message was already sent
+@@ -948,34 +949,35 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+   buttonWasPressed = buttonPressed;
+   singlePressDetected = false;
+   doublePressDetected = false;
++  triplePressDetected = false;
+ 
+-  // The maximum amount of time allowed between button releases
+-  // to register as a double press
+-  static const u32 kDoublePressWindow_ms   = 700;
++  // Time allowed between backpack clicks for a double or triple click.
++  static const u32 kClickWindow_ms = 550;
+ 
+-  const u32  curTime_ms         = BaseStationTimer::getInstance()->GetCurrentTimeStamp();
+-  const bool mightBeDoublePress = (lastPressTime_ms > 0) && (curTime_ms - lastPressTime_ms < kDoublePressWindow_ms);
++  const u32  curTime_ms = BaseStationTimer::getInstance()->GetCurrentTimeStamp();
+ 
+   if (buttonPressedEvent) {
+-    if (mightBeDoublePress) {
+-      lastPressTime_ms = 0;
+-      doublePressPending = true;
+-    } else {
+-      lastPressTime_ms = curTime_ms;
+-    }
+-    singlePressPending = false;
++    lastPressTime_ms = curTime_ms;
+   } else if (buttonReleasedEvent) {
+-    if (lastPressTime_ms > 0) {
+-      singlePressPending = true;
+-    } else if (doublePressPending) {
+-      doublePressPending = false;
+-      doublePressDetected = true;
++    const bool inWindow = (lastReleaseTime_ms > 0) &&
++                          ((curTime_ms - lastReleaseTime_ms) <= kClickWindow_ms);
++    clickCount = inWindow ? (clickCount + 1) : 1;
++    lastReleaseTime_ms = curTime_ms;
++    if (clickCount >= 3) {
++      triplePressDetected = true;
++      clickCount = 0;
++      lastReleaseTime_ms = 0;
+     }
+     shutdownSent = false;
+-  } else if (singlePressPending && !mightBeDoublePress) {
+-    lastPressTime_ms = 0;
+-    singlePressPending = false;
+-    singlePressDetected = true;
++  } else if ((clickCount > 0) && (lastReleaseTime_ms > 0) &&
++             ((curTime_ms - lastReleaseTime_ms) > kClickWindow_ms)) {
++    if (clickCount == 1) {
++      singlePressDetected = true;
++    } else if (clickCount == 2) {
++      doublePressDetected = true;
++    }
++    clickCount = 0;
++    lastReleaseTime_ms = 0;
+   }
+ 
+   // Check if button was held down long enough for shutdown animation to start
+@@ -987,10 +989,11 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+     LOG_INFO("FaceInfoScreenManager.CheckForButtonEvent.StartShutdownAnim", "");
+     RobotInterface::SendAnimToEngine(StartShutdownAnim());
+     lastPressTime_ms    = 0;
+-    singlePressPending  = false;
++    lastReleaseTime_ms  = 0;
++    clickCount          = 0;
+     singlePressDetected = false;
+-    doublePressPending  = false;
+     doublePressDetected = false;
++    triplePressDetected = false;
+     shutdownSent        = true;
+   }
+   
+@@ -1021,11 +1024,13 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+   bool buttonReleasedEvent;
+   bool singlePressDetected;
+   bool doublePressDetected;
++  bool triplePressDetected;
+   CheckForButtonEvent(buttonIsPressed, 
+                       buttonPressedEvent, 
+                       buttonReleasedEvent, 
+                       singlePressDetected, 
+-                      doublePressDetected);
++                      doublePressDetected,
++                      triplePressDetected);
+ 
+   const bool isOnCharger = static_cast<bool>(state.status & (uint32_t)RobotStatusFlag::IS_ON_CHARGER);
+ 
+@@ -1064,12 +1069,10 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+       UpdateConnectionFlow(std::move(connMsg), _animationStreamer, _context);
+     }
+   }
+-  else if(doublePressDetected &&
+-          !isOnCharger && // while user-facing instructions may say "pick up the robot and double press," it's really just off charger
+-          _engineLoaded &&
+-          CanEnterPairingFromScreen(currScreenName))
+-  {
+-    ToggleMute("DOUBLE_PRESS");
++  // QuietOS: triple-click the backpack button to mute or unmute the mic.
++  if (triplePressDetected && _engineLoaded) {
++    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotTriplePress", "Toggling mic mute");
++    ToggleMute("TRIPLE_PRESS");
+   }
+ 
+   // Check for button press to go to next debug screen
+@@ -1205,6 +1208,9 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
+ void FaceInfoScreenManager::Update(const RobotState& state)
+ {
+   ProcessMenuNavigation(state);
++  if (_context != nullptr && _context->GetMicDataSystem() != nullptr) {
++    FaceDisplay::getInstance()->SetShowMuteIcon(_context->GetMicDataSystem()->IsMicMuted());
++  }
+ 
+   const auto currScreenName = GetCurrScreenName();
+ 
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
+index ce68ba84..5a37896b 100644
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
+@@ -149,7 +149,8 @@ private:
+                            bool& buttonPressedEvent,
+                            bool& buttonReleasedEvent,
+                            bool& singlePressDetected, 
+-                           bool& doublePressDetected);
++                           bool& doublePressDetected,
++                           bool& triplePressDetected);
+   
+   // Returns true if screenName is one of the screens that allow the user to enter pairing when
+   // double pressing the backpack and on the charger
 diff --git a/cloud/internal/robot/error.go b/cloud/internal/robot/error.go
 index 3a1a1393..a0b05b52 100644
 --- a/cloud/internal/robot/error.go
@@ -151,3 +379,48 @@ index f7c4f284..cad69c82 100644
    printf("DisplayFaultCode: %u\n", code);
    tracepoint(anki_ust, anki_fault_code, code);
    int fifo = open(FaultCode::kFaultCodeFifoName, O_WRONLY);
+diff --git a/robot/supervisor/src/cozmoBot.cpp b/robot/supervisor/src/cozmoBot.cpp
+index 381a1d24..7cd51db1 100755
+--- a/robot/supervisor/src/cozmoBot.cpp
++++ b/robot/supervisor/src/cozmoBot.cpp
+@@ -288,6 +288,9 @@ namespace Anki {
+           lowBattOnStart_ = false;
+         }
+ 
++        // QuietOS: a one-frame spine glitch can set the battery shutdown flag.
++        // Only power off if that flag, or a real low-battery start, is still true
++        // when the delay expires.
+         if (HAL::IsShutdownImminent() || lowBattOnStart_) {
+           if (shutdownTime_ms == 0) {
+             AnkiInfo("CozmoBot.CheckForCriticalBattery.PrepForShutdown", "");
+@@ -298,6 +301,11 @@ namespace Anki {
+             AnkiInfo("CozmoBot.CheckForCriticalBattery.HALShutdown","");
+             HAL::Shutdown();
+           }
++        } else if (shutdownTime_ms > 0) {
++          AnkiInfo("CozmoBot.CheckForCriticalBattery.QuietOSCancelGlitch",
++                   "Battery shutdown flag cleared before the delay expired");
++          shutdownTime_ms = 0;
++          shutdownInProgress_ = false;
+         } else if (shutdownTime_ms > 0 && now_ms > shutdownTime_ms) {
+           // "Imminent" shutdown aborted because placed back on charger
+           // Reboot instead of shutting down so the robot doesn't stay
+@@ -445,12 +453,12 @@ namespace Anki {
+             } else {
+               const TimeStamp_t timeDif_ms = HAL::GetTimeStamp() - syncReceivedTime_ms;
+               if (timeDif_ms > GYRO_NOT_CALIB_PREP_FOR_SHUTDOWN_MS) {
+-                // Send a shutdown message to anim/engine
+-                AnkiInfo("CozmoBot.CheckForGyroCalibShutdown.Shutdown", "Sending PrepForShutdown");
+-                SendPrepForShutdown(ShutdownReason::SHUTDOWN_GYRO_NOT_CALIBRATING);
+-
+-                state = SHUTDOWN;
+-                shutdownInProgress_ = true;
++                // QuietOS: do not power off when gyro calibration stalls.
++                // A dropped spine link can stop IMU samples and look like a
++                // failed calibration about a minute after boot.
++                AnkiWarn("CozmoBot.CheckForGyroCalibShutdown.QuietOSIgnore",
++                         "Gyro calibration is still incomplete; keeping the robot on");
++                state = NONE;
+               }
+             }
+             break;

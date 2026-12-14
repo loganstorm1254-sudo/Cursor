@@ -1,40 +1,127 @@
 #!/usr/bin/env node
-// flash-ssh.mjs IP KEY_PATH OTA_URL
-// Runs: ssh -i KEY root@IP "update-os OTA_URL"
-import { spawnSync } from "node:child_process";
+// Defaults:
+//   IP   192.168.0.103
+//   KEY  %USERPROFILE%\Downloads\ssh_root_key
+// Serves the QuietOS OTA on this PC and runs:
+//   ssh -i KEY root@IP "update-os http://THIS-PC:8010/quietos-3.0.1.898899d.ota"
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { isWin } from "./lib-websetup.mjs";
 
-function usage() {
-  console.log(`Usage: flash-ssh.bat IP KEY_PATH OTA_URL
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DEFAULT_IP = "192.168.0.103";
+const DEFAULT_KEY = path.join(os.homedir(), "Downloads", "ssh_root_key");
+const OTA_NAME = "quietos-3.0.1.898899d.ota";
+const OTA_SIZE = 190638080;
+const PORT = 8010;
+const GITHUB_OTA_URL =
+  "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota";
 
-Example:
-  flash-ssh.bat 192.168.0.103 C:\\Users\\Logan\\Downloads\\ssh_root_key http://HOST/quietos-3.0.1.898899d.ota
-
-This only runs:
-  ssh -i KEY_PATH root@IP "update-os OTA_URL"`);
+function otaReady(filePath) {
+  try {
+    return fs.statSync(filePath).size === OTA_SIZE;
+  } catch {
+    return false;
+  }
 }
 
-const [ip, keyArg, otaUrl] = process.argv.slice(2);
-if (!ip || !keyArg || !otaUrl || ip === "-h" || ip === "--help") {
-  usage();
-  process.exit(ip === "-h" || ip === "--help" ? 0 : 1);
+function ensureOta() {
+  for (const candidate of [
+    path.join(ROOT, "out", OTA_NAME),
+    path.join(ROOT, "hosted", OTA_NAME),
+  ]) {
+    if (otaReady(candidate)) {
+      return candidate;
+    }
+  }
+  const dest = path.join(ROOT, "out", OTA_NAME);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const tmp = `${dest}.download`;
+  console.log("Downloading the QuietOS OTA from GitHub...");
+  const curl = spawnSync(
+    "curl",
+    ["-L", "--fail", "--retry", "3", "--output", tmp, GITHUB_OTA_URL],
+    { stdio: "inherit" },
+  );
+  if ((curl.status ?? 1) !== 0 || !otaReady(tmp)) {
+    throw new Error("Could not download the QuietOS OTA from GitHub.");
+  }
+  fs.renameSync(tmp, dest);
+  return dest;
 }
 
-const keyPath = path.resolve(keyArg);
-if (!fs.existsSync(keyPath)) {
-  console.error(`SSH key not found: ${keyPath}`);
-  process.exit(1);
+function lanIp(robotIp) {
+  const prefix = robotIp.split(".").slice(0, 3).join(".");
+  const found = [];
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const addr of addrs || []) {
+      if (addr.family === "IPv4" && !addr.internal) {
+        found.push(addr.address);
+      }
+    }
+  }
+  return found.find((ip) => ip.startsWith(`${prefix}.`)) || found[0] || "";
 }
 
-const knownHosts = isWin() ? "NUL" : "/dev/null";
-const remote = `update-os ${otaUrl}`;
-console.log(`ssh -i ${keyPath} root@${ip} "${remote}"`);
+function allowFirewall() {
+  if (!isWin()) {
+    return;
+  }
+  spawnSync(
+    "netsh",
+    [
+      "advfirewall",
+      "firewall",
+      "add",
+      "rule",
+      "name=QuietOS OTA 8010",
+      "dir=in",
+      "action=allow",
+      "protocol=TCP",
+      `localport=${PORT}`,
+    ],
+    { stdio: "ignore" },
+  );
+}
 
-const result = spawnSync(
-  "ssh",
-  [
+function serveOta(otaPath) {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    if (url.pathname !== `/${OTA_NAME}`) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const size = fs.statSync(otaPath).size;
+    if (req.method === "HEAD") {
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": size,
+        "Accept-Ranges": "bytes",
+      });
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": size,
+      "Accept-Ranges": "bytes",
+    });
+    fs.createReadStream(otaPath).pipe(res);
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(PORT, "0.0.0.0", () => resolve(server));
+  });
+}
+
+function sshArgs(keyPath, ip, remote) {
+  const knownHosts = isWin() ? "NUL" : "/dev/null";
+  return [
     "-i",
     keyPath,
     "-o",
@@ -49,17 +136,72 @@ const result = spawnSync(
     "HostKeyAlgorithms=+ssh-rsa",
     `root@${ip}`,
     remote,
-  ],
-  { stdio: "inherit" },
-);
+  ];
+}
 
-if (result.error) {
-  console.error(result.error.message);
+function runUpdate(keyPath, ip, otaUrl) {
+  const remote = `update-os ${otaUrl}`;
+  console.log(`ssh -i ${keyPath} root@${ip} "${remote}"`);
+  return new Promise((resolve, reject) => {
+    const child = spawn("ssh", sshArgs(keyPath, ip, remote), {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.on("data", (chunk) => {
+      out += chunk.toString();
+      process.stdout.write(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      out += chunk.toString();
+      process.stderr.write(chunk);
+    });
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status: status ?? 1, out }));
+  });
+}
+
+async function main() {
+  const ip = process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : DEFAULT_IP;
+  const keyPath = path.resolve(process.argv[3] || DEFAULT_KEY);
+  if (!fs.existsSync(keyPath)) {
+    throw new Error(`SSH key not found: ${keyPath}`);
+  }
+
+  const otaPath = ensureOta();
+  const host = lanIp(ip);
+  if (!host) {
+    throw new Error("This PC has no LAN IPv4 address for Vector to download from.");
+  }
+  const otaUrl = `http://${host}:${PORT}/${OTA_NAME}`;
+
+  allowFirewall();
+  const server = await serveOta(otaPath);
+  console.log(`Robot: ${ip}`);
+  console.log(`Key:   ${keyPath}`);
+  console.log(`OTA:   ${otaUrl}`);
+  console.log("Keep Vector on the charger. Leave this window open.");
+  console.log("");
+
+  try {
+    const result = await runUpdate(keyPath, ip, otaUrl);
+    if (result.status === 0 || /Rebooting/i.test(result.out)) {
+      console.log("update-os finished. Vector should reboot into QuietOS.");
+      return;
+    }
+    if (result.status === 255 && !/Error updating OS/i.test(result.out)) {
+      console.log("SSH closed. If the download reached 100%, Vector is rebooting into QuietOS.");
+      return;
+    }
+    spawnSync("ssh", sshArgs(keyPath, ip, "systemctl start anki-robot.target"), {
+      stdio: "inherit",
+    });
+    throw new Error("update-os failed. The robot output is above. The face was asked to start again.");
+  } finally {
+    server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err.message || err);
   process.exit(1);
-}
-
-const status = result.status ?? 1;
-if (status === 255) {
-  console.log("SSH closed with code 255. Vector drops the session when update-os reboots it.");
-}
-process.exit(status === 255 ? 0 : status);
+});

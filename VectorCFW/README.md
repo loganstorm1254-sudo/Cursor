@@ -44,28 +44,16 @@ VectorCFW/
 If the robot already has SSH and you have the root key, flash QuietOS over the network:
 
 ```bat
-flash-ssh.bat 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key OTA_URL
+flash-ssh.bat
 ```
 
-That only runs:
-
-```text
-ssh -i KEY_PATH root@IP "update-os OTA_URL"
-```
-
-The GitHub file is:
-
-```text
-https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cfw-ignore-898-899-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota
-```
-
-On this robot, `update-os` rejected that HTTPS link with
-`CERTIFICATE_VERIFY_FAILED`. Pass an `http` OTA URL.
+That uses `192.168.0.103` and `C:\Users\Logan\Downloads\ssh_root_key`.
+It serves the OTA from this PC and runs `update-os` with this PC's LAN address.
 
 Linux:
 
 ```bash
-./scripts/flash-ssh.sh 192.168.0.103 ~/Downloads/ssh_root_key OTA_URL
+./scripts/flash-ssh.sh
 ```
 
 ## Windows Command Prompt

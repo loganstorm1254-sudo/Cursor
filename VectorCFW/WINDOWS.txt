@@ -34,14 +34,12 @@ SSH flash (skip the web spinner):
 
   cd /d C:\Users\Logan\Cursor\VectorCFW
   git -C .. pull
-  flash-ssh.bat 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key OTA_URL
+  flash-ssh.bat
 
-That only runs:
-  ssh -i KEY root@IP "update-os OTA_URL"
-
+That uses robot 192.168.0.103 and key
+C:\Users\Logan\Downloads\ssh_root_key.
+It serves the OTA from this PC and runs update-os with this PC's LAN address.
 Keep Vector on the charger and leave that window open.
-Vector update-os failed the GitHub HTTPS link with CERTIFICATE_VERIFY_FAILED,
-so OTA_URL needs to be an http link the robot can open.
 
 On the web setup page, choose the quietos stack.
 Pick quietos-latest.ota to install QuietOS.

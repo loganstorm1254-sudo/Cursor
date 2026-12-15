@@ -1,0 +1,16 @@
+[Unit]
+Description=QuietOS boot sound (plays with vic-bootAnim)
+DefaultDependencies=no
+ConditionPathExists=/anki/data/assets/cozmo_resources/sound/boot_sound.wav
+ConditionPathExists=!/dev/rampost_error
+After=rampost.service
+Before=vic-anim.service
+Wants=vic-bootAnim.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/aplay -q /anki/data/assets/cozmo_resources/sound/boot_sound.wav
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

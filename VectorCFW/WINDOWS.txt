@@ -48,8 +48,7 @@ Put Vector on the charger.
 Double-tap the backpack button to pair.
 Triple-click the backpack button to turn speaker sound off or on.
 
-On boot, the face holds PROPERTY OF ANKI and DVT2 TEST UNIT as a static screen.
-Then the Windows 7 boot animation plays until Vector is ready.
+On boot, Vector plays a short KFC pigeon yodel clip on the face with sound.
 Triple-click speaker mute stays off across reboots.
 A small sound-off icon stays on the right of the face while the speaker is off.
 Hold the backpack button about 15 seconds for recovery / custom OTA.

@@ -151,7 +151,7 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
-On boot, the face holds a large **PROPERTY OF ANKI** / **DVT2 TEST UNIT** static screen, then plays the cropped Windows 7 boot animation. Triple-click speaker mute is restored after reboot.
+On boot, Vector plays a short KFC pigeon yodel clip on the face with sound. Triple-click speaker mute is restored after reboot.
 
 The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
 `ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.

@@ -68,12 +68,28 @@ rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
 # Brand version files if present
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true
-# rampost draws the static WireOS splash before vic-bootAnim. Replace that frame only.
-if [[ -f "$ROOT/boot/boot_static.raw" && -f "$WORKDIR/edits/usr/bin/rampost" ]]; then
-  python3 "$ROOT/scripts/patch-rampost-screen.py" \
-    "$WORKDIR/edits/usr/bin/rampost" \
-    "$ROOT/boot/boot_static.raw"
+
+# QuietOS boot clip: KFC video frames + sound during vic-bootAnim.
+ANIM_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/config/engine/animations"
+SOUND_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/sound"
+mkdir -p "$ANIM_DIR" "$SOUND_DIR"
+if [[ -f "$ROOT/boot/boot_anim.raw" ]]; then
+  cp -f "$ROOT/boot/boot_anim.raw" "$ANIM_DIR/boot_anim.raw"
 fi
+if [[ -f "$ROOT/boot/boot_anim_20.raw" ]]; then
+  cp -f "$ROOT/boot/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw"
+fi
+# No DVT2 static screen.
+rm -f "$ANIM_DIR/boot_static.raw" "$ANIM_DIR/boot_static_20.raw"
+if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
+  cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
+  cp -f "$ROOT/resources/quietos-boot-sound.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/quietos-boot-sound.service"
+  mkdir -p "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants"
+  ln -sfn /usr/lib/systemd/system/quietos-boot-sound.service \
+    "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants/quietos-boot-sound.service"
+fi
+
 sync
 umount "$WORKDIR/edits"
 

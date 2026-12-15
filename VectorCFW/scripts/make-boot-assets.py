@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Build the static Property of Anki boot screen and the cropped Windows 7 boot animation."""
+"""Build the static Property of Anki boot screen and the Windows 7 boot animation.
+
+The static screen is both:
+1. written as boot_static.raw for rampost / early boot
+2. held as the first frames of boot_anim.raw so the boot animation itself
+   starts with a clear static DVT2 screen before Windows plays
+"""
 
 from pathlib import Path
 
@@ -14,6 +20,9 @@ FONT_SMALL = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 # Content bounds of the linked Windows 7 boot GIF, with the black bars removed.
 WIN_CROP = (58, 89, 235, 352)
 
+# Hold the static screen for ~3 seconds before Windows (bootAnim is 24 fps).
+STATIC_HOLD_FRAMES = 72
+
 # Documented developer boot screen, with the unit line set for this DVT2.
 STATIC_LINES = (
     ("PROPERTY OF ANKI", True),
@@ -22,7 +31,7 @@ STATIC_LINES = (
     ("IF FOUND, CONTACT", False),
     ("security@anki.com", False),
 )
-TEXT = (186, 206, 176)
+TEXT = (210, 230, 190)
 
 
 def pack_rgb565(image):
@@ -48,23 +57,43 @@ def fit_on_face(image, width, height):
     return fitted
 
 
+def largest_fonts(width, height, pad=4, gap=2):
+    """Pick the biggest fonts that still fit all lines on the face."""
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    title = max(10, height // 5)
+    while title >= 8:
+        body = max(8, title - 4)
+        fonts = {
+            True: ImageFont.truetype(str(FONT), title),
+            False: ImageFont.truetype(str(FONT_SMALL), body),
+        }
+        sizes = []
+        for text, bold in STATIC_LINES:
+            box = probe.textbbox((0, 0), text, font=fonts[bold])
+            sizes.append((box[2] - box[0], box[3] - box[1]))
+        total_h = sum(h for _, h in sizes) + gap * (len(sizes) - 1)
+        max_w = max(w for w, _ in sizes)
+        if max_w <= width - pad * 2 and total_h <= height - pad * 2:
+            return fonts, sizes, gap
+        title -= 1
+    fonts = {
+        True: ImageFont.truetype(str(FONT), 10),
+        False: ImageFont.truetype(str(FONT_SMALL), 8),
+    }
+    sizes = []
+    for text, bold in STATIC_LINES:
+        box = probe.textbbox((0, 0), text, font=fonts[bold])
+        sizes.append((box[2] - box[0], box[3] - box[1]))
+    return fonts, sizes, gap
+
+
 def static_screen(width, height):
     canvas = Image.new("RGB", (width, height), (0, 0, 0))
     draw = ImageDraw.Draw(canvas)
-    title = 11 if height >= 96 else 9
-    body = 9 if height >= 96 else 8
-    fonts = {
-        True: ImageFont.truetype(str(FONT), title),
-        False: ImageFont.truetype(str(FONT_SMALL), body),
-    }
-    gap = 3 if height >= 96 else 2
-    sizes = []
-    for text, bold in STATIC_LINES:
-        box = draw.textbbox((0, 0), text, font=fonts[bold])
-        sizes.append((text, bold, box[2] - box[0], box[3] - box[1]))
-    total = sum(item[3] for item in sizes) + gap * (len(sizes) - 1)
+    fonts, sizes, gap = largest_fonts(width, height)
+    total = sum(h for _, h in sizes) + gap * (len(sizes) - 1)
     y = max(1, (height - total) // 2)
-    for text, bold, tw, th in sizes:
+    for (text, bold), (tw, th) in zip(STATIC_LINES, sizes):
         draw.text(((width - tw) / 2, y), text, font=fonts[bold], fill=TEXT)
         y += th + gap
     return canvas
@@ -91,10 +120,15 @@ def main():
     write_raw(BOOT / "boot_static.raw", [static])
     write_raw(BOOT / "boot_static_20.raw", [static_screen(160, 80)])
 
-    frames = windows_frames(184, 96)
-    frames[len(frames) // 2].save(BOOT / "boot-anim-preview.png")
-    write_raw(BOOT / "boot_anim.raw", frames)
-    write_raw(BOOT / "boot_anim_20.raw", windows_frames(160, 80))
+    # Boot animation: hold the static DVT2 screen, then play Windows.
+    win = windows_frames(184, 96)
+    held = [static] * STATIC_HOLD_FRAMES + win
+    held[STATIC_HOLD_FRAMES // 2].save(BOOT / "boot-anim-preview.png")
+    write_raw(BOOT / "boot_anim.raw", held)
+    write_raw(
+        BOOT / "boot_anim_20.raw",
+        [static_screen(160, 80)] * STATIC_HOLD_FRAMES + windows_frames(160, 80),
+    )
 
 
 if __name__ == "__main__":

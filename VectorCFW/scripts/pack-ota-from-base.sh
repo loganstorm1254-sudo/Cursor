@@ -68,7 +68,7 @@ rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
 # Brand version files if present
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true
-# rampost draws the first boot screen, before vic-bootAnim. Replace the WireOS splash.
+# rampost draws the static WireOS splash before vic-bootAnim. Replace that frame only.
 if [[ -f "$ROOT/boot/boot_static.raw" && -f "$WORKDIR/edits/usr/bin/rampost" ]]; then
   python3 "$ROOT/scripts/patch-rampost-screen.py" \
     "$WORKDIR/edits/usr/bin/rampost" \

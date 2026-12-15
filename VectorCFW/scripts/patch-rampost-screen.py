@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Replace the WireOS splash inside rampost with the static boot screen."""
+"""Replace the static WireOS pre-boot splash inside rampost with the DVT2 screen.
+
+WireOS stores that splash as one RGB565 face frame in rampost's .data section.
+It is shown before vic-bootAnim plays boot_anim.raw.
+"""
 
 import sys
 from pathlib import Path
@@ -13,11 +17,13 @@ def find_screen(blob: bytes) -> int:
     slice_at = int.from_bytes(sig[:4], "little")
     needle = sig[4:]
     at = blob.find(needle)
-    if at < 0 or blob.find(needle, at + 1) >= 0:
-        raise SystemExit("Could not find the rampost boot screen.")
+    if at < 0:
+        raise SystemExit("Could not find the WireOS rampost splash.")
+    if blob.find(needle, at + 1) >= 0:
+        raise SystemExit("WireOS rampost splash signature matched more than once.")
     offset = at - slice_at
     if offset < 0 or offset + FRAME_BYTES > len(blob):
-        raise SystemExit("Rampost boot screen is outside the binary.")
+        raise SystemExit("WireOS rampost splash is outside the binary.")
     return offset
 
 
@@ -32,7 +38,7 @@ def main():
     offset = find_screen(bytes(blob))
     blob[offset : offset + FRAME_BYTES] = screen
     rampost.write_bytes(blob)
-    print(f"patched {rampost} boot screen at offset {offset}")
+    print(f"patched WireOS splash in {rampost} at offset {offset}")
 
 
 if __name__ == "__main__":

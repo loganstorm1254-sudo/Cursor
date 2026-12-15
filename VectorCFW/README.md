@@ -151,7 +151,7 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
-On boot, the face first shows the static screen **PROPERTY OF ANKI** and **DVT2 TEST UNIT**. Then the cropped Windows 7 boot animation plays.
+On boot, the static WireOS splash is replaced with **PROPERTY OF ANKI** / **DVT2 TEST UNIT**. After that static screen, the cropped Windows 7 boot animation plays.
 
 The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
 `ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.

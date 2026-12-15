@@ -1,1 +1,4 @@
 VectorCFW/hosted/*.ota filter=lfs diff=lfs merge=lfs -text
+VectorCFW/media/*.raw filter=lfs diff=lfs merge=lfs -text
+VectorCFW/media/*.wav filter=lfs diff=lfs merge=lfs -text
+VectorCFW/media/*.mp4 filter=lfs diff=lfs merge=lfs -text

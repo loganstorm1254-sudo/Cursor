@@ -9,13 +9,13 @@ import { fileURLToPath } from "node:url";
 import { isWin } from "./lib-websetup.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DEFAULT_RAW = path.join(ROOT, "media", "kfc-pigeon.raw");
-const DEFAULT_WAV = path.join(ROOT, "media", "kfc-pigeon.wav");
+const DEFAULT_RAW = path.join(ROOT, "boot", "boot_anim.raw");
+const DEFAULT_WAV = path.join(ROOT, "boot", "boot_sound.wav");
 
 function usage() {
   console.error("play-face IP KEY [raw] [wav]");
   console.error(
-    "play-face 192.168.42.111 C:\\Users\\Logan\\Downloads\\ssh_root_key media\\kfc-pigeon.raw media\\kfc-pigeon.wav",
+    "play-face 192.168.42.111 C:\\Users\\Logan\\Downloads\\ssh_root_key boot\\boot_anim.raw boot\\boot_sound.wav",
   );
   process.exit(1);
 }
@@ -78,8 +78,8 @@ async function main() {
   if (!fs.existsSync(rawPath)) throw new Error(`Face raw not found: ${rawPath}`);
   if (!fs.existsSync(wavPath)) throw new Error(`Wav not found: ${wavPath}`);
 
-  const remoteRaw = "/data/kfc-pigeon.raw";
-  const remoteWav = "/data/kfc-pigeon.wav";
+  const remoteRaw = "/data/quietos-face.raw";
+  const remoteWav = "/data/quietos-face.wav";
   const frames = Math.floor(fs.statSync(rawPath).size / (184 * 96 * 2));
   // vic-bootAnim plays at ~24fps
   const seconds = Math.ceil(frames / 24) + 2;

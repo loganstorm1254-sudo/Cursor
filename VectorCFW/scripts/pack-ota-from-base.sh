@@ -69,7 +69,7 @@ rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true
 
-# QuietOS boot clip: KFC video frames + sound during vic-bootAnim.
+# QuietOS boot clip: the fish video, no static splash hold.
 ANIM_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/config/engine/animations"
 SOUND_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/sound"
 mkdir -p "$ANIM_DIR" "$SOUND_DIR"
@@ -79,8 +79,15 @@ fi
 if [[ -f "$ROOT/boot/boot_anim_20.raw" ]]; then
   cp -f "$ROOT/boot/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw"
 fi
-# No DVT2 static screen.
 rm -f "$ANIM_DIR/boot_static.raw" "$ANIM_DIR/boot_static_20.raw"
+# The WireOS logo is one frame inside rampost, shown before vic-bootAnim.
+# Replace it with the first frame of the boot video.
+if [[ -f "$ROOT/boot/boot_anim.raw" && -f "$WORKDIR/edits/usr/bin/rampost" ]]; then
+  dd if="$ROOT/boot/boot_anim.raw" of="$WORKDIR/rampost-frame.raw" bs=35328 count=1 status=none
+  python3 "$ROOT/scripts/patch-rampost-screen.py" \
+    "$WORKDIR/edits/usr/bin/rampost" \
+    "$WORKDIR/rampost-frame.raw"
+fi
 if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
   cp -f "$ROOT/resources/quietos-boot-sound.service" \

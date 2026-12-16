@@ -13,7 +13,7 @@ import { isWin } from "./lib-websetup.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
-const OTA_SIZE = 177141760;
+const OTA_SIZE = 236154880;
 
 function usage() {
   console.error("update-os IP KEY LINK");
@@ -29,10 +29,13 @@ function otaReady(filePath) {
 }
 
 function joinParts() {
-  const parts = [0, 1, 2, 3, 4].map((i) =>
-    path.join(ROOT, "ota-parts", `${OTA_NAME}.part0${i}`),
-  );
-  if (!parts.every((part) => fs.existsSync(part))) {
+  const parts = [];
+  for (let i = 0; i < 100; i++) {
+    const part = path.join(ROOT, "ota-parts", `${OTA_NAME}.part${String(i).padStart(2, "0")}`);
+    if (!fs.existsSync(part)) break;
+    parts.push(part);
+  }
+  if (parts.length === 0) {
     return null;
   }
   const dest = path.join(ROOT, "out", OTA_NAME);

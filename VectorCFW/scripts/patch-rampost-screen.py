@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replace the static WireOS pre-boot splash inside rampost with the DVT2 screen.
+"""Replace the static WireOS pre-boot splash inside rampost with one boot frame.
 
 WireOS stores that splash as one RGB565 face frame in rampost's .data section.
 It is shown before vic-bootAnim plays boot_anim.raw.

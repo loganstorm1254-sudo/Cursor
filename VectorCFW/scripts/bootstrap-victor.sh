@@ -7,8 +7,6 @@ WORK="${QUIETOS_WORK:-$ROOT/.work}"
 VICTOR="$WORK/wire-os-victor"
 BASE_COMMIT="$(tr -d '[:space:]' < "$ROOT/patches/BASE_COMMIT.txt")"
 PATCH="$ROOT/patches/0001-quietos-ignore-fault-898-899.patch"
-BOOT_PATCH="$ROOT/patches/0002-quietos-dvt2-boot.patch"
-
 mkdir -p "$WORK"
 
 if [[ ! -d "$VICTOR/.git" ]]; then
@@ -33,14 +31,7 @@ git -C "$VICTOR" apply "$PATCH" || {
     "$VICTOR/robot/include/anki/cozmo/shared/factory/faultCodes.h"
 }
 
-echo "==> Applying QuietOS bootAnim patch (optional static path support)"
-git -C "$VICTOR" apply "$BOOT_PATCH" || {
-  echo "Boot patch already applied or fuzzy — verifying boot marker..."
-  grep -q 'boot_static.raw' \
-    "$VICTOR/animProcess/src/bootAnim/bootAnim.cpp" || true
-}
-
-echo "==> Installing the KFC pigeon boot animation"
+echo "==> Installing the funky town fish boot animation"
 ANIM_DIR="$VICTOR/resources/config/engine/animations"
 cp -f "$ROOT/boot/boot_anim.raw" "$ANIM_DIR/boot_anim.raw"
 cp -f "$ROOT/boot/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw"

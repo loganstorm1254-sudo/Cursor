@@ -151,7 +151,7 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
-On boot, Vector plays the first 15 seconds of the Claude's Plan lyric video on the face with sound. The boot sound service does not keep the boot animation running, so sleep can still dim the screen. Triple-click speaker mute is restored after reboot.
+On boot, Vector plays the funky town fish video on the face with sound, from the start, for the whole clip. The old static splash is the first frame of that video, then the animation takes over. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Triple-click speaker mute is restored after reboot.
 
 The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
 `ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.

@@ -5,10 +5,12 @@ ConditionPathExists=/anki/data/assets/cozmo_resources/sound/boot_sound.wav
 ConditionPathExists=!/dev/rampost_error
 After=vic-bootAnim.service
 Before=vic-anim.service
+PartOf=vic-bootAnim.service
 
 [Service]
-Type=oneshot
+Type=simple
 ExecStart=/usr/bin/aplay -q /anki/data/assets/cozmo_resources/sound/boot_sound.wav
+KillMode=control-group
 
 [Install]
 WantedBy=sysinit.target

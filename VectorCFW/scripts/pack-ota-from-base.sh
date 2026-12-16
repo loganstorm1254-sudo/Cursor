@@ -88,13 +88,11 @@ if [[ -f "$ROOT/boot/boot_anim.raw" && -f "$WORKDIR/edits/usr/bin/rampost" ]]; t
     "$WORKDIR/edits/usr/bin/rampost" \
     "$WORKDIR/rampost-frame.raw"
 fi
-# Orange swirl drawn inside the eye shapes.
-OVERLAY_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/assets/faceOverlays"
-if [[ -f "$ROOT/resources/quietos-eyes.jpg" ]]; then
-  mkdir -p "$OVERLAY_DIR" "$WORKDIR/edits/anki/bin" \
+# Clear a custom eye picture left on /data by an older QuietOS image.
+if [[ -f "$ROOT/resources/quietos-eye-overlay.sh" ]]; then
+  mkdir -p "$WORKDIR/edits/anki/bin" \
     "$WORKDIR/edits/usr/lib/systemd/system" \
     "$WORKDIR/edits/etc/systemd/system/vic-anim.service.wants"
-  cp -f "$ROOT/resources/quietos-eyes.jpg" "$OVERLAY_DIR/quietos-eyes.jpg"
   cp -f "$ROOT/resources/quietos-eye-overlay.sh" "$WORKDIR/edits/anki/bin/quietos-eye-overlay.sh"
   chmod 755 "$WORKDIR/edits/anki/bin/quietos-eye-overlay.sh"
   cp -f "$ROOT/resources/quietos-eye-overlay.service" \

@@ -1,18 +1,12 @@
 #!/bin/sh
-# Put the orange swirl on Vector's eyes before vic-anim draws the face.
-SRC=/anki/data/assets/cozmo_resources/assets/faceOverlays/quietos-eyes.jpg
+# Turn custom eye pictures off. /data keeps the old swirl across an OTA.
 INI=/data/data/com.anki.victor/cache/consoleVarsAnim.ini
 
-mkdir -p /data/data /data/data/com.anki.victor/cache
-cp -f "$SRC" /data/data/customFaceOverlay.jpg
-
+rm -f /data/data/customFaceOverlay.jpg
+mkdir -p /data/data/com.anki.victor/cache
 touch "$INI"
 tmp=/tmp/quietos-consoleVarsAnim.ini
 grep -v -E '^(kProcFace_CustomEyes|kProcFace_FlavorOfGay|kProcFace_CustomEyeOpacity)[[:space:]]*=' "$INI" > "$tmp" || true
-cat >> "$tmp" << 'EOF'
-kProcFace_CustomEyes=1
-kProcFace_FlavorOfGay=8
-kProcFace_CustomEyeOpacity=1
-EOF
+printf '%s\n' 'kProcFace_CustomEyes=0' >> "$tmp"
 mv "$tmp" "$INI"
 exit 0

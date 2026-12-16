@@ -1,11 +1,6 @@
 # Face clips
 
-`kfc-pigeon.raw` + `kfc-pigeon.wav` are a short (~15s) cut of the KFC Pigeon Yodel for Vector's face.
+The boot clip is the first 15 seconds of the Claude's Plan lyric video.
 
-Boot uses the same clip via `boot/boot_anim.raw` and `boot/boot_sound.wav`.
-
-Play again while booted:
-
-```bat
-play-face 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key
-```
+`boot/boot_anim.raw` and `boot/boot_sound.wav` are what the robot plays at boot.
+`kfc-pigeon.raw` and `kfc-pigeon.wav` are the same clip, used by `play-face.bat`.

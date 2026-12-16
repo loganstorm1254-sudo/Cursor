@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Turn media/funky-town-fish.mp4 into the Vector boot animation.
+"""Build the boot animation from media/boot-photo.png and media/boot-track.mp3.
 
-vic-bootAnim plays raw RGB565 frames at 24 fps. Both face sizes are written:
-184x96 (Santek) and 160x80 (Midas). The whole clip is used, from the start.
+The photo slowly zooms in for the length of the track. vic-bootAnim plays the
+raw RGB565 frames at 24 fps. Both face sizes are written.
 """
 
 import subprocess
@@ -11,21 +11,44 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT / "boot"
-SRC = ROOT / "media" / "funky-town-fish.mp4"
+PHOTO = ROOT / "media" / "boot-photo.png"
+AUDIO = ROOT / "media" / "boot-track.mp3"
 
 
-def encode(width, height, dest):
+def duration_seconds():
+    out = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            str(AUDIO),
+        ],
+        text=True,
+    )
+    return float(out.strip())
+
+
+def encode(width, height, frames, dest):
+    # Pre-scale so zoompan is not chewing a 1500px image for every frame.
+    zoom = f"1+0.22*on/{max(frames - 1, 1)}"
     subprocess.check_call(
         [
             "ffmpeg",
             "-y",
             "-i",
-            str(SRC),
+            str(PHOTO),
             "-vf",
             (
-                f"fps=24,scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,format=rgb565le"
+                "scale=640:640:force_original_aspect_ratio=increase,crop=640:640,"
+                f"zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d={frames}:s={width}x{height}:fps=24,format=rgb565le"
             ),
+            "-frames:v",
+            str(frames),
             "-f",
             "rawvideo",
             str(dest),
@@ -33,23 +56,24 @@ def encode(width, height, dest):
     )
     frame = width * height * 2
     size = dest.stat().st_size
-    if size % frame != 0 or size == 0:
-        raise SystemExit(f"{dest.name} is {size} bytes, not a whole number of frames")
-    print(f"wrote {dest.name}: {size // frame} frames, {size} bytes")
+    if size != frames * frame:
+        raise SystemExit(f"{dest.name} is {size} bytes, expected {frames * frame}")
+    print(f"wrote {dest.name}: {frames} frames, {size} bytes")
 
 
 def main():
-    if not SRC.exists():
-        raise SystemExit(f"Missing {SRC}")
+    if not PHOTO.exists() or not AUDIO.exists():
+        raise SystemExit(f"Need {PHOTO} and {AUDIO}")
     BOOT.mkdir(parents=True, exist_ok=True)
-    encode(184, 96, BOOT / "boot_anim.raw")
-    encode(160, 80, BOOT / "boot_anim_20.raw")
+    frames = max(1, int(duration_seconds() * 24))
+    encode(184, 96, frames, BOOT / "boot_anim.raw")
+    encode(160, 80, frames, BOOT / "boot_anim_20.raw")
     subprocess.check_call(
         [
             "ffmpeg",
             "-y",
             "-i",
-            str(SRC),
+            str(AUDIO),
             "-ac",
             "1",
             "-ar",

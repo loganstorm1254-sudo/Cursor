@@ -48,7 +48,8 @@ Put Vector on the charger.
 Double-tap the backpack button to pair.
 Triple-click the backpack button to turn speaker sound off or on.
 
-On boot, Vector plays the funky town fish video on the face with sound, from the start.
+On boot, Vector plays a slow zoom on the photo with the track you picked.
+His eyes are filled with the orange swirl.
 Triple-click speaker mute stays off across reboots.
 A small sound-off icon stays on the right of the face while the speaker is off.
 Hold the backpack button about 15 seconds for recovery / custom OTA.

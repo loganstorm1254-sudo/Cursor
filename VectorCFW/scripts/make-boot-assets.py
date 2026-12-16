@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build the boot animation from media/boot-photo.png and media/boot-track.mp3.
 
-The photo slowly zooms in for the length of the track. vic-bootAnim plays the
-raw RGB565 frames at 24 fps. Both face sizes are written.
+The photo slowly zooms in while the start of the track plays. vic-bootAnim
+plays the raw RGB565 frames at 24 fps. Both face sizes are written.
+The clip is capped so the boot files fit on the robot with room to spare.
 """
 
 import subprocess
@@ -13,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT / "boot"
 PHOTO = ROOT / "media" / "boot-photo.png"
 AUDIO = ROOT / "media" / "boot-track.mp3"
+# First minute of the track. The full song is longer than a boot should be.
+MAX_SECONDS = 60
 
 
 def duration_seconds():
@@ -65,13 +68,16 @@ def main():
     if not PHOTO.exists() or not AUDIO.exists():
         raise SystemExit(f"Need {PHOTO} and {AUDIO}")
     BOOT.mkdir(parents=True, exist_ok=True)
-    frames = max(1, int(duration_seconds() * 24))
+    seconds = min(duration_seconds(), MAX_SECONDS)
+    frames = max(1, int(seconds * 24))
     encode(184, 96, frames, BOOT / "boot_anim.raw")
     encode(160, 80, frames, BOOT / "boot_anim_20.raw")
     subprocess.check_call(
         [
             "ffmpeg",
             "-y",
+            "-t",
+            f"{frames / 24:.3f}",
             "-i",
             str(AUDIO),
             "-ac",

@@ -48,7 +48,7 @@ Put Vector on the charger.
 Double-tap the backpack button to pair.
 Triple-click the backpack button to turn speaker sound off or on.
 
-On boot, Vector plays a slow zoom on the photo with the track you picked.
+On boot, Vector plays a slow zoom on the photo with the first minute of the track.
 His eyes are filled with the orange swirl.
 Triple-click speaker mute stays off across reboots.
 A small sound-off icon stays on the right of the face while the speaker is off.

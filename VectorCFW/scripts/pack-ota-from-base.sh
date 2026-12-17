@@ -164,15 +164,9 @@ if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
   mkdir -p "$WORKDIR/edits/anki/bin"
   cp -f "$ROOT/resources/quietos-boot-sound.sh" "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
-  cp -f "$ROOT/resources/quietos-boot-anim.sh" "$WORKDIR/edits/anki/bin/quietos-boot-anim.sh"
-  chmod 755 "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh" \
-    "$WORKDIR/edits/anki/bin/quietos-boot-anim.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
   cp -f "$ROOT/resources/quietos-boot-sound.service" \
     "$WORKDIR/edits/usr/lib/systemd/system/quietos-boot-sound.service"
-  cp -f "$ROOT/resources/vic-bootAnim.service" \
-    "$WORKDIR/edits/usr/lib/systemd/system/vic-bootAnim.service"
-  cp -f "$ROOT/resources/rampost.service" \
-    "$WORKDIR/edits/usr/lib/systemd/system/rampost.service"
   mkdir -p "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants"
   ln -sfn /usr/lib/systemd/system/quietos-boot-sound.service \
     "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants/quietos-boot-sound.service"

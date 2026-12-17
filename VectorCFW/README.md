@@ -151,7 +151,7 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
-On boot, Vector plays a slow zoom on the photo with the first minute of the track. The still splash before it moves is the first frame of the same photo. The track plays when you turn him on. The overnight RAM reboot stays quiet. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Eyes stay the normal Vector eyes. Triple-click speaker mute is restored after reboot.
+On boot, Vector plays a slow zoom on the photo with the first minute of the track. The still splash before it moves is the first frame of the same photo. The track plays when you turn him on. The overnight RAM reboot stays quiet. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Eyes stay the normal Vector eyes. Distance-sensor walls fade after 30 seconds, and the charger search looks around once and then drives. Triple-click speaker mute is restored after reboot.
 
 The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
 `ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.

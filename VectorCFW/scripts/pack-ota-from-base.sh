@@ -100,6 +100,21 @@ if [[ -f "$ROOT/resources/quietos-eye-overlay.sh" ]]; then
   ln -sfn /usr/lib/systemd/system/quietos-eye-overlay.service \
     "$WORKDIR/edits/etc/systemd/system/vic-anim.service.wants/quietos-eye-overlay.service"
 fi
+# Forget distance-sensor walls quickly, and shorten the in-place charger search.
+if [[ -f "$ROOT/resources/quietos-nav.sh" ]]; then
+  mkdir -p "$WORKDIR/edits/anki/bin" \
+    "$WORKDIR/edits/usr/lib/systemd/system" \
+    "$WORKDIR/edits/etc/systemd/system/vic-engine.service.wants"
+  cp -f "$ROOT/resources/quietos-nav.sh" "$WORKDIR/edits/anki/bin/quietos-nav.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-nav.sh"
+  cp -f "$ROOT/resources/quietos-nav.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/quietos-nav.service"
+  ln -sfn /usr/lib/systemd/system/quietos-nav.service \
+    "$WORKDIR/edits/etc/systemd/system/vic-engine.service.wants/quietos-nav.service"
+  HOME_JSON="$WORKDIR/edits/anki/data/assets/cozmo_resources/config/engine/behaviorComponent/behaviors/victorBehaviorTree/highLevelDelegates/getHomeBehaviors"
+  cp -f "$ROOT/resources/nav/findHome.json" "$HOME_JSON/findHome.json"
+  cp -f "$ROOT/resources/nav/findHomeInHabitat.json" "$HOME_JSON/findHomeInHabitat.json"
+fi
 if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
   cp -f "$ROOT/resources/quietos-boot-sound.service" \

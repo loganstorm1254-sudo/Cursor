@@ -1,0 +1,35 @@
+{
+  "behaviorClass": "FindHome",
+  "behaviorID": "FindHomeInHabitat",
+
+  "associatedActiveFeature": "FindHome",
+
+  "wantsToBeActivatedCondition": {
+    "conditionType": "Compound",
+    "not": {
+      "conditionType": "ObjectKnown",
+      "objectTypes": [ "Charger_Basic" ],
+      "maxAge_ms" : 300000
+    }
+  },
+
+  "wantsToCancelSelfCondition" : {
+    "conditionType" : "ObjectKnown",
+    "objectTypes" : [ "Charger_Basic" ],
+    "maxAge_ms" : 5000
+  },
+
+  "searchTurnAnimTrigger" : "ChargerDockingSearchSingleTurn",
+
+  "minSearchAngleSweep_deg" : 300.0,
+  "maxSearchTurns" : 6,
+
+  "recentSearchWindow_sec" : 3600.0,
+  "maxNumRecentSearches" : 1,
+
+  "minDrivingDist_mm" : 0,
+  "maxDrivingDist_mm" : 400,
+
+  "numSearchesBeforePlayingPostSearchAnim" : -1,
+  "postSearchAnimTrigger" : "Count"
+}

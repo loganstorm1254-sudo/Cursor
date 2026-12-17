@@ -3,11 +3,8 @@ Description=QuietOS boot sound (plays with vic-bootAnim)
 DefaultDependencies=no
 ConditionPathExists=/anki/data/assets/cozmo_resources/sound/boot_sound.wav
 ConditionPathExists=!/dev/rampost_error
-# Do not After=mount-data. That service is ordered after sysinit, and this
-# unit has to be before sysinit with the boot animation. The script looks
-# for the overnight reboot marker itself.
 After=vic-bootAnim.service
-Before=sysinit.target vic-anim.service ankiinit.service
+Before=sysinit.target
 PartOf=vic-bootAnim.service
 
 [Service]

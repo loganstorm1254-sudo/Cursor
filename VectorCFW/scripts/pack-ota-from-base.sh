@@ -164,12 +164,35 @@ if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
   mkdir -p "$WORKDIR/edits/anki/bin"
   cp -f "$ROOT/resources/quietos-boot-sound.sh" "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
-  chmod 755 "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
+  cp -f "$ROOT/resources/quietos-boot-anim.sh" "$WORKDIR/edits/anki/bin/quietos-boot-anim.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh" \
+    "$WORKDIR/edits/anki/bin/quietos-boot-anim.sh"
   cp -f "$ROOT/resources/quietos-boot-sound.service" \
     "$WORKDIR/edits/usr/lib/systemd/system/quietos-boot-sound.service"
+  cp -f "$ROOT/resources/vic-bootAnim.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/vic-bootAnim.service"
+  cp -f "$ROOT/resources/rampost.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/rampost.service"
   mkdir -p "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants"
   ln -sfn /usr/lib/systemd/system/quietos-boot-sound.service \
     "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants/quietos-boot-sound.service"
+  python3 - "$WORKDIR/edits/usr/sbin/rebooter.sh" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+old = "  status /data/maintenance_reboot 1\n  /sbin/reboot\n"
+new = """  if mount -o remount,rw / >/dev/null 2>&1; then
+    echo 1 > /etc/quietos-maintenance-reboot
+    mount -o remount,ro / >/dev/null 2>&1 || true
+  fi
+  status /data/maintenance_reboot 1
+  /sbin/reboot
+"""
+if old not in text:
+    raise SystemExit("rebooter.sh is missing the maintenance reboot lines")
+path.write_text(text.replace(old, new, 1))
+PY
 fi
 
 sync

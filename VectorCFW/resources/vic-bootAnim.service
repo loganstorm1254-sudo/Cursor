@@ -1,0 +1,18 @@
+[Unit]
+Description=Victor Boot Animator
+SourcePath=/anki/bin/vic-bootAnim
+DefaultDependencies=no
+ConditionPathExists=!/dev/rampost_error
+Before=sysinit.target
+
+[Service]
+Type=simple
+Restart=no
+RemainAfterExit=no
+ExecStart=/bin/sh /anki/bin/quietos-boot-anim.sh
+ExecStopPost=/anki/bin/vic-on-exit
+Group=anki
+UMask=0002
+
+[Install]
+WantedBy=sysinit.target

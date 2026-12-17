@@ -162,6 +162,9 @@ if [[ -f "$ROOT/voice/build-arm.sh" ]]; then
 fi
 if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
+  mkdir -p "$WORKDIR/edits/anki/bin"
+  cp -f "$ROOT/resources/quietos-boot-sound.sh" "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
   cp -f "$ROOT/resources/quietos-boot-sound.service" \
     "$WORKDIR/edits/usr/lib/systemd/system/quietos-boot-sound.service"
   mkdir -p "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants"

@@ -3,16 +3,16 @@ Description=QuietOS boot sound (plays with vic-bootAnim)
 DefaultDependencies=no
 ConditionPathExists=/anki/data/assets/cozmo_resources/sound/boot_sound.wav
 ConditionPathExists=!/dev/rampost_error
-# rebooter.sh writes this before the overnight RAM reboot. ankiinit moves it
-# aside later, so look after /data is mounted and before ankiinit runs.
-ConditionPathExists=!/data/maintenance_reboot
-After=vic-bootAnim.service mount-data.service
+# Do not After=mount-data. That service is ordered after sysinit, and this
+# unit has to be before sysinit with the boot animation. The script looks
+# for the overnight reboot marker itself.
+After=vic-bootAnim.service
 Before=sysinit.target vic-anim.service ankiinit.service
 PartOf=vic-bootAnim.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/aplay -q /anki/data/assets/cozmo_resources/sound/boot_sound.wav
+ExecStart=/bin/sh /anki/bin/quietos-boot-sound.sh
 KillMode=control-group
 
 [Install]

@@ -115,6 +115,51 @@ if [[ -f "$ROOT/resources/quietos-nav.sh" ]]; then
   cp -f "$ROOT/resources/nav/findHome.json" "$HOME_JSON/findHome.json"
   cp -f "$ROOT/resources/nav/findHomeInHabitat.json" "$HOME_JSON/findHomeInHabitat.json"
 fi
+# On-robot listener for "go to sleep", "fist bump", and "go home".
+if [[ -f "$ROOT/voice/build-arm.sh" ]]; then
+  bash "$ROOT/voice/build-arm.sh"
+  VOICE_OUT="$ROOT/.work/voice-out"
+  mkdir -p "$WORKDIR/edits/anki/bin" \
+    "$WORKDIR/edits/anki/lib" \
+    "$WORKDIR/edits/anki/etc" \
+    "$WORKDIR/edits/anki/data/quietos" \
+    "$WORKDIR/edits/etc/ssl/certs/local" \
+    "$WORKDIR/edits/usr/lib/systemd/system" \
+    "$WORKDIR/edits/usr/lib/systemd/system/anki-robot.target.wants" \
+    "$WORKDIR/edits/etc/systemd/system/vic-cloud.service.wants"
+  cp -f "$VOICE_OUT/quietos-chipper" "$WORKDIR/edits/anki/bin/quietos-chipper"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-chipper"
+  cp -f "$VOICE_OUT/libvosk.so" "$WORKDIR/edits/anki/lib/libvosk.so"
+  rm -rf "$WORKDIR/edits/anki/data/quietos/vosk-model-small-en-us-0.15"
+  cp -a "$VOICE_OUT/vosk-model-small-en-us-0.15" \
+    "$WORKDIR/edits/anki/data/quietos/vosk-model-small-en-us-0.15"
+  cp -f "$ROOT/resources/quietos-voice.sh" "$WORKDIR/edits/anki/bin/quietos-voice.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-voice.sh"
+  cp -f "$ROOT/resources/quietos-chipper.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/quietos-chipper.service"
+  ln -sfn /usr/lib/systemd/system/quietos-chipper.service \
+    "$WORKDIR/edits/etc/systemd/system/vic-cloud.service.wants/quietos-chipper.service"
+  ln -sfn /usr/lib/systemd/system/quietos-chipper.service \
+    "$WORKDIR/edits/usr/lib/systemd/system/anki-robot.target.wants/quietos-chipper.service"
+  cp -f "$ROOT/resources/quietos-server-config.json" \
+    "$WORKDIR/edits/anki/data/assets/cozmo_resources/config/server_config.json"
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+    -keyout "$WORKDIR/quietos-chipper.key" \
+    -out "$WORKDIR/quietos-chipper.crt" \
+    -subj "/CN=127.0.0.1" \
+    -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign" \
+    -addext "extendedKeyUsage=serverAuth"
+  cp -f "$WORKDIR/quietos-chipper.crt" "$WORKDIR/edits/anki/etc/quietos-chipper.crt"
+  cp -f "$WORKDIR/quietos-chipper.crt" "$WORKDIR/edits/anki/etc/wirepod-cert.crt"
+  cp -f "$WORKDIR/quietos-chipper.crt" "$WORKDIR/edits/etc/ssl/certs/local/root.crt"
+  cp -f "$WORKDIR/quietos-chipper.key" "$WORKDIR/edits/anki/etc/quietos-chipper.key"
+  chmod 644 "$WORKDIR/edits/anki/etc/quietos-chipper.crt" \
+    "$WORKDIR/edits/anki/etc/wirepod-cert.crt" \
+    "$WORKDIR/edits/etc/ssl/certs/local/root.crt"
+  chmod 600 "$WORKDIR/edits/anki/etc/quietos-chipper.key"
+fi
 if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
   cp -f "$ROOT/resources/quietos-boot-sound.service" \

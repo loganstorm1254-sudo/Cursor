@@ -1,0 +1,8 @@
+{
+	"jdocs": "vicapi.pvic.xyz:8081",
+	"tms": "vicapi.pvic.xyz:8081",
+	"chipper": "127.0.0.1:8443",
+	"check": "127.0.0.1:8084/ok",
+	"logfiles": "s3://anki-device-logs-prod/victor",
+	"appkey": "oDoa0quieSeir6goowai7f"
+}

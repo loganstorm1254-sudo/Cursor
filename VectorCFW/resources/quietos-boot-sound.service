@@ -3,8 +3,11 @@ Description=QuietOS boot sound (plays with vic-bootAnim)
 DefaultDependencies=no
 ConditionPathExists=/anki/data/assets/cozmo_resources/sound/boot_sound.wav
 ConditionPathExists=!/dev/rampost_error
-After=vic-bootAnim.service
-Before=vic-anim.service
+# rebooter.sh writes this before the overnight RAM reboot. ankiinit moves it
+# aside later, so look after /data is mounted and before ankiinit runs.
+ConditionPathExists=!/data/maintenance_reboot
+After=vic-bootAnim.service mount-data.service
+Before=sysinit.target vic-anim.service ankiinit.service
 PartOf=vic-bootAnim.service
 
 [Service]

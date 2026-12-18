@@ -1,6 +1,6 @@
 #!/bin/sh
 # Play the KFC clip on the face with sound, then hand the screen back.
-# Spoken as "hey vector" then "kfc". Only one play at a time.
+# Spoken as "hey vector" then "music". Only one play at a time.
 lock=/run/quietos-play-kfc.lock
 if ! mkdir "$lock" 2>/dev/null; then
   exit 0

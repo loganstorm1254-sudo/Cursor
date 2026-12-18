@@ -28,8 +28,8 @@ var grammarPhrases = []string{
 	"go to your charger",
 	"find your charger",
 	"return to your charger",
-	"kfc",
-	"kay ef see",
+	"music",
+	"play music",
 	"[unk]",
 }
 
@@ -68,11 +68,11 @@ func CommandIntent(text string) (string, bool) {
 	if t == "" || t == "unk" {
 		return "", false
 	}
+	if hasWord(t, "music") {
+		return "intent_quietos_kfc", true
+	}
 	if hasWord(t, "fist") || hasWord(t, "bump") || hasWord(t, "fistbump") {
 		return "intent_play_fistbump", true
-	}
-	if hasWord(t, "kfc") || strings.Contains(t, "kay ef see") {
-		return "intent_quietos_kfc", true
 	}
 	if hasWord(t, "home") || hasWord(t, "charger") || hasWord(t, "dock") {
 		return "intent_system_charger", true

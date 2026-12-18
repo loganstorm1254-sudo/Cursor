@@ -8,12 +8,14 @@ import (
 // Phrases the on-robot recognizer is allowed to hear. Anything else should
 // come back as [unk] instead of a random sentence.
 var grammarPhrases = []string{
+	"kfc",
+	"play kfc",
+	"music",
+	"play music",
 	"go to sleep",
 	"go to bed",
 	"time to sleep",
 	"time for bed",
-	"go sleep",
-	"sleep",
 	"good night",
 	"goodnight",
 	"night night",
@@ -28,8 +30,6 @@ var grammarPhrases = []string{
 	"go to your charger",
 	"find your charger",
 	"return to your charger",
-	"music",
-	"play music",
 	"[unk]",
 }
 
@@ -62,13 +62,14 @@ func hasWord(text, word string) bool {
 }
 
 // CommandIntent maps a transcript onto the cloud intent names Vector already
-// has behaviors for. Empty when the words are not one of the three commands.
+// has behaviors for. Empty when the words are not one of the known commands.
 func CommandIntent(text string) (string, bool) {
 	t := normalizeHeard(text)
 	if t == "" || t == "unk" {
 		return "", false
 	}
-	if hasWord(t, "music") {
+	// Clip triggers first so short words like kfc never fall through to sleep.
+	if hasWord(t, "kfc") || hasWord(t, "music") {
 		return "intent_quietos_kfc", true
 	}
 	if hasWord(t, "fist") || hasWord(t, "bump") || hasWord(t, "fistbump") {
@@ -115,7 +116,7 @@ func textsFromVosk(raw string) []string {
 	return out
 }
 
-// bestCommand returns the first candidate that is one of the three commands.
+// bestCommand returns the first candidate that is one of the known commands.
 func bestCommand(candidates []string) (action, text string, ok bool) {
 	for _, c := range candidates {
 		if action, ok = CommandIntent(c); ok {

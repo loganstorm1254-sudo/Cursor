@@ -153,7 +153,7 @@ func (h *hearer) Push(audio []byte, encoding pb.AudioEncoding) (action, text str
 		if text != "" {
 			h.heard = text
 		}
-		if matched && h.enoughVoice() {
+		if matched && h.enoughVoiceFor(action) {
 			h.hits = 0
 			return action, text, true, nil
 		}
@@ -175,15 +175,27 @@ func (h *hearer) Push(audio []byte, encoding pb.AudioEncoding) (action, text str
 		h.last = action
 		h.hits = 1
 	}
-	// Wait for the same command on two chunks so a half-heard word does not fire.
-	if h.hits >= 2 && h.enoughVoice() {
+	needHits := 2
+	if action == "intent_quietos_kfc" {
+		// Short clip words should fire on the first clear partial.
+		needHits = 1
+	}
+	if h.hits >= needHits && h.enoughVoiceFor(action) {
 		return action, text, true, nil
 	}
 	return "", text, false, nil
 }
 
 func (h *hearer) enoughVoice() bool {
-	return h.voiced >= 16000/4
+	return h.enoughVoiceFor("")
+}
+
+func (h *hearer) enoughVoiceFor(action string) bool {
+	need := 16000 / 4
+	if action == "intent_quietos_kfc" {
+		need = 16000 / 8
+	}
+	return h.voiced >= need
 }
 
 func rms(pcm []byte) float64 {

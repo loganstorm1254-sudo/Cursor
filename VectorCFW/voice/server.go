@@ -76,13 +76,13 @@ func maybePlayKFC(action string) string {
 		log.Printf("kfc clip missing: %v", err)
 		return "intent_system_noaudio"
 	}
-	cmd := exec.Command("/bin/sh", script)
-	cmd.Stdout = nil
-	cmd.Stderr = nil
+	// Detach fully so systemd/chipper teardown cannot interrupt the clip or
+	// the eye restore that runs after it.
+	cmd := exec.Command("/bin/sh", "-c", "exec /bin/sh '"+script+"' </dev/null >/dev/null 2>&1 &")
 	if err := cmd.Start(); err != nil {
 		log.Printf("kfc play: %v", err)
 	} else {
-		go func() { _ = cmd.Wait() }()
+		_ = cmd.Process.Release()
 	}
 	return "intent_system_noaudio"
 }

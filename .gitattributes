@@ -4,3 +4,5 @@ VectorCFW/media/*.wav filter=lfs diff=lfs merge=lfs -text
 VectorCFW/media/*.mp4 filter=lfs diff=lfs merge=lfs -text
 VectorCFW/boot/*.raw filter=lfs diff=lfs merge=lfs -text
 VectorCFW/boot/*.wav filter=lfs diff=lfs merge=lfs -text
+VectorCFW/kfc/*.raw filter=lfs diff=lfs merge=lfs -text
+VectorCFW/kfc/*.wav filter=lfs diff=lfs merge=lfs -text

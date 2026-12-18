@@ -17,6 +17,8 @@ func TestCommandIntent(t *testing.T) {
 		{"give me a fist bump", "intent_play_fistbump", true},
 		{"go home", "intent_system_charger", true},
 		{"go to your charger", "intent_system_charger", true},
+		{"kfc", "intent_quietos_kfc", true},
+		{"play kfc", "intent_quietos_kfc", true},
 		{"[unk]", "", false},
 		{"unk", "", false},
 		{"what time is it", "", false},

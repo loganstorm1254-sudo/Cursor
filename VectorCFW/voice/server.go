@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -56,12 +57,34 @@ func (s *chipperServer) StreamingIntentGraph(stream pb.ChipperGrpc_StreamingInte
 		}
 		if matched {
 			log.Printf("voice command %s (%q)", action, text)
-			return sendIntent(stream, session, device, action, text)
+			return sendIntent(stream, session, device, maybePlayKFC(action), text)
 		}
 	}
 	action, text := hear.Finish()
 	log.Printf("voice command %s (%q)", action, text)
-	return sendIntent(stream, session, device, action, text)
+	return sendIntent(stream, session, device, maybePlayKFC(action), text)
+}
+
+// maybePlayKFC starts the face clip in the background and returns a quiet
+// intent so the listening face clears without a confused reaction.
+func maybePlayKFC(action string) string {
+	if action != "intent_quietos_kfc" {
+		return action
+	}
+	script := "/anki/bin/quietos-play-kfc.sh"
+	if _, err := os.Stat(script); err != nil {
+		log.Printf("kfc clip missing: %v", err)
+		return "intent_system_noaudio"
+	}
+	cmd := exec.Command("/bin/sh", script)
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	if err := cmd.Start(); err != nil {
+		log.Printf("kfc play: %v", err)
+	} else {
+		go func() { _ = cmd.Wait() }()
+	}
+	return "intent_system_noaudio"
 }
 
 func (s *chipperServer) StreamingConnectionCheck(stream pb.ChipperGrpc_StreamingConnectionCheckServer) error {

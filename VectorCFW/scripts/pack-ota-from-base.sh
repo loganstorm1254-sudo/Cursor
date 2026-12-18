@@ -135,6 +135,16 @@ if [[ -f "$ROOT/voice/build-arm.sh" ]]; then
     "$WORKDIR/edits/anki/data/quietos/vosk-model-small-en-us-0.15"
   cp -f "$ROOT/resources/quietos-voice.sh" "$WORKDIR/edits/anki/bin/quietos-voice.sh"
   chmod 755 "$WORKDIR/edits/anki/bin/quietos-voice.sh"
+  if [[ -f "$ROOT/kfc/kfc_anim.raw" && -f "$ROOT/kfc/kfc_sound.wav" ]]; then
+    mkdir -p "$WORKDIR/edits/anki/data/quietos/kfc"
+    cp -f "$ROOT/kfc/kfc_anim.raw" "$WORKDIR/edits/anki/data/quietos/kfc/kfc_anim.raw"
+    if [[ -f "$ROOT/kfc/kfc_anim_20.raw" ]]; then
+      cp -f "$ROOT/kfc/kfc_anim_20.raw" "$WORKDIR/edits/anki/data/quietos/kfc/kfc_anim_20.raw"
+    fi
+    cp -f "$ROOT/kfc/kfc_sound.wav" "$WORKDIR/edits/anki/data/quietos/kfc/kfc_sound.wav"
+    cp -f "$ROOT/resources/quietos-play-kfc.sh" "$WORKDIR/edits/anki/bin/quietos-play-kfc.sh"
+    chmod 755 "$WORKDIR/edits/anki/bin/quietos-play-kfc.sh"
+  fi
   cp -f "$ROOT/resources/quietos-chipper.service" \
     "$WORKDIR/edits/usr/lib/systemd/system/quietos-chipper.service"
   ln -sfn /usr/lib/systemd/system/quietos-chipper.service \

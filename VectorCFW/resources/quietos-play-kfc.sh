@@ -1,16 +1,14 @@
 #!/bin/sh
-# Play the KFC clip on the face with sound, then hand the screen back.
+# Play the music clip on the face with sound, then put the eyes and voice back.
 # Spoken as "hey vector" then "kfc" or "music". Only one play at a time.
 lock=/run/quietos-play-kfc.lock
 if ! mkdir "$lock" 2>/dev/null; then
   exit 0
 fi
-trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 
 raw=/anki/data/quietos/kfc/kfc_anim.raw
 raw20=/anki/data/quietos/kfc/kfc_anim_20.raw
 wav=/anki/data/quietos/kfc/kfc_sound.wav
-[ -f "$raw" ] && [ -f "$wav" ] || exit 0
 
 anim_dir=/anki/data/assets/cozmo_resources/config/engine/animations
 santek=$anim_dir/boot_anim.raw
@@ -25,57 +23,56 @@ cleanup_binds() {
   bound_midas=
 }
 
-# Stopping only vic-anim leaves vic-engine holding a dead face socket, so the
-# screen stays black. Bring both back in order after the clip.
-restore_eyes() {
+# Eyes first, then the brain, then the listener. Stopping only the face leaves
+# the engine on a dead socket, and leaving cloud down means he stops hearing.
+restore_robot() {
   systemctl stop vic-bootAnim >/dev/null 2>&1 || true
-  systemctl reset-failed vic-anim.service vic-engine.service >/dev/null 2>&1 || true
+  cleanup_binds
+  mount -o remount,ro / >/dev/null 2>&1 || true
+
+  systemctl reset-failed vic-anim.service vic-engine.service vic-cloud.service quietos-chipper.service >/dev/null 2>&1 || true
   systemctl stop vic-engine.service >/dev/null 2>&1 || true
   systemctl stop vic-anim.service >/dev/null 2>&1 || true
+
+  # Face process back immediately so the panel is not left black.
   systemctl start vic-anim.service >/dev/null 2>&1 || true
   i=0
-  while [ "$i" -lt 30 ]; do
-    if systemctl is-active --quiet vic-anim.service && pidof vic-anim >/dev/null 2>&1; then
-      break
-    fi
+  while [ "$i" -lt 40 ]; do
+    pidof vic-anim >/dev/null 2>&1 && break
     i=$((i + 1))
-    sleep 0.1
+    sleep 0.05
   done
+
   systemctl start vic-engine.service >/dev/null 2>&1 || true
   i=0
-  while [ "$i" -lt 40 ]; do
-    if systemctl is-active --quiet vic-anim.service && systemctl is-active --quiet vic-engine.service; then
-      return 0
-    fi
+  while [ "$i" -lt 80 ]; do
+    systemctl is-active --quiet vic-engine.service && break
     i=$((i + 1))
-    sleep 0.1
+    sleep 0.05
   done
-  systemctl start anki-robot.target >/dev/null 2>&1 || true
+
+  # Cloud and the on-robot listener have to come back or wake word dies
+  # until the next reboot.
+  systemctl restart quietos-chipper.service >/dev/null 2>&1 || systemctl start quietos-chipper.service >/dev/null 2>&1 || true
+  systemctl restart vic-cloud.service >/dev/null 2>&1 || systemctl start vic-cloud.service >/dev/null 2>&1 || true
+  systemctl start quietos-chipper.service >/dev/null 2>&1 || true
 }
+
+trap 'cleanup_binds; rmdir "$lock" 2>/dev/null || true' EXIT
+
+[ -f "$raw" ] && [ -f "$wav" ] || exit 0
 
 mount -o remount,rw / >/dev/null 2>&1 || true
 rm -f /persist/boot_anim.raw
 
-# Bind the clip over the boot frames. Instant, no multi-megabyte copy.
 if mount --bind "$raw" "$santek" >/dev/null 2>&1; then
   bound_santek=1
 else
-  # Fall back to a hardlink swap if bind mounts are blocked.
-  if [ ! -f "${santek}.quietos-stock" ]; then
-    cp -f "$santek" "${santek}.quietos-stock"
-  fi
-  mv -f "$santek" "${santek}.quietos-playing"
-  ln "$raw" "$santek" 2>/dev/null || cp -f "$raw" "$santek"
+  exit 0
 fi
 if [ -f "$raw20" ] && [ -f "$midas" ]; then
   if mount --bind "$raw20" "$midas" >/dev/null 2>&1; then
     bound_midas=1
-  else
-    if [ ! -f "${midas}.quietos-stock" ]; then
-      cp -f "$midas" "${midas}.quietos-stock"
-    fi
-    mv -f "$midas" "${midas}.quietos-playing"
-    ln "$raw20" "$midas" 2>/dev/null || cp -f "$raw20" "$midas"
   fi
 fi
 
@@ -90,17 +87,5 @@ amixer -c 0 cset name='RX3 Digital Volume' 74 >/dev/null 2>&1 || true
 /usr/bin/aplay -q "$wav" || true
 
 systemctl stop vic-bootAnim >/dev/null 2>&1 || true
-cleanup_binds
-if [ -f "${santek}.quietos-playing" ]; then
-  rm -f "$santek"
-  mv -f "${santek}.quietos-playing" "$santek"
-fi
-if [ -f "${midas}.quietos-playing" ]; then
-  rm -f "$midas"
-  mv -f "${midas}.quietos-playing" "$midas"
-fi
-sync
-mount -o remount,ro / >/dev/null 2>&1 || true
-
-restore_eyes
+restore_robot
 exit 0

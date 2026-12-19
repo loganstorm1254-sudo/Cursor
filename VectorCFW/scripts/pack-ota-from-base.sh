@@ -144,14 +144,8 @@ if [[ -f "$ROOT/voice/build-arm.sh" ]]; then
     cp -f "$ROOT/kfc/kfc_sound.wav" "$WORKDIR/edits/anki/data/quietos/kfc/kfc_sound.wav"
     cp -f "$ROOT/resources/quietos-play-kfc.sh" "$WORKDIR/edits/anki/bin/quietos-play-kfc.sh"
     chmod 755 "$WORKDIR/edits/anki/bin/quietos-play-kfc.sh"
-    # Stock boot frames kept beside the live names so play can swap with a
-    # hardlink instead of copying tens of MB when he hears kfc/music.
-    if [[ -f "$ANIM_DIR/boot_anim.raw" ]]; then
-      cp -f "$ANIM_DIR/boot_anim.raw" "$ANIM_DIR/boot_anim.raw.quietos-stock"
-    fi
-    if [[ -f "$ANIM_DIR/boot_anim_20.raw" ]]; then
-      cp -f "$ANIM_DIR/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw.quietos-stock"
-    fi
+    cp -f "$ROOT/resources/quietos-play-kfc.service" \
+      "$WORKDIR/edits/usr/lib/systemd/system/quietos-play-kfc.service"
   fi
   cp -f "$ROOT/resources/quietos-chipper.service" \
     "$WORKDIR/edits/usr/lib/systemd/system/quietos-chipper.service"

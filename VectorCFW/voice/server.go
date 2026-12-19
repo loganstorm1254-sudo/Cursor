@@ -76,11 +76,17 @@ func maybePlayKFC(action string) string {
 		log.Printf("kfc clip missing: %v", err)
 		return "intent_system_noaudio"
 	}
-	// Detach fully so systemd/chipper teardown cannot interrupt the clip or
-	// the eye restore that runs after it.
-	cmd := exec.Command("/bin/sh", "-c", "exec /bin/sh '"+script+"' </dev/null >/dev/null 2>&1 &")
+	// Run outside this process so restarting the listener after the clip
+	// cannot kill the restore, and so voice comes back without a reboot.
+	cmd := exec.Command("/bin/systemd-run", "--quiet", "--no-block", "--collect", "--unit=quietos-play-kfc", "/bin/sh", script)
 	if err := cmd.Start(); err != nil {
 		log.Printf("kfc play: %v", err)
+		fallback := exec.Command("/usr/bin/setsid", "/bin/sh", script)
+		if err := fallback.Start(); err != nil {
+			log.Printf("kfc play fallback: %v", err)
+		} else {
+			_ = fallback.Process.Release()
+		}
 	} else {
 		_ = cmd.Process.Release()
 	}

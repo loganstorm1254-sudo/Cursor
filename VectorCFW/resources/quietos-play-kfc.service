@@ -1,0 +1,8 @@
+[Unit]
+Description=QuietOS music clip on the face
+After=mount-data.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /anki/bin/quietos-play-kfc.sh
+TimeoutStartSec=180

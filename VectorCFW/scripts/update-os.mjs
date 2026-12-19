@@ -5,6 +5,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +13,7 @@ import { isWin } from "./lib-websetup.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
-const OTA_SIZE = 192901120;
+const OTA_SIZE = 340111360;
 
 function usage() {
   console.error("update-os IP KEY LINK");
@@ -28,10 +29,13 @@ function otaReady(filePath) {
 }
 
 function joinParts() {
-  const parts = [0, 1, 2, 3, 4].map((i) =>
-    path.join(ROOT, "ota-parts", `${OTA_NAME}.part0${i}`),
-  );
-  if (!parts.every((part) => fs.existsSync(part))) {
+  const parts = [];
+  for (let i = 0; i < 100; i++) {
+    const part = path.join(ROOT, "ota-parts", `${OTA_NAME}.part${String(i).padStart(2, "0")}`);
+    if (!fs.existsSync(part)) break;
+    parts.push(part);
+  }
+  if (parts.length === 0) {
     return null;
   }
   const dest = path.join(ROOT, "out", OTA_NAME);
@@ -69,6 +73,57 @@ function localAddresses() {
     }
   }
   return found;
+}
+
+function lanIp(robotIp) {
+  const prefix = robotIp.split(".").slice(0, 3).join(".");
+  const found = [];
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const addr of addrs || []) {
+      if (addr.family === "IPv4" && !addr.internal) found.push(addr.address);
+    }
+  }
+  return found.find((ip) => ip.startsWith(`${prefix}.`)) || found[0] || "";
+}
+
+function download(url, dest) {
+  return new Promise((resolve, reject) => {
+    const get = (current) => {
+      const lib = current.startsWith("https:") ? https : http;
+      lib.get(current, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          get(new URL(res.headers.location, current).href);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          reject(new Error(`OTA download failed: HTTP ${res.statusCode}`));
+          return;
+        }
+        const file = fs.createWriteStream(dest);
+        res.pipe(file);
+        file.on("finish", () => file.close(resolve));
+        file.on("error", reject);
+      }).on("error", reject);
+    };
+    get(url);
+  });
+}
+
+async function ensureRemoteOta(link) {
+  const dest = path.join(ROOT, "out", OTA_NAME);
+  if (otaReady(dest)) return dest;
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const partial = `${dest}.download`;
+  console.log(`Downloading ${link}`);
+  await download(link, partial);
+  const size = fs.statSync(partial).size;
+  if (size !== OTA_SIZE) {
+    fs.unlinkSync(partial);
+    throw new Error(`Downloaded OTA is ${size} bytes, expected ${OTA_SIZE}.`);
+  }
+  fs.renameSync(partial, dest);
+  return dest;
 }
 
 function allowFirewall(port) {
@@ -156,22 +211,36 @@ async function main() {
   }
 
   let server = null;
-  if (localAddresses().has(parsed.hostname)) {
-    const otaPath = ensureOta();
-    const port = parsed.port ? Number(parsed.port) : parsed.protocol === "https:" ? 443 : 80;
-    allowFirewall(port);
-    server = await serveOta(otaPath, port, parsed.pathname);
+  if (!localAddresses().has(parsed.hostname)) {
+    await ensureRemoteOta(link);
   }
+  const otaPath = ensureOta();
+  const host = localAddresses().has(parsed.hostname) ? parsed.hostname : lanIp(ip);
+  if (!host) {
+    throw new Error("This PC has no LAN IPv4 address for Vector to download from.");
+  }
+  const port = localAddresses().has(parsed.hostname) && parsed.port ? Number(parsed.port) : 8010;
+  const pathname = `/${OTA_NAME}`;
+  const robotLink = `http://${host}:${port}${pathname}`;
+  allowFirewall(port);
+  server = await serveOta(otaPath, port, pathname);
+  console.log(`Vector will download ${robotLink}`);
+  console.log("Leave this window open until the percent line finishes.");
 
+  const started = Date.now();
   try {
+    const remote = `rm -f /run/update-engine/done /run/update-engine/error /persist/boot_anim.raw; update-os '${robotLink}'`;
     const status = await new Promise((resolve, reject) => {
-      const child = spawn("ssh", sshArgs(keyPath, ip, `update-os ${link}`), {
+      const child = spawn("ssh", sshArgs(keyPath, ip, remote), {
         stdio: "inherit",
       });
       child.on("error", reject);
       child.on("close", (code) => resolve(code ?? 1));
     });
-    if (status !== 0) {
+    if (Date.now() - started < 20000) {
+      console.error("Vector rebooted before the OS download could finish. The update did not install.");
+      process.exitCode = 1;
+    } else if (status !== 0) {
       process.exitCode = status;
     }
   } finally {

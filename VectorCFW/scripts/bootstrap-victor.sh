@@ -7,7 +7,6 @@ WORK="${QUIETOS_WORK:-$ROOT/.work}"
 VICTOR="$WORK/wire-os-victor"
 BASE_COMMIT="$(tr -d '[:space:]' < "$ROOT/patches/BASE_COMMIT.txt")"
 PATCH="$ROOT/patches/0001-quietos-ignore-fault-898-899.patch"
-
 mkdir -p "$WORK"
 
 if [[ ! -d "$VICTOR/.git" ]]; then
@@ -31,6 +30,12 @@ git -C "$VICTOR" apply "$PATCH" || {
   grep -q 'ShouldIgnoreFaultCode' \
     "$VICTOR/robot/include/anki/cozmo/shared/factory/faultCodes.h"
 }
+
+echo "==> Installing the funky town fish boot animation"
+ANIM_DIR="$VICTOR/resources/config/engine/animations"
+cp -f "$ROOT/boot/boot_anim.raw" "$ANIM_DIR/boot_anim.raw"
+cp -f "$ROOT/boot/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw"
+rm -f "$ANIM_DIR/boot_static.raw" "$ANIM_DIR/boot_static_20.raw"
 
 echo "==> QuietOS victor ready at $VICTOR"
 echo "    Next: ./scripts/build-anki.sh   or   ./scripts/build-ota.sh -v <n>"

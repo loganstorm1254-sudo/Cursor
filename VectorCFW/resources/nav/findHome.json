@@ -1,0 +1,35 @@
+{
+  "behaviorClass": "FindHome",
+  "behaviorID": "FindHome",
+
+  "associatedActiveFeature": "FindHome",
+
+  "wantsToBeActivatedCondition": {
+    "conditionType": "Compound",
+    "not": {
+      "conditionType": "ObjectKnown",
+      "objectTypes": [ "Charger_Basic" ],
+      "maxAge_ms" : 300000
+    }
+  },
+
+  "wantsToCancelSelfCondition" : {
+    "conditionType" : "ObjectKnown",
+    "objectTypes" : [ "Charger_Basic" ],
+    "maxAge_ms" : 5000
+  },
+
+  "searchTurnAnimTrigger" : "ChargerDockingSearchSingleTurn",
+
+  "minSearchAngleSweep_deg" : 180.0,
+  "maxSearchTurns" : 4,
+
+  "recentSearchWindow_sec" : 120.0,
+  "maxNumRecentSearches" : 4,
+
+  "minDrivingDist_mm" : 80,
+  "maxDrivingDist_mm" : 250,
+
+  "numSearchesBeforePlayingPostSearchAnim" : 1,
+  "postSearchAnimTrigger" : "ChargerDockingSearchAfterCompletedSearch"
+}

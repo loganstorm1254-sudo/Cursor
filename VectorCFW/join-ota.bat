@@ -12,7 +12,7 @@ if not exist "ota-parts\quietos-3.0.1.898899d.ota.part00" (
 if not exist out mkdir out
 
 echo Joining QuietOS OTA parts...
-copy /b ota-parts\quietos-3.0.1.898899d.ota.part00 + ota-parts\quietos-3.0.1.898899d.ota.part01 + ota-parts\quietos-3.0.1.898899d.ota.part02 + ota-parts\quietos-3.0.1.898899d.ota.part03 + ota-parts\quietos-3.0.1.898899d.ota.part04 + ota-parts\quietos-3.0.1.898899d.ota.part05 + ota-parts\quietos-3.0.1.898899d.ota.part06 + ota-parts\quietos-3.0.1.898899d.ota.part07 + ota-parts\quietos-3.0.1.898899d.ota.part08 out\quietos-3.0.1.898899d.ota
+copy /b ota-parts\quietos-3.0.1.898899d.ota.part00 + ota-parts\quietos-3.0.1.898899d.ota.part01 + ota-parts\quietos-3.0.1.898899d.ota.part02 + ota-parts\quietos-3.0.1.898899d.ota.part03 + ota-parts\quietos-3.0.1.898899d.ota.part04 + ota-parts\quietos-3.0.1.898899d.ota.part05 + ota-parts\quietos-3.0.1.898899d.ota.part06 + ota-parts\quietos-3.0.1.898899d.ota.part07 out\quietos-3.0.1.898899d.ota
 if errorlevel 1 (
   echo Failed to join the OTA parts.
   if /I not "%~1"=="nopause" pause

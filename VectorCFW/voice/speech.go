@@ -81,12 +81,14 @@ func splitWords(phrase string) []string {
 }
 
 type hearer struct {
-	rec    *C.VoskRecognizer
-	dec    *opusState
-	hits   int
-	last   string
-	heard  string
-	voiced int
+	rec     *C.VoskRecognizer
+	dec     *opusState
+	hits    int
+	last    string
+	heard   string
+	voiced  int
+	silence int
+	ended   bool
 }
 
 func newHearer() (*hearer, error) {
@@ -135,8 +137,12 @@ func (h *hearer) Push(audio []byte, encoding pb.AudioEncoding) (action, text str
 	if len(pcm)%2 == 1 {
 		pcm = pcm[:len(pcm)-1]
 	}
+	samples := len(pcm) / 2
 	if rms(pcm) >= 250 {
-		h.voiced += len(pcm) / 2
+		h.voiced += samples
+		h.silence = 0
+	} else if h.voiced > 0 {
+		h.silence += samples
 	}
 	voskMu.Lock()
 	defer voskMu.Unlock()
@@ -164,24 +170,32 @@ func (h *hearer) Push(audio []byte, encoding pb.AudioEncoding) (action, text str
 		log.Printf("vosk partial %s", raw)
 	}
 	action, text, matched = bestCommand(textsFromVosk(raw))
-	if !matched {
+	if matched {
+		if action == h.last {
+			h.hits++
+		} else {
+			h.last = action
+			h.hits = 1
+		}
+		// One clear partial is enough. Waiting for a second pass keeps the
+		// blue listening face up after he has already said the command.
+		if h.hits >= 1 && h.enoughVoiceFor(action) {
+			return action, text, true, nil
+		}
+	} else {
 		h.hits = 0
 		h.last = ""
-		return "", text, false, nil
 	}
-	if action == h.last {
-		h.hits++
-	} else {
-		h.last = action
-		h.hits = 1
-	}
-	needHits := 2
-	if action == "intent_quietos_kfc" {
-		// Short clip words should fire on the first clear partial.
-		needHits = 1
-	}
-	if h.hits >= needHits && h.enoughVoiceFor(action) {
-		return action, text, true, nil
+	// The robot keeps the mic open until chipper answers. If he has
+	// finished talking and the word never showed up as a partial, close
+	// the listen here instead of waiting out the stream timeout.
+	if !h.ended && h.voiced >= 16000/5 && h.silence >= 16000*7/10 {
+		h.ended = true
+		endAction, endText := h.finishLocked()
+		if endAction == "" {
+			endAction = "intent_system_noaudio"
+		}
+		return endAction, endText, true, nil
 	}
 	return "", text, false, nil
 }
@@ -216,16 +230,20 @@ func rms(pcm []byte) float64 {
 }
 
 func (h *hearer) Finish() (action, text string) {
+	voskMu.Lock()
+	defer voskMu.Unlock()
+	return h.finishLocked()
+}
+
+func (h *hearer) finishLocked() (action, text string) {
 	// A little silence lets the last word finish before the final transcript.
 	silence := make([]byte, 16000)
-	voskMu.Lock()
 	n := C.vosk_recognizer_accept_waveform(h.rec, (*C.char)(unsafe.Pointer(&silence[0])), C.int(len(silence)))
 	var early string
 	if n == 1 {
 		early = C.GoString(C.vosk_recognizer_result(h.rec))
 	}
 	raw := C.GoString(C.vosk_recognizer_final_result(h.rec))
-	voskMu.Unlock()
 	if os.Getenv("QUIETOS_VOSK_DEBUG") == "1" {
 		log.Printf("vosk final %s", raw)
 	}

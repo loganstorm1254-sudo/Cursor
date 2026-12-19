@@ -13,7 +13,7 @@ import { isWin } from "./lib-websetup.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
-const OTA_SIZE = 308746240;
+const OTA_SIZE = 313231360;
 
 function usage() {
   console.error("update-os IP KEY LINK");

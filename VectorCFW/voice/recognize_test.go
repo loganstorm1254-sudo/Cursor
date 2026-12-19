@@ -64,6 +64,51 @@ func TestHearCommands(t *testing.T) {
 			t.Fatalf("ogg heard %q as %s", text, action)
 		}
 	})
+
+	t.Run("twice", func(t *testing.T) {
+		for _, phrase := range []string{"music", "go to sleep"} {
+			pcm := synthPCM(t, phrase)
+			action, text := hearPCM(t, pcm, pb.AudioEncoding_LINEAR_PCM)
+			want := "intent_quietos_kfc"
+			if phrase == "go to sleep" {
+				want = "intent_system_sleep"
+			}
+			if action != want {
+				t.Fatalf("second listen heard %q as %s, want %s", text, action, want)
+			}
+		}
+	})
+
+	t.Run("ends after speech", func(t *testing.T) {
+		pcm := append(synthPCM(t, "music"), make([]byte, 16000*2)...)
+		h, err := newHearer()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		matchedAt := -1
+		step := 3840
+		for off := 0; off < len(pcm); off += step {
+			n := step
+			if off+n > len(pcm) {
+				n = len(pcm) - off
+			}
+			action, _, matched, err := h.Push(pcm[off:off+n], pb.AudioEncoding_LINEAR_PCM)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if matched {
+				if action != "intent_quietos_kfc" {
+					t.Fatalf("matched %s", action)
+				}
+				matchedAt = off + n
+				break
+			}
+		}
+		if matchedAt < 0 {
+			t.Fatal("music never matched before the stream ended")
+		}
+	})
 }
 
 func TestChipperStreamAndCheck(t *testing.T) {

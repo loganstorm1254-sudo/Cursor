@@ -57,29 +57,44 @@ func (s *chipperServer) StreamingIntentGraph(stream pb.ChipperGrpc_StreamingInte
 		}
 		if matched {
 			log.Printf("voice command %s (%q)", action, text)
-			return sendIntent(stream, session, device, maybePlayKFC(action), text)
+			// Answer the robot before starting the clip so the listening
+			// face drops as soon as the words are heard.
+			if err := sendIntent(stream, session, device, quietIntent(action), text); err != nil {
+				return err
+			}
+			startKFCPlay(action)
+			return nil
 		}
 	}
 	action, text := hear.Finish()
 	log.Printf("voice command %s (%q)", action, text)
-	return sendIntent(stream, session, device, maybePlayKFC(action), text)
+	if err := sendIntent(stream, session, device, quietIntent(action), text); err != nil {
+		return err
+	}
+	startKFCPlay(action)
+	return nil
 }
 
-// maybePlayKFC starts the face clip in the background and returns a quiet
-// intent so the listening face clears without a confused reaction.
-func maybePlayKFC(action string) string {
+func quietIntent(action string) string {
+	if action == "intent_quietos_kfc" {
+		return "intent_system_noaudio"
+	}
+	return action
+}
+
+// startKFCPlay runs the face clip outside this process. A fresh transient
+// unit each time means a second "music" is not refused because the first
+// unit name is still loaded.
+func startKFCPlay(action string) {
 	if action != "intent_quietos_kfc" {
-		return action
+		return
 	}
 	script := "/anki/bin/quietos-play-kfc.sh"
 	if _, err := os.Stat(script); err != nil {
 		log.Printf("kfc clip missing: %v", err)
-		return "intent_system_noaudio"
+		return
 	}
-	// Run outside this process so restarting the listener after the clip
-	// cannot kill the restore. The transient unit name must not match an
-	// installed service file, or systemd-run refuses to start it.
-	cmd := exec.Command("/bin/systemd-run", "--quiet", "--no-block", "--collect", "--unit=quietos-play-music", "/bin/sh", script)
+	cmd := exec.Command("/bin/systemd-run", "--quiet", "--no-block", "--collect", "/bin/sh", script)
 	if err := cmd.Run(); err != nil {
 		log.Printf("kfc play: %v", err)
 		fallback := exec.Command("/usr/bin/setsid", "/bin/sh", script)
@@ -89,7 +104,6 @@ func maybePlayKFC(action string) string {
 			_ = fallback.Process.Release()
 		}
 	}
-	return "intent_system_noaudio"
 }
 
 func (s *chipperServer) StreamingConnectionCheck(stream pb.ChipperGrpc_StreamingConnectionCheckServer) error {

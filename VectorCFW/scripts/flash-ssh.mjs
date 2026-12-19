@@ -13,22 +13,25 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_IP = "192.168.0.103";
 const DEFAULT_KEY = path.join(os.homedir(), "Downloads", "ssh_root_key");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
-const OTA_SIZE = 192901120;
+const MIN_OTA_SIZE = 1000000;
 const PORT = 8010;
 
 function otaReady(filePath) {
   try {
-    return fs.statSync(filePath).size === OTA_SIZE;
+    return fs.statSync(filePath).size >= MIN_OTA_SIZE;
   } catch {
     return false;
   }
 }
 
 function joinParts() {
-  const parts = [0, 1, 2, 3, 4].map((i) =>
-    path.join(ROOT, "ota-parts", `${OTA_NAME}.part0${i}`),
-  );
-  if (!parts.every((part) => fs.existsSync(part))) {
+  const parts = [];
+  for (let i = 0; i < 100; i++) {
+    const part = path.join(ROOT, "ota-parts", `${OTA_NAME}.part${String(i).padStart(2, "0")}`);
+    if (!fs.existsSync(part)) break;
+    parts.push(part);
+  }
+  if (parts.length === 0) {
     return null;
   }
   const dest = path.join(ROOT, "out", OTA_NAME);
@@ -45,13 +48,15 @@ function joinParts() {
 }
 
 function ensureOta() {
-  const outPath = path.join(ROOT, "out", OTA_NAME);
-  if (otaReady(outPath)) {
-    return outPath;
-  }
+  // Parts are the image from the latest pull. An older out/ file can still
+  // be large enough to look ready, and that would flash the previous song.
   const joined = joinParts();
   if (joined) {
     return joined;
+  }
+  const outPath = path.join(ROOT, "out", OTA_NAME);
+  if (otaReady(outPath)) {
+    return outPath;
   }
   throw new Error("QuietOS OTA is missing. Run join-ota.bat, then run this again.");
 }
@@ -149,7 +154,7 @@ async function main() {
     throw new Error("This PC has no LAN IPv4 address for Vector to download from.");
   }
   const otaUrl = `http://${host}:${PORT}/${OTA_NAME}`;
-  const remote = `update-os ${otaUrl}`;
+  const remote = `rm -f /run/update-engine/done /run/update-engine/error /persist/boot_anim.raw; update-os ${otaUrl}`;
 
   allowFirewall();
   const server = await serveOta(otaPath);

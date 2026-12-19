@@ -1,0 +1,17 @@
+[Unit]
+Description=QuietOS on-robot voice
+After=mount-data.service
+Before=vic-cloud.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+Environment=LD_LIBRARY_PATH=/anki/lib:/usr/lib:/lib
+ExecStartPre=/bin/sh /anki/bin/quietos-voice.sh
+ExecStart=/anki/bin/quietos-chipper -model /anki/data/quietos/vosk-model-small-en-us-0.15 -cert /anki/etc/quietos-chipper.crt -key /anki/etc/quietos-chipper.key -grpc 127.0.0.1:8443 -check 127.0.0.1:8084
+Restart=on-failure
+RestartSec=2
+TimeoutStartSec=120
+
+[Install]
+WantedBy=vic-cloud.service

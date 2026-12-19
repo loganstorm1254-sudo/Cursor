@@ -1,0 +1,12 @@
+[Unit]
+Description=QuietOS navigation tuning
+Before=vic-engine.service
+After=mount-data.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /anki/bin/quietos-nav.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=vic-engine.service

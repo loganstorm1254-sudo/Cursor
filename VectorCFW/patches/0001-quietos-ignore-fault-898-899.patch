@@ -1,5 +1,5 @@
 diff --git a/animProcess/src/cozmoAnim/animProcessMessages.cpp b/animProcess/src/cozmoAnim/animProcessMessages.cpp
-index 875a5088..e69c229f 100644
+index 875a5088..594bc1e8 100644
 --- a/animProcess/src/cozmoAnim/animProcessMessages.cpp
 +++ b/animProcess/src/cozmoAnim/animProcessMessages.cpp
 @@ -30,6 +30,8 @@
@@ -11,12 +11,14 @@ index 875a5088..e69c229f 100644
  
  #include "coretech/common/engine/utils/timer.h"
  #include "coretech/common/engine/utils/data/dataPlatform.h"
-@@ -78,6 +80,29 @@ namespace {
+@@ -78,6 +80,51 @@ namespace {
    Anki::Vector::Anim::AnimationStreamer*            _animStreamer = nullptr;
    Anki::Vector::Anim::StreamingAnimationModifier*   _streamingAnimationModifier = nullptr;
    Anki::Vector::Audio::EngineRobotAudioInput* _engAudioInput = nullptr;
 +
 +  // QuietOS speaker toggle. The mic mute path is separate.
++  // Survives reboot via a marker file under persistent storage.
++  const char* kSpeakerOffPath = "/data/data/com.anki.victor/persistent/quietos_speaker_off";
 +  bool _speakerSoundOff = false;
 +  Anki::AudioMetaData::GameState::GenericState _volumeBeforeSoundOff =
 +      static_cast<Anki::AudioMetaData::GameState::GenericState>(
@@ -38,10 +40,30 @@ index 875a5088..e69c229f 100644
 +    msg.stateValue = state;
 +    _engAudioInput->HandleMessage(msg);
 +  }
++
++  void SaveSpeakerSoundOff(bool off)
++  {
++    const std::string path(kSpeakerOffPath);
++    Anki::Util::FileUtils::CreateDirectory("/data/data/com.anki.victor/persistent", false, true);
++    if (off) {
++      Anki::Util::FileUtils::TouchFile(path);
++    } else if (Anki::Util::FileUtils::FileExists(path)) {
++      Anki::Util::FileUtils::DeleteFile(path);
++    }
++  }
++
++  void LoadSpeakerSoundOff()
++  {
++    _speakerSoundOff = Anki::Util::FileUtils::FileExists(kSpeakerOffPath);
++    if (_speakerSoundOff) {
++      ApplySpeakerVolume(VolumeState(Anki::AudioMetaData::GameState::Robot_Vic_Volume::Mute));
++      LOG_INFO("AnimProcessMessages.LoadSpeakerSoundOff", "Restored speaker sound off after reboot");
++    }
++  }
    Anki::Vector::Audio::ProceduralAudioClient* _proceduralAudioClient = nullptr;
    const Anki::Vector::Anim::AnimContext*      _context = nullptr;
  
-@@ -357,6 +382,23 @@ void Process_stopAllAudioEvents(const Anki::AudioEngine::Multiplexer::StopAllAud
+@@ -357,6 +404,23 @@ void Process_stopAllAudioEvents(const Anki::AudioEngine::Multiplexer::StopAllAud
  
  void Process_postAudioGameState(const Anki::AudioEngine::Multiplexer::PostAudioGameState& msg)
  {
@@ -65,7 +87,17 @@ index 875a5088..e69c229f 100644
    _engAudioInput->HandleMessage(msg);
  }
  
-@@ -1071,5 +1113,28 @@ bool AnimProcessMessages::SendAnimToEngine(const RobotInterface::RobotToEngine &
+@@ -870,6 +934,9 @@ Result AnimProcessMessages::Init(Anim::AnimEngine* animEngine,
+ 
+   _connectionFlowInited = InitConnectionFlow(_animStreamer);
+ 
++  // Restore QuietOS speaker mute across reboots.
++  LoadSpeakerSoundOff();
++
+   return RESULT_OK;
+ }
+ 
+@@ -1071,5 +1138,30 @@ bool AnimProcessMessages::SendAnimToEngine(const RobotInterface::RobotToEngine &
    return result;
  }
  
@@ -74,6 +106,7 @@ index 875a5088..e69c229f 100644
 +  using AudioMetaData::GameState::Robot_Vic_Volume;
 +  if (_speakerSoundOff) {
 +    _speakerSoundOff = false;
++    SaveSpeakerSoundOff(false);
 +    ApplySpeakerVolume(_volumeBeforeSoundOff);
 +    LOG_INFO("AnimProcessMessages.ToggleSpeakerSound", "Speaker sound on");
 +  } else {
@@ -82,6 +115,7 @@ index 875a5088..e69c229f 100644
 +      _volumeBeforeSoundOff = _currentVolumeState;
 +    }
 +    _speakerSoundOff = true;
++    SaveSpeakerSoundOff(true);
 +    ApplySpeakerVolume(VolumeState(Robot_Vic_Volume::Mute));
 +    LOG_INFO("AnimProcessMessages.ToggleSpeakerSound", "Speaker sound off");
 +  }
@@ -205,10 +239,18 @@ index 5a6ae189..83c4e59d 100755
    void DrawFaceLoop();
    void UpdateNextImgPtr();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-index 7ea15b82..36180e2f 100644
+index 7ea15b82..a1a09626 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-@@ -66,9 +66,9 @@
+@@ -54,6 +54,7 @@
+ #include "webServerProcess/src/webService.h"
+ 
+ #include <chrono>
++#include <cstdlib>
+ #include <fstream>
+ #include <iomanip>
+ #include <thread>
+@@ -66,9 +67,9 @@
  #endif
  
  // CHANGE THIS TO BE YOUR PROJECT'S STUFF
@@ -221,13 +263,14 @@ index 7ea15b82..36180e2f 100644
  
  // Log options
  #define LOG_CHANNEL    "FaceInfoScreenManager"
-@@ -933,11 +933,12 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+@@ -933,12 +934,15 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
                                                  bool& buttonPressedEvent,
                                                  bool& buttonReleasedEvent,
                                                  bool& singlePressDetected, 
 -                                                bool& doublePressDetected)
 +                                                bool& doublePressDetected,
-+                                                bool& triplePressDetected)
++                                                bool& triplePressDetected,
++                                                bool& quadPressDetected)
  {
    static u32  lastPressTime_ms   = 0;
 -  static bool singlePressPending = false;
@@ -235,19 +278,23 @@ index 7ea15b82..36180e2f 100644
 +  static u32  lastReleaseTime_ms = 0;
 +  static int  clickCount         = 0;
    static bool buttonWasPressed   = false;
++  static bool multiClickPress    = false;
  
    // Whether or not the shutdown message was already sent
-@@ -948,34 +949,35 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+   static bool shutdownSent       = false;
+@@ -948,38 +952,57 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
    buttonWasPressed = buttonPressed;
    singlePressDetected = false;
    doublePressDetected = false;
 +  triplePressDetected = false;
++  quadPressDetected = false;
  
 -  // The maximum amount of time allowed between button releases
 -  // to register as a double press
 -  static const u32 kDoublePressWindow_ms   = 700;
-+  // Time allowed between backpack clicks for a double or triple click.
-+  static const u32 kClickWindow_ms = 550;
++  // Time allowed between backpack clicks. Three clicks mute after this
++  // window; a fourth click inside it plays the song instead.
++  static const u32 kClickWindow_ms = 700;
  
 -  const u32  curTime_ms         = BaseStationTimer::getInstance()->GetCurrentTimeStamp();
 -  const bool mightBeDoublePress = (lastPressTime_ms > 0) && (curTime_ms - lastPressTime_ms < kDoublePressWindow_ms);
@@ -262,18 +309,28 @@ index 7ea15b82..36180e2f 100644
 -    }
 -    singlePressPending = false;
 +    lastPressTime_ms = curTime_ms;
++    // A second click inside the window is part of a double, triple, or
++    // quad click. Holding that press must not start shutdown, or the
++    // customer-care screen never opens.
++    multiClickPress = (lastReleaseTime_ms > 0) &&
++                      ((curTime_ms - lastReleaseTime_ms) <= kClickWindow_ms);
    } else if (buttonReleasedEvent) {
 -    if (lastPressTime_ms > 0) {
 -      singlePressPending = true;
 -    } else if (doublePressPending) {
 -      doublePressPending = false;
--      doublePressDetected = true;
 +    const bool inWindow = (lastReleaseTime_ms > 0) &&
 +                          ((curTime_ms - lastReleaseTime_ms) <= kClickWindow_ms);
 +    clickCount = inWindow ? (clickCount + 1) : 1;
 +    lastReleaseTime_ms = curTime_ms;
-+    if (clickCount >= 3) {
-+      triplePressDetected = true;
++    multiClickPress = false;
++    // Double-click has to open pairing as soon as the second click ends.
++    // Waiting for the click window makes the following lift gesture miss
++    // the customer-care screen. A third or fourth click still cancels it.
++    if (clickCount == 2) {
+       doublePressDetected = true;
++    } else if (clickCount >= 4) {
++      quadPressDetected = true;
 +      clickCount = 0;
 +      lastReleaseTime_ms = 0;
      }
@@ -282,48 +339,83 @@ index 7ea15b82..36180e2f 100644
 -    lastPressTime_ms = 0;
 -    singlePressPending = false;
 -    singlePressDetected = true;
-+  } else if ((clickCount > 0) && (lastReleaseTime_ms > 0) &&
++  } else if (!buttonPressed &&
++             (clickCount > 0) && (lastReleaseTime_ms > 0) &&
 +             ((curTime_ms - lastReleaseTime_ms) > kClickWindow_ms)) {
++    // Do not expire the window while the button is still held. A second
++    // click that stays down would otherwise be counted as a single press
++    // and customer care would never open.
 +    if (clickCount == 1) {
 +      singlePressDetected = true;
-+    } else if (clickCount == 2) {
-+      doublePressDetected = true;
++    } else if (clickCount == 3) {
++      triplePressDetected = true;
 +    }
 +    clickCount = 0;
 +    lastReleaseTime_ms = 0;
    }
  
    // Check if button was held down long enough for shutdown animation to start
-@@ -987,10 +989,11 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+   const bool shouldTriggerShutdown = buttonPressed && 
++                                     !multiClickPress &&
+                                      (lastPressTime_ms > 0) && 
+                                      (curTime_ms - lastPressTime_ms > kButtonPressDurationForShutdown_ms) &&
+                                      (GetCurrScreenName() == ScreenName::None);
+@@ -987,10 +1010,13 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
      LOG_INFO("FaceInfoScreenManager.CheckForButtonEvent.StartShutdownAnim", "");
      RobotInterface::SendAnimToEngine(StartShutdownAnim());
      lastPressTime_ms    = 0;
 -    singlePressPending  = false;
 +    lastReleaseTime_ms  = 0;
 +    clickCount          = 0;
++    multiClickPress     = false;
      singlePressDetected = false;
 -    doublePressPending  = false;
      doublePressDetected = false;
 +    triplePressDetected = false;
++    quadPressDetected   = false;
      shutdownSent        = true;
    }
    
-@@ -1021,11 +1024,13 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+@@ -1021,11 +1047,15 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
    bool buttonReleasedEvent;
    bool singlePressDetected;
    bool doublePressDetected;
 +  bool triplePressDetected;
++  bool quadPressDetected;
    CheckForButtonEvent(buttonIsPressed, 
                        buttonPressedEvent, 
                        buttonReleasedEvent, 
                        singlePressDetected, 
 -                      doublePressDetected);
 +                      doublePressDetected,
-+                      triplePressDetected);
++                      triplePressDetected,
++                      quadPressDetected);
  
    const bool isOnCharger = static_cast<bool>(state.status & (uint32_t)RobotStatusFlag::IS_ON_CHARGER);
  
-@@ -1064,12 +1069,10 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+@@ -1046,6 +1076,12 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+     }
+   }
+ 
++  // A double-click opens pairing immediately, so a third or fourth click
++  // has to close that pairing screen even if it has not appeared yet.
++  static bool pairingOpenedByDoubleClick = false;
++  static u32  pairingOpenedAt_ms = 0;
++  const u32 now_ms = BaseStationTimer::getInstance()->GetCurrentTimeStamp();
++
+   // Check for conditions to enter BLE pairing mode
+   if (doublePressDetected && 
+       isOnCharger &&
+@@ -1054,6 +1090,8 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+       CanEnterPairingFromScreen(currScreenName)) {
+     LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotDoublePress", "Entering pairing");
+     RobotInterface::SendAnimToEngine(SwitchboardInterface::EnterPairing());
++    pairingOpenedByDoubleClick = true;
++    pairingOpenedAt_ms = now_ms;
+ 
+     if (FORCE_TRANSITION_TO_PAIRING) {
+       LOG_WARNING("FaceInfoScreenManager.ProcessMenuNavigation.ForcedPairing",
+@@ -1064,12 +1102,37 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
        UpdateConnectionFlow(std::move(connMsg), _animationStreamer, _context);
      }
    }
@@ -336,11 +428,38 @@ index 7ea15b82..36180e2f 100644
 +  // QuietOS: triple-click the backpack button to turn speaker sound off or on.
 +  if (triplePressDetected && _engineLoaded) {
 +    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotTriplePress", "Toggling speaker sound");
++    if (pairingOpenedByDoubleClick && ((now_ms - pairingOpenedAt_ms) < 2500)) {
++      RobotInterface::SendAnimToEngine(SwitchboardInterface::ExitPairing());
++      if (GetCurrScreenName() == ScreenName::Pairing) {
++        SetScreen(ScreenName::None);
++      }
++    }
++    pairingOpenedByDoubleClick = false;
 +    AnimProcessMessages::ToggleSpeakerSound();
++  }
++
++  // QuietOS: four backpack clicks play the song clip.
++  if (quadPressDetected && _engineLoaded) {
++    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotQuadPress", "Playing the song clip");
++    if (pairingOpenedByDoubleClick && ((now_ms - pairingOpenedAt_ms) < 2500)) {
++      RobotInterface::SendAnimToEngine(SwitchboardInterface::ExitPairing());
++      if (GetCurrScreenName() == ScreenName::Pairing) {
++        SetScreen(ScreenName::None);
++      }
++    }
++    pairingOpenedByDoubleClick = false;
++    // Leave this process so stopping the face during playback cannot kill the restore.
++    const int rc = system("/bin/systemd-run --quiet --no-block --collect "
++                          "--property=TimeoutStartSec=infinity --property=RuntimeMaxSec=infinity "
++                          "/bin/sh /anki/bin/quietos-play-kfc.sh");
++    if (rc != 0) {
++      const int fallback = system("/usr/bin/setsid /bin/sh /anki/bin/quietos-play-kfc.sh >/dev/null 2>&1 &");
++      (void)fallback;
++    }
    }
  
    // Check for button press to go to next debug screen
-@@ -1205,6 +1208,7 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
+@@ -1205,6 +1268,7 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
  void FaceInfoScreenManager::Update(const RobotState& state)
  {
    ProcessMenuNavigation(state);
@@ -349,16 +468,17 @@ index 7ea15b82..36180e2f 100644
    const auto currScreenName = GetCurrScreenName();
  
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
-index ce68ba84..5a37896b 100644
+index ce68ba84..98da7165 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
-@@ -149,7 +149,8 @@ private:
+@@ -149,7 +149,9 @@ private:
                             bool& buttonPressedEvent,
                             bool& buttonReleasedEvent,
                             bool& singlePressDetected, 
 -                           bool& doublePressDetected);
 +                           bool& doublePressDetected,
-+                           bool& triplePressDetected);
++                           bool& triplePressDetected,
++                           bool& quadPressDetected);
    
    // Returns true if screenName is one of the screens that allow the user to enter pairing when
    // double pressing the backpack and on the charger

@@ -88,7 +88,7 @@ Choose the **quietos** stack, then `quietos-latest.ota`.
 
 Windows Command Prompt runs `.bat` files. Use the exact commands above.
 
-Put Vector on the charger. Double-tap the backpack button to pair. Triple-click the backpack button to turn speaker sound off or on. A small sound-off icon appears on the right of the face while the speaker is off. For recovery / custom OTA, hold the backpack button about 15 seconds.
+Put Vector on the charger. Double-click the backpack button to open the pairing screen, then move the lift up and down to open the customer care screens. Triple-click the backpack button to turn speaker sound off or on. A small sound-off icon appears on the right of the face while the speaker is off. For recovery / custom OTA, hold the backpack button about 15 seconds.
 
 Chrome is required because Vector Web Setup uses Web Bluetooth.
 
@@ -151,6 +151,8 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
+On boot, the opening frame stays up while Vector checks himself, then the slow zoom and the first minute of the track play together until he is up. The overnight RAM reboot stays quiet. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Eyes stay the normal Vector eyes. Drive speeds are the original Anki ones. Distance-sensor walls fade after 30 seconds, and the charger search looks around once and then drives. Go to sleep, fist bump, and go home are heard on the robot. Go home drives him onto the charger. On the charger, a double-click of the backpack button opens the pairing screen, and moving the lift opens the customer care screens. Four backpack clicks play the song clip on his face with sound, then his eyes and voice come back. Triple-click speaker mute is restored after reboot.
+
 The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
 `ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.
 Rebuild anytime with the scripts above.
@@ -170,7 +172,7 @@ Applied on top of `os-vector/wire-os-victor` commit in `patches/BASE_COMMIT.txt`
 - `hal.cpp` — no 898 hard-stop; no 899 on missing body; stub body fallback
 - `faultCodeDisplay.cpp` / `miniFaceDisplay.cpp` — refuse to draw 898/899
 - `cloud/.../error.go` / `vic-on-exit` — refuse to enqueue 898/899
-- `faceInfoScreenManager.cpp` — brand as QuietOS; triple backpack click turns speaker sound off or on
+- `faceInfoScreenManager.cpp` — brand as QuietOS; double-click on the charger opens pairing and customer care; triple backpack click turns speaker sound off or on; four clicks play the song
 - `animProcessMessages.cpp` — speaker mute uses the robot volume state and restores the previous volume
 - `faceDisplay.cpp` — draw a small sound-off icon on the right of the face while the speaker is off
 - `cozmoBot.cpp` — keep the robot on after a stalled gyro calibration, and cancel a transient battery shutdown flag

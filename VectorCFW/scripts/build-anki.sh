@@ -46,3 +46,26 @@ else
 fi
 
 echo "==> /anki build finished under $VICTOR/_build (or project output dirs)"
+
+# Keep the KFC boot clip in the built and staged /anki trees.
+ANIM_REL="data/assets/cozmo_resources/config/engine/animations"
+SOUND_REL="data/assets/cozmo_resources/sound"
+for DEST in \
+  "$VICTOR/_build/vicos/Release/$ANIM_REL" \
+  "$VICTOR/_build/staging/Release/anki/$ANIM_REL"
+do
+  if [[ -d "$DEST" ]]; then
+    cp -f "$ROOT/boot/boot_anim.raw" "$DEST/boot_anim.raw"
+    cp -f "$ROOT/boot/boot_anim_20.raw" "$DEST/boot_anim_20.raw"
+    rm -f "$DEST/boot_static.raw" "$DEST/boot_static_20.raw"
+  fi
+done
+for DEST in \
+  "$VICTOR/_build/vicos/Release/$SOUND_REL" \
+  "$VICTOR/_build/staging/Release/anki/$SOUND_REL"
+do
+  if [[ -d "$(dirname "$DEST")" ]]; then
+    mkdir -p "$DEST"
+    cp -f "$ROOT/boot/boot_sound.wav" "$DEST/boot_sound.wav"
+  fi
+done

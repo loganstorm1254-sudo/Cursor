@@ -33,7 +33,6 @@ QuietOS:
 ```
 VectorCFW/
   patches/0001-quietos-ignore-fault-898-899.patch   # source patch on WireOS victor
-  patches/0002-quietos-faster-drive.patch           # quicker drive defaults on WireOS victor
   scripts/bootstrap-victor.sh                       # clone + apply patch
   scripts/build-anki.sh                             # build /anki (needs Docker)
   scripts/build-ota.sh                              # full QuietOS .ota (needs Docker)
@@ -152,7 +151,7 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
-On boot, the opening frame stays up while Vector checks himself, then the slow zoom and the first minute of the track play together until he is up. The overnight RAM reboot stays quiet. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Eyes stay the normal Vector eyes. He drives and turns faster than stock, with short hops starting quicker instead of crawling. Distance-sensor walls fade after 30 seconds, and the charger search looks around once and then drives. Go to sleep, fist bump, and go home are heard on the robot. Go home drives him onto the charger. Saying kfc or music plays the song clip on his face with sound, then his eyes and voice come back. Triple-click speaker mute is restored after reboot.
+On boot, the opening frame stays up while Vector checks himself, then the slow zoom and the first minute of the track play together until he is up. The overnight RAM reboot stays quiet. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Eyes stay the normal Vector eyes. Drive speeds are the original Anki ones. Distance-sensor walls fade after 30 seconds, and the charger search looks around once and then drives. Go to sleep, fist bump, and go home are heard on the robot. Go home drives him onto the charger. Four backpack clicks play the song clip on his face with sound, then his eyes and voice come back. Triple-click speaker mute is restored after reboot.
 
 The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
 `ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.

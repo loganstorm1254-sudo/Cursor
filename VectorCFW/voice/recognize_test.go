@@ -35,8 +35,6 @@ func TestHearCommands(t *testing.T) {
 		{"fist bump", "intent_play_fistbump"},
 		{"go to your charger", "intent_system_charger"},
 		{"good night", "intent_greeting_goodnight"},
-		{"music", "intent_quietos_kfc"},
-		{"play music", "intent_quietos_kfc"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.phrase, func(t *testing.T) {
@@ -66,10 +64,10 @@ func TestHearCommands(t *testing.T) {
 	})
 
 	t.Run("twice", func(t *testing.T) {
-		for _, phrase := range []string{"music", "go to sleep"} {
+		for _, phrase := range []string{"fist bump", "go to sleep"} {
 			pcm := synthPCM(t, phrase)
 			action, text := hearPCM(t, pcm, pb.AudioEncoding_LINEAR_PCM)
-			want := "intent_quietos_kfc"
+			want := "intent_play_fistbump"
 			if phrase == "go to sleep" {
 				want = "intent_system_sleep"
 			}
@@ -80,7 +78,7 @@ func TestHearCommands(t *testing.T) {
 	})
 
 	t.Run("ends after speech", func(t *testing.T) {
-		pcm := append(synthPCM(t, "music"), make([]byte, 16000*2)...)
+		pcm := append(synthPCM(t, "fist bump"), make([]byte, 16000*2)...)
 		h, err := newHearer()
 		if err != nil {
 			t.Fatal(err)
@@ -98,7 +96,7 @@ func TestHearCommands(t *testing.T) {
 				t.Fatal(err)
 			}
 			if matched {
-				if action != "intent_quietos_kfc" {
+				if action != "intent_play_fistbump" {
 					t.Fatalf("matched %s", action)
 				}
 				matchedAt = off + n
@@ -106,7 +104,7 @@ func TestHearCommands(t *testing.T) {
 			}
 		}
 		if matchedAt < 0 {
-			t.Fatal("music never matched before the stream ended")
+			t.Fatal("fist bump never matched before the stream ended")
 		}
 	})
 }

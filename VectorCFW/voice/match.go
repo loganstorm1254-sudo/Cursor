@@ -8,10 +8,6 @@ import (
 // Phrases the on-robot recognizer is allowed to hear. Anything else should
 // come back as [unk] instead of a random sentence.
 var grammarPhrases = []string{
-	"kfc",
-	"play kfc",
-	"music",
-	"play music",
 	"go to sleep",
 	"go to bed",
 	"time to sleep",
@@ -67,10 +63,6 @@ func CommandIntent(text string) (string, bool) {
 	t := normalizeHeard(text)
 	if t == "" || t == "unk" {
 		return "", false
-	}
-	// Clip triggers first so short words like kfc never fall through to sleep.
-	if hasWord(t, "kfc") || hasWord(t, "music") {
-		return "intent_quietos_kfc", true
 	}
 	if hasWord(t, "fist") || hasWord(t, "bump") || hasWord(t, "fistbump") {
 		return "intent_play_fistbump", true

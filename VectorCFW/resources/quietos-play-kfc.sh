@@ -1,6 +1,6 @@
 #!/bin/sh
 # Play the music clip on the face with sound, then put the eyes and voice back.
-# Spoken as "hey vector" then "kfc" or "music". Only one play at a time.
+# Four backpack clicks play it. Only one play at a time.
 lock=/run/quietos-play-kfc.lock
 if ! mkdir "$lock" 2>/dev/null; then
   old=

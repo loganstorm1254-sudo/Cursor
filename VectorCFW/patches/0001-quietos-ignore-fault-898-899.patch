@@ -239,10 +239,18 @@ index 5a6ae189..83c4e59d 100755
    void DrawFaceLoop();
    void UpdateNextImgPtr();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-index 7ea15b82..36180e2f 100644
+index 7ea15b82..b02ed80d 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-@@ -66,9 +66,9 @@
+@@ -54,6 +54,7 @@
+ #include "webServerProcess/src/webService.h"
+ 
+ #include <chrono>
++#include <cstdlib>
+ #include <fstream>
+ #include <iomanip>
+ #include <thread>
+@@ -66,9 +67,9 @@
  #endif
  
  // CHANGE THIS TO BE YOUR PROJECT'S STUFF
@@ -255,13 +263,14 @@ index 7ea15b82..36180e2f 100644
  
  // Log options
  #define LOG_CHANNEL    "FaceInfoScreenManager"
-@@ -933,11 +933,12 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+@@ -933,11 +934,13 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
                                                  bool& buttonPressedEvent,
                                                  bool& buttonReleasedEvent,
                                                  bool& singlePressDetected, 
 -                                                bool& doublePressDetected)
 +                                                bool& doublePressDetected,
-+                                                bool& triplePressDetected)
++                                                bool& triplePressDetected,
++                                                bool& quadPressDetected)
  {
    static u32  lastPressTime_ms   = 0;
 -  static bool singlePressPending = false;
@@ -271,17 +280,19 @@ index 7ea15b82..36180e2f 100644
    static bool buttonWasPressed   = false;
  
    // Whether or not the shutdown message was already sent
-@@ -948,34 +949,35 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+@@ -948,34 +951,39 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
    buttonWasPressed = buttonPressed;
    singlePressDetected = false;
    doublePressDetected = false;
 +  triplePressDetected = false;
++  quadPressDetected = false;
  
 -  // The maximum amount of time allowed between button releases
 -  // to register as a double press
 -  static const u32 kDoublePressWindow_ms   = 700;
-+  // Time allowed between backpack clicks for a double or triple click.
-+  static const u32 kClickWindow_ms = 550;
++  // Time allowed between backpack clicks. Three clicks mute after this
++  // window; a fourth click inside it plays the song instead.
++  static const u32 kClickWindow_ms = 700;
  
 -  const u32  curTime_ms         = BaseStationTimer::getInstance()->GetCurrentTimeStamp();
 -  const bool mightBeDoublePress = (lastPressTime_ms > 0) && (curTime_ms - lastPressTime_ms < kDoublePressWindow_ms);
@@ -306,8 +317,8 @@ index 7ea15b82..36180e2f 100644
 +                          ((curTime_ms - lastReleaseTime_ms) <= kClickWindow_ms);
 +    clickCount = inWindow ? (clickCount + 1) : 1;
 +    lastReleaseTime_ms = curTime_ms;
-+    if (clickCount >= 3) {
-+      triplePressDetected = true;
++    if (clickCount >= 4) {
++      quadPressDetected = true;
 +      clickCount = 0;
 +      lastReleaseTime_ms = 0;
      }
@@ -322,13 +333,15 @@ index 7ea15b82..36180e2f 100644
 +      singlePressDetected = true;
 +    } else if (clickCount == 2) {
 +      doublePressDetected = true;
++    } else if (clickCount == 3) {
++      triplePressDetected = true;
 +    }
 +    clickCount = 0;
 +    lastReleaseTime_ms = 0;
    }
  
    // Check if button was held down long enough for shutdown animation to start
-@@ -987,10 +989,11 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
+@@ -987,10 +995,12 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
      LOG_INFO("FaceInfoScreenManager.CheckForButtonEvent.StartShutdownAnim", "");
      RobotInterface::SendAnimToEngine(StartShutdownAnim());
      lastPressTime_ms    = 0;
@@ -339,25 +352,28 @@ index 7ea15b82..36180e2f 100644
 -    doublePressPending  = false;
      doublePressDetected = false;
 +    triplePressDetected = false;
++    quadPressDetected   = false;
      shutdownSent        = true;
    }
    
-@@ -1021,11 +1024,13 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+@@ -1021,11 +1031,15 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
    bool buttonReleasedEvent;
    bool singlePressDetected;
    bool doublePressDetected;
 +  bool triplePressDetected;
++  bool quadPressDetected;
    CheckForButtonEvent(buttonIsPressed, 
                        buttonPressedEvent, 
                        buttonReleasedEvent, 
                        singlePressDetected, 
 -                      doublePressDetected);
 +                      doublePressDetected,
-+                      triplePressDetected);
++                      triplePressDetected,
++                      quadPressDetected);
  
    const bool isOnCharger = static_cast<bool>(state.status & (uint32_t)RobotStatusFlag::IS_ON_CHARGER);
  
-@@ -1064,12 +1069,10 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
+@@ -1064,12 +1078,23 @@ void FaceInfoScreenManager::ProcessMenuNavigation(const RobotState& state)
        UpdateConnectionFlow(std::move(connMsg), _animationStreamer, _context);
      }
    }
@@ -371,10 +387,23 @@ index 7ea15b82..36180e2f 100644
 +  if (triplePressDetected && _engineLoaded) {
 +    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotTriplePress", "Toggling speaker sound");
 +    AnimProcessMessages::ToggleSpeakerSound();
++  }
++
++  // QuietOS: four backpack clicks play the song clip.
++  if (quadPressDetected && _engineLoaded) {
++    LOG_INFO("FaceInfoScreenManager.ProcessMenuNavigation.GotQuadPress", "Playing the song clip");
++    // Leave this process so stopping the face during playback cannot kill the restore.
++    const int rc = system("/bin/systemd-run --quiet --no-block --collect "
++                          "--property=TimeoutStartSec=infinity --property=RuntimeMaxSec=infinity "
++                          "/bin/sh /anki/bin/quietos-play-kfc.sh");
++    if (rc != 0) {
++      const int fallback = system("/usr/bin/setsid /bin/sh /anki/bin/quietos-play-kfc.sh >/dev/null 2>&1 &");
++      (void)fallback;
++    }
    }
  
    // Check for button press to go to next debug screen
-@@ -1205,6 +1208,7 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
+@@ -1205,6 +1230,7 @@ ScreenName FaceInfoScreenManager::GetCurrScreenName() const
  void FaceInfoScreenManager::Update(const RobotState& state)
  {
    ProcessMenuNavigation(state);
@@ -383,19 +412,52 @@ index 7ea15b82..36180e2f 100644
    const auto currScreenName = GetCurrScreenName();
  
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
-index ce68ba84..5a37896b 100644
+index ce68ba84..98da7165 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
-@@ -149,7 +149,8 @@ private:
+@@ -149,7 +149,9 @@ private:
                             bool& buttonPressedEvent,
                             bool& buttonReleasedEvent,
                             bool& singlePressDetected, 
 -                           bool& doublePressDetected);
 +                           bool& doublePressDetected,
-+                           bool& triplePressDetected);
++                           bool& triplePressDetected,
++                           bool& quadPressDetected);
    
    // Returns true if screenName is one of the screens that allow the user to enter pairing when
    // double pressing the backpack and on the charger
+diff --git a/cloud/internal/robot/error.go b/cloud/internal/robot/error.go
+index 3a1a1393..a0b05b52 100644
+--- a/cloud/internal/robot/error.go
++++ b/cloud/internal/robot/error.go
+@@ -7,6 +7,11 @@ import (
+ 
+ // WriteFaceErrorCode writes the given numerical code to the robot's face with an error message
+ func WriteFaceErrorCode(code uint16) error {
++	// QuietOS: completely ignore body communication faults 898 & 899
++	if code == 898 || code == 899 {
++		fmt.Printf("WriteFaceErrorCode: QuietOS ignoring fault %d\n", code)
++		return nil
++	}
+ 	file, err := os.OpenFile("/run/fault_code", os.O_RDWR|os.O_APPEND, 0777)
+ 	if err != nil {
+ 		return err
+diff --git a/platform/config/bin/vic-on-exit b/platform/config/bin/vic-on-exit
+index d06f9fe9..4007137a 100755
+--- a/platform/config/bin/vic-on-exit
++++ b/platform/config/bin/vic-on-exit
+@@ -36,6 +36,11 @@ function exit_clean ()
+ function exit_error ()
+ {
+     if [ "${VIC_ONFAILURE_FAULTCODE}" != "0" ]; then
++        # QuietOS: never surface body faults 898 / 899 from systemd stop hooks
++        if [ "${VIC_ONFAILURE_FAULTCODE}" = "898" ] || [ "${VIC_ONFAILURE_FAULTCODE}" = "899" ]; then
++            echo "vic-on-exit: QuietOS ignoring fault ${VIC_ONFAILURE_FAULTCODE}"
++            return 0
++        fi
+         if [ ! -e /run/fault_code.pending ]; then
+             echo ${VIC_ONFAILURE_FAULTCODE} > /run/fault_code
+         fi
 diff --git a/platform/faultCodeDisplay/faultCodeDisplay.cpp b/platform/faultCodeDisplay/faultCodeDisplay.cpp
 index 52344d12..c94745e0 100644
 --- a/platform/faultCodeDisplay/faultCodeDisplay.cpp
@@ -413,6 +475,65 @@ index 52344d12..c94745e0 100644
    lcd_init();
  
    auto it=kFaultText.find(code);
+diff --git a/platform/switchboard/rescue/miniFaceDisplay.cpp b/platform/switchboard/rescue/miniFaceDisplay.cpp
+index e543fc6e..515d586c 100644
+--- a/platform/switchboard/rescue/miniFaceDisplay.cpp
++++ b/platform/switchboard/rescue/miniFaceDisplay.cpp
+@@ -44,6 +44,11 @@ extern "C" void core_common_on_exit(void)
+ 
+ void DrawFaultCode(uint16_t fault, bool willRestart)
+ {
++  // QuietOS: never paint 898 / 899 on the face during rescue pairing
++  if (FaultCode::ShouldIgnoreFaultCode(fault)) {
++    return;
++  }
++
+   // Image in which the fault code is drawn
+   static Vision::ImageRGB img(FACE_DISPLAY_HEIGHT, FACE_DISPLAY_WIDTH);
+ 
+diff --git a/robot/hal/src/hal.cpp b/robot/hal/src/hal.cpp
+index b84875b2..9d209e68 100644
+--- a/robot/hal/src/hal.cpp
++++ b/robot/hal/src/hal.cpp
+@@ -201,9 +201,12 @@ bool check_spine_readable(spine_ctx_t spine)
+ {
+   static u8 selectTimeoutCount = 0;
+   if (selectTimeoutCount >= SELECT_TIMEOUT_ATTEMPTS) {
+-    AnkiError("HAL.check_spine_readable.timeoutCountReached","");
+-    FaultCode::DisplayFaultCode(FaultCode::SPINE_SELECT_TIMEOUT);
+-    maxNumSelectTimeoutsReached_ = true;
++    // QuietOS: never raise 898 / never hard-stop spine I/O. Keep retrying
++    // so a transient body-board glitch does not brick the robot face.
++    AnkiWarn("HAL.check_spine_readable.timeoutCountReached.QuietOSIgnore",
++             "Ignoring SPINE_SELECT_TIMEOUT and resetting retry counter");
++    selectTimeoutCount = 0;
++    maxNumSelectTimeoutsReached_ = false;
+     return false;
+   }
+ 
+@@ -396,11 +399,19 @@ Result spine_wait_for_first_frame(spine_ctx_t spine, const int * shutdownSignal)
+     read_count++;
+   }
+ 
+-  // If we failed to initialize or we don't have valid syscon
+-  // display a fault code
++  // QuietOS: never raise 899 (NO_BODY). If the body board is missing or
++  // still in bootloader, fall back to stub body data and keep running so
++  // the face/services stay up instead of locking on the fault screen.
+   if(!initialized || !haveValidSyscon_)
+   {
+-    FaultCode::DisplayFaultCode(FaultCode::NO_BODY);
++    AnkiWarn("spine_wait_for_first_frame.QuietOSIgnoreNO_BODY",
++             "initialized=%d haveValidSyscon=%d — using stub body data",
++             (int)initialized, (int)haveValidSyscon_);
++    if (!initialized) {
++      haveValidSyscon_ = false;
++      bodyData_ = &BootBodyData_;
++      initialized = true;
++    }
+   }
+ 
+   return (initialized ? RESULT_OK : RESULT_FAIL_IO);
 diff --git a/robot/include/anki/cozmo/shared/factory/faultCodes.h b/robot/include/anki/cozmo/shared/factory/faultCodes.h
 index f7c4f284..cad69c82 100644
 --- a/robot/include/anki/cozmo/shared/factory/faultCodes.h
@@ -441,3 +562,48 @@ index f7c4f284..cad69c82 100644
    printf("DisplayFaultCode: %u\n", code);
    tracepoint(anki_ust, anki_fault_code, code);
    int fifo = open(FaultCode::kFaultCodeFifoName, O_WRONLY);
+diff --git a/robot/supervisor/src/cozmoBot.cpp b/robot/supervisor/src/cozmoBot.cpp
+index 381a1d24..7cd51db1 100755
+--- a/robot/supervisor/src/cozmoBot.cpp
++++ b/robot/supervisor/src/cozmoBot.cpp
+@@ -288,6 +288,9 @@ namespace Anki {
+           lowBattOnStart_ = false;
+         }
+ 
++        // QuietOS: a one-frame spine glitch can set the battery shutdown flag.
++        // Only power off if that flag, or a real low-battery start, is still true
++        // when the delay expires.
+         if (HAL::IsShutdownImminent() || lowBattOnStart_) {
+           if (shutdownTime_ms == 0) {
+             AnkiInfo("CozmoBot.CheckForCriticalBattery.PrepForShutdown", "");
+@@ -298,6 +301,11 @@ namespace Anki {
+             AnkiInfo("CozmoBot.CheckForCriticalBattery.HALShutdown","");
+             HAL::Shutdown();
+           }
++        } else if (shutdownTime_ms > 0) {
++          AnkiInfo("CozmoBot.CheckForCriticalBattery.QuietOSCancelGlitch",
++                   "Battery shutdown flag cleared before the delay expired");
++          shutdownTime_ms = 0;
++          shutdownInProgress_ = false;
+         } else if (shutdownTime_ms > 0 && now_ms > shutdownTime_ms) {
+           // "Imminent" shutdown aborted because placed back on charger
+           // Reboot instead of shutting down so the robot doesn't stay
+@@ -445,12 +453,12 @@ namespace Anki {
+             } else {
+               const TimeStamp_t timeDif_ms = HAL::GetTimeStamp() - syncReceivedTime_ms;
+               if (timeDif_ms > GYRO_NOT_CALIB_PREP_FOR_SHUTDOWN_MS) {
+-                // Send a shutdown message to anim/engine
+-                AnkiInfo("CozmoBot.CheckForGyroCalibShutdown.Shutdown", "Sending PrepForShutdown");
+-                SendPrepForShutdown(ShutdownReason::SHUTDOWN_GYRO_NOT_CALIBRATING);
+-
+-                state = SHUTDOWN;
+-                shutdownInProgress_ = true;
++                // QuietOS: do not power off when gyro calibration stalls.
++                // A dropped spine link can stop IMU samples and look like a
++                // failed calibration about a minute after boot.
++                AnkiWarn("CozmoBot.CheckForGyroCalibShutdown.QuietOSIgnore",
++                         "Gyro calibration is still incomplete; keeping the robot on");
++                state = NONE;
+               }
+             }
+             break;

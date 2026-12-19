@@ -144,8 +144,6 @@ if [[ -f "$ROOT/voice/build-arm.sh" ]]; then
     cp -f "$ROOT/kfc/kfc_sound.wav" "$WORKDIR/edits/anki/data/quietos/kfc/kfc_sound.wav"
     cp -f "$ROOT/resources/quietos-play-kfc.sh" "$WORKDIR/edits/anki/bin/quietos-play-kfc.sh"
     chmod 755 "$WORKDIR/edits/anki/bin/quietos-play-kfc.sh"
-    cp -f "$ROOT/resources/quietos-play-kfc.service" \
-      "$WORKDIR/edits/usr/lib/systemd/system/quietos-play-kfc.service"
   fi
   cp -f "$ROOT/resources/quietos-chipper.service" \
     "$WORKDIR/edits/usr/lib/systemd/system/quietos-chipper.service"

@@ -35,6 +35,8 @@ func TestHearCommands(t *testing.T) {
 		{"fist bump", "intent_play_fistbump"},
 		{"go to your charger", "intent_system_charger"},
 		{"good night", "intent_greeting_goodnight"},
+		{"music", "intent_quietos_kfc"},
+		{"play music", "intent_quietos_kfc"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.phrase, func(t *testing.T) {

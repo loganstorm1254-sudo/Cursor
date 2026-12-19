@@ -77,9 +77,10 @@ func maybePlayKFC(action string) string {
 		return "intent_system_noaudio"
 	}
 	// Run outside this process so restarting the listener after the clip
-	// cannot kill the restore, and so voice comes back without a reboot.
-	cmd := exec.Command("/bin/systemd-run", "--quiet", "--no-block", "--collect", "--unit=quietos-play-kfc", "/bin/sh", script)
-	if err := cmd.Start(); err != nil {
+	// cannot kill the restore. The transient unit name must not match an
+	// installed service file, or systemd-run refuses to start it.
+	cmd := exec.Command("/bin/systemd-run", "--quiet", "--no-block", "--collect", "--unit=quietos-play-music", "/bin/sh", script)
+	if err := cmd.Run(); err != nil {
 		log.Printf("kfc play: %v", err)
 		fallback := exec.Command("/usr/bin/setsid", "/bin/sh", script)
 		if err := fallback.Start(); err != nil {
@@ -87,8 +88,6 @@ func maybePlayKFC(action string) string {
 		} else {
 			_ = fallback.Process.Release()
 		}
-	} else {
-		_ = cmd.Process.Release()
 	}
 	return "intent_system_noaudio"
 }

@@ -68,7 +68,9 @@ rm -f /persist/boot_anim.raw
 if mount --bind "$raw" "$santek" >/dev/null 2>&1; then
   bound_santek=1
 else
-  exit 0
+  # Bind can fail if the rootfs was still read-only. Copy is slower, but the
+  # song still has to start.
+  cp -f "$raw" "$santek" || exit 0
 fi
 if [ -f "$raw20" ] && [ -f "$midas" ]; then
   if mount --bind "$raw20" "$midas" >/dev/null 2>&1; then

@@ -94,7 +94,9 @@ func startKFCPlay(action string) {
 		log.Printf("kfc clip missing: %v", err)
 		return
 	}
-	cmd := exec.Command("/bin/systemd-run", "--quiet", "--no-block", "--collect", "/bin/sh", script)
+	cmd := exec.Command("/bin/systemd-run", "--quiet", "--no-block", "--collect",
+		"--property=TimeoutStartSec=infinity", "--property=RuntimeMaxSec=infinity",
+		"/bin/sh", script)
 	if err := cmd.Run(); err != nil {
 		log.Printf("kfc play: %v", err)
 		fallback := exec.Command("/usr/bin/setsid", "/bin/sh", script)

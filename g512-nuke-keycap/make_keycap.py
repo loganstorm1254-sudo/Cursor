@@ -64,7 +64,7 @@ COLLAR_TOP = DECK_TOP + COLLAR_H  # 13.20
 
 # --- moving button, the only part on the stem -------------------------------
 STEM_OD = 5.60
-POST_H = 4.50
+POST_H = 6.50
 HEAD_D = 10.70
 HEAD_H = 2.70
 MX_SPAN = 4.28
@@ -72,8 +72,8 @@ MX_ARM = 1.32
 MX_LEAD = 0.32
 SOCKET_DEPTH = 3.70
 BUTTON_Z = STEM_TOP - SOCKET_DEPTH  # 6.50, post bottom at rest
-HEAD_BOTTOM = BUTTON_Z + POST_H  # 11.00
-HEAD_TOP = HEAD_BOTTOM + HEAD_H  # 13.70
+HEAD_BOTTOM = BUTTON_Z + POST_H  # 13.00
+HEAD_TOP = HEAD_BOTTOM + HEAD_H  # 15.70, 2.50 mm above the collar
 
 # --- shield -----------------------------------------------------------------
 COVER_XY = 17.05
@@ -359,6 +359,7 @@ def main():
     assert COVER_INNER > COLLAR_OD + 0.25, "cover must clear the collar"
     assert HEAD_D < COLLAR_ID - 0.50, "button must move freely in the well"
     assert HEAD_BOTTOM - TRAVEL >= HOUSING_TOP + CLEAR, "button head must clear the switch at full travel"
+    assert HEAD_TOP >= COLLAR_TOP + 2.00, "button must stand proud of the well so it is easy to press"
     assert HEAD_TOP < DECK_TOP + COVER_H - COVER_WALL - 0.40, "closed shield must clear the button"
     print("fit checks passed")
     print(

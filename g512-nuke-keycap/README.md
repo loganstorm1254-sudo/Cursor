@@ -70,5 +70,6 @@ If the housing is too tight on the switch, sand the inner ribs. If it rattles, a
 - 1u footprint **18.30 mm** on the G512 SE **19.05 mm** pitch
 - Housing inner **16.20 mm**, clears a 15.6 mm MX switch body
 - Button head **10.70 mm**, moves in a **12.10 mm** well
+- Button stands **2.50 mm** above the collar so a finger can catch it
 - Button travel **4.00 mm**, head still clears the switch at bottom-out
 - Cover opens about **108°** toward the back of the board

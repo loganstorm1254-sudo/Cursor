@@ -30,6 +30,7 @@ def main():
     assert cover.extents[0] < 19.05, "cover would hit neighbouring keys when closed"
     button = trimesh.load_mesh(STL / "g512_nuke_button.stl", force="mesh")
     assert button.extents[0] < 12.10, "button must move inside the well"
+    assert button.extents[2] >= 9.00, "button post must be tall enough to stand proud of the well"
     print("fit checks passed")
 
 

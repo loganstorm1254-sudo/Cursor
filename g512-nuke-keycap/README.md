@@ -17,6 +17,13 @@ GX switches are MX-style and **north-facing**. The housing has a north LED windo
 
 Use a **1u** key. Esc is the usual spot. Leave the non-standard bottom row alone.
 
+## Download
+
+All printable parts and this README: [`g512_nuke_keycap.zip`](g512_nuke_keycap.zip)
+
+Direct link on this branch:
+https://github.com/loganstorm1254-sudo/Cursor/raw/cursor/g512-nuke-keycap-e833/g512-nuke-keycap/g512_nuke_keycap.zip
+
 ## Print these
 
 | File | Colour | Notes |

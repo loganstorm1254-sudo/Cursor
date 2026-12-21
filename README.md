@@ -1,5 +1,10 @@
 # Cursor bots + Wi‑Fi Notify apps
 
+## G512 SE nuclear launch keycap
+
+Flip-cover 1u artisan for a Logitech G512 SE: open the shield, then press the button. Print files and fit notes: [`g512-nuke-keycap/`](g512-nuke-keycap/).
+
+
 ## Nova — your own AI (Android, offline, trained from scratch)
 
 A **5.9M-parameter GPT transformer trained from zero** just for you. The

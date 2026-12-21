@@ -206,7 +206,7 @@ def main():
         title="Open shield, button exposed",
         combined=True,
     )
-    render_scene(OUT / "base_underside.png", [(base, black, (0, 0, 0))], elev=-35, azim=-50, title="Housing sits on the plate")
+    render_scene(OUT / "base_underside.png", [(base, (0.42, 0.43, 0.46), (0, 0, 0))], elev=-55, azim=-40, title="Tapered ribs clamp the GX switch")
     render_scene(OUT / "button_underside.png", [(button, red, (0, 0, 0))], elev=-40, azim=-50, title="Only the button has the MX stem")
     render_scene(
         OUT / "pressed.png",

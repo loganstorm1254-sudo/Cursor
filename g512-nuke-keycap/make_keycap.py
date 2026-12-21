@@ -26,20 +26,26 @@ from build123d import (
     Line,
     Plane,
     Pos,
+    Locations,
+    Rectangle,
     RectangleRounded,
     Rot,
     ThreePointArc,
     export_stl,
     extrude,
     fillet,
+    loft,
     make_face,
 )
 
 OUT = Path(__file__).resolve().parent / "stl"
 
-# --- G512 SE / MX switch, millimetres above the plate -----------------------
+# --- G512 Carbon GX switch (Kailh PG1511), millimetres above the plate ------
+# Datasheet top view: flange is 15.60 mm. The housing then tapers inward.
+# Measured from the PG1511 side elevation: width ≈ 15.65 - 0.962 * height.
 HOUSING_XY = 15.60
 HOUSING_TOP = 6.60
+TAPER_PER_MM = 0.481  # each side moves inward this much per mm of height
 STEM_TOP = 10.20
 TRAVEL = 4.00
 CLEAR = 0.40
@@ -47,14 +53,15 @@ CLEAR = 0.40
 # --- fixed outer housing ----------------------------------------------------
 BASE_XY = 18.30
 BASE_R = 1.60
-INNER_XY = 15.92  # 0.16 mm clearance per side on a 15.60 mm switch body
+INNER_XY = 16.10  # clears the 15.60 mm GX flange; the ribs do the clamping
 WALL = (BASE_XY - INNER_XY) / 2
 SKIRT_H = 8.70
-RIB_INTERFERENCE = 0.12  # ribs press into the switch so the housing holds
-RIB_W = 2.30
-RIB_H = 5.30
-RIB_Z = 0.80
-RIB_OFFSET = 3.55
+RIB_INTERFERENCE = 0.26  # ribs follow the taper and press into the switch
+RIB_W = 2.20
+RIB_Z0 = 0.70  # full grip starts just above the flange lead-in
+RIB_Z1 = 4.40
+LEAD_Z = 0.28
+RIB_OFFSET = 4.05  # north pair sits beside the LED window
 DECK_T = 1.70
 DECK_TOP = SKIRT_H + DECK_T  # 10.40
 
@@ -160,6 +167,48 @@ def trefoil(radius: float, height: float):
     return solid
 
 
+def housing_half(z: float) -> float:
+    """Half-width of the GX housing at height z above the plate."""
+    return HOUSING_XY / 2 - TAPER_PER_MM * z
+
+
+def grip_half(z: float) -> float:
+    """Rib face, pressed into the tapered GX housing."""
+    return housing_half(z) - RIB_INTERFERENCE
+
+
+def tapered_rib(x: float, wall_half: float):
+    """One clamp rib whose inner face follows the GX housing taper."""
+    half_lead = grip_half(LEAD_Z)
+    half1 = grip_half(RIB_Z1)
+    # Overlap the wall so the rib fuses to the skirt.
+    outer = wall_half + 0.20
+    with BuildPart() as rib:
+        with BuildSketch(Plane.XY.offset(LEAD_Z)):
+            with Locations((x, (half_lead + outer) / 2)):
+                Rectangle(RIB_W, outer - half_lead)
+        with BuildSketch(Plane.XY.offset(RIB_Z1)):
+            with Locations((x, (half1 + outer) / 2)):
+                Rectangle(RIB_W, outer - half1)
+        loft()
+    solid = rib.part
+    # Lead-in: the mouth stays open for the 15.60 mm flange, then ramps onto the grip.
+    mouth = HOUSING_XY / 2 + 0.20
+    half_grip = grip_half(RIB_Z0)
+    # Cut the inner tip back to the ramp. The cutter reaches toward the switch centre.
+    inner_cut = 4.20
+    with BuildPart() as cut:
+        with BuildSketch(Plane.XY.offset(0.02)):
+            with Locations((x, (inner_cut + mouth) / 2)):
+                Rectangle(RIB_W + 0.40, mouth - inner_cut)
+        # End the cut just below the grip plane so the boolean does not leave a sliver.
+        with BuildSketch(Plane.XY.offset(RIB_Z0 - 0.03)):
+            with Locations((x, (inner_cut + half_grip) / 2)):
+                Rectangle(RIB_W + 0.40, half_grip - inner_cut)
+        loft()
+    return solid - cut.part
+
+
 def make_housing():
     """Fixed guard. Skirt rests on the plate; nothing touches the stem."""
     body = rounded_prism(BASE_XY, DECK_TOP, BASE_R)
@@ -188,23 +237,13 @@ def make_housing():
     )
     body += collar
 
-    # Crush ribs clamp the switch body. Two per side so the housing cannot rock.
-    # The north pair sits beside the LED window, which would otherwise cut a centre rib away.
-    rib_depth = INNER_XY / 2 - (HOUSING_XY / 2 - RIB_INTERFERENCE)
-    rib_y = INNER_XY / 2 - rib_depth / 2
+    # Tapered ribs clamp the GX housing. Straight ribs sized for the 15.60 mm
+    # flange miss the switch, because the housing narrows by about 0.48 mm per
+    # side for every millimetre of height. Two ribs per side stop the rock.
+    wall_half = INNER_XY / 2
     for ang in (0, 90, 180, 270):
         for x in (-RIB_OFFSET, RIB_OFFSET):
-            rib = Pos(x, rib_y, RIB_Z) * Box(
-                RIB_W, rib_depth, RIB_H, align=(Align.CENTER, Align.CENTER, Align.MIN)
-            )
-            # Lead-in so the housing can still be pressed down onto the switch.
-            rib -= Pos(x, rib_y - rib_depth / 2, RIB_Z - 0.02) * Box(
-                RIB_W + 0.2,
-                0.70,
-                0.85,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-            )
-            body += Rot(0, 0, ang) * rib
+            body += Rot(0, 0, ang) * tapered_rib(x, wall_half)
 
     body -= Pos(0, BASE_XY / 2 - LED_D / 2 + 0.04, 1.20) * Box(
         LED_W, LED_D, LED_H, align=(Align.CENTER, Align.CENTER, Align.MIN)
@@ -350,10 +389,10 @@ def main():
     export(plate, "g512_nuke_print_plate.stl")
 
     assert BASE_XY <= 18.50, "1u footprint would hit neighbouring G512 keys"
-    assert INNER_XY >= HOUSING_XY + 0.24, "housing must drop over the switch body"
-    assert INNER_XY - 2 * (INNER_XY / 2 - (HOUSING_XY / 2 - RIB_INTERFERENCE)) < HOUSING_XY, (
-        "ribs must grip the switch body"
-    )
+    assert INNER_XY >= HOUSING_XY + 0.24, "housing must drop over the switch flange"
+    assert grip_half(RIB_Z0) < housing_half(RIB_Z0), "ribs must grip the tapered GX housing"
+    assert grip_half(RIB_Z1) < housing_half(RIB_Z1), "upper ribs must still grip the taper"
+    assert housing_half(RIB_Z0) - grip_half(RIB_Z0) >= 0.20, "grip must survive a loose print"
     assert COVER_INNER > COLLAR_OD + 0.25, "cover must clear the collar"
     assert HEAD_D < COLLAR_ID - 0.50, "button must move freely in the well"
     assert HEAD_BOTTOM - TRAVEL >= HOUSING_TOP + CLEAR, "button head must clear the switch at full travel"

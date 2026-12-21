@@ -1,6 +1,6 @@
-# G512 SE nuclear launch keycap
+# G512 nuclear launch keycap
 
-Flip-cover 1u guard for a **Logitech G512 SE**. Lift the shield, then press the red button. Only that inner button clicks.
+Flip-cover 1u guard for the **Logitech G512 Carbon** with GX switches, including the G512 SE. Lift the shield, then press the red button. Only that inner button clicks.
 
 The black housing and yellow shield sit on the keyboard plate and the fixed switch body. They do not ride on the stem, so pushing the outside does nothing. The red button is the only part on the MX stem.
 
@@ -10,10 +10,10 @@ Pull **Esc** and look at the stem:
 
 | Stem | Keyboard | This keycap |
 |------|----------|-------------|
-| Cross / plus | G512 SE with **GX** Blue, Brown, or Red | Fits |
+| Cross / plus | G512 Carbon / G512 SE with **GX** Blue, Brown, or Red | Fits |
 | Four corner hooks | Older G512 / G513 with **Romer-G** | Needs a Romer-G mount |
 
-GX switches are MX-style and **north-facing**. The housing has a north LED window.
+GX switches are Kailh MX-style switches and **north-facing**. The housing has a north LED window. The switch body is 15.60 mm at the plate and tapers as it rises, so the clamp ribs follow that taper.
 
 Use a **1u** key. Esc is the usual spot. Leave the non-standard bottom row alone.
 
@@ -59,7 +59,7 @@ python3 make_keycap.py
 
 1. Pull Esc.
 2. Press the red button onto the GX stem.
-3. Press the black housing down over the switch until the skirt sits on the aluminium plate. The inner ribs should clamp the switch body so the housing does not wobble.
+3. Press the black housing straight down over the switch until the skirt sits on the aluminium plate. The tapered ribs should clamp the GX housing so the base does not wobble.
 4. Pin the yellow cover to the housing, hinge toward the **top** of the keyboard.
 5. Close the cover until the front lip clicks.
 
@@ -69,8 +69,9 @@ If the housing will not press on, sand the inner ribs lightly. It should take a 
 
 ## Fit numbers
 
-- 1u footprint **18.30 mm** on the G512 SE **19.05 mm** pitch
-- Housing inner **15.92 mm**, with ribs that clamp a 15.6 mm MX switch body
+- 1u footprint **18.30 mm** on the G512 **19.05 mm** pitch
+- Sized for the G512 Carbon GX switch: **15.60 mm** flange, housing taper about **0.48 mm** per side per mm of height
+- Mouth clears the flange; eight tapered ribs then clamp the switch with about **0.26 mm** interference per side
 - Button head **10.70 mm**, moves in a **12.10 mm** well
 - Button stands **2.50 mm** above the collar so a finger can catch it
 - Button travel **4.00 mm**, head still clears the switch at bottom-out

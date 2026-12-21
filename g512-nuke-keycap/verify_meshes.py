@@ -11,7 +11,6 @@ PRINT_FILES = [
     "g512_nuke_button.stl",
     "g512_nuke_cover.stl",
     "g512_nuke_pin.stl",
-    "g512_mx_stem_gauge.stl",
     "g512_nuke_print_plate.stl",
 ]
 

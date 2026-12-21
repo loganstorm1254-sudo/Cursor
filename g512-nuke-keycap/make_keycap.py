@@ -273,24 +273,6 @@ def make_pin():
     return shaft + head
 
 
-def make_stem_gauge():
-    plate = Box(62.0, 14.0, 2.2, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    extras = [0.00, 0.05, 0.10, 0.15, 0.20]
-    for i, extra in enumerate(extras):
-        x = -24.0 + i * 12.0
-        plate += Pos(x, 0.4, 2.2) * Cylinder(
-            radius=STEM_OD / 2,
-            height=4.4,
-            align=(Align.CENTER, Align.CENTER, Align.MIN),
-        )
-        plate -= Pos(x, 0.4, 2.0) * mx_cross(MX_SPAN + extra, MX_ARM + extra, 4.8)
-        for d in range(i + 1):
-            plate += Pos(x - 1.6 + d * 0.8, -5.5, 2.2) * Cylinder(
-                radius=0.28, height=0.45, align=(Align.CENTER, Align.CENTER, Align.MIN)
-            )
-    return plate
-
-
 def placed_button(button, press: float = 0.0):
     return Pos(0, 0, BUTTON_Z - press) * button
 
@@ -330,13 +312,11 @@ def main():
     button = make_button()
     cover = make_cover()
     pin = make_pin()
-    gauge = make_stem_gauge()
 
     export(housing, "g512_nuke_base.stl")
     export(button, "g512_nuke_button.stl")
     export(cover, "g512_nuke_cover.stl")
     export(pin, "g512_nuke_pin.stl")
-    export(gauge, "g512_mx_stem_gauge.stl")
 
     closed = housing + placed_button(button) + closed_cover(cover)
     opened = housing + placed_button(button) + open_cover(cover)
@@ -349,8 +329,7 @@ def main():
         Pos(-24, 14, 0) * housing
         + Pos(0, 14, 0) * cover
         + Pos(22, 14, 0) * button
-        + Pos(-22, -18, 1.40) * pin
-        + Pos(12, -18, 0) * gauge
+        + Pos(-8, -18, 1.40) * pin
     )
     export(plate, "g512_nuke_print_plate.stl")
 

@@ -28,7 +28,6 @@ https://github.com/loganstorm1254-sudo/Cursor/raw/cursor/g512-nuke-keycap-e833/g
 
 | File | Colour | Notes |
 |------|--------|-------|
-| `stl/g512_mx_stem_gauge.stl` | any | Print this first. Five sockets, 1–5 dots. |
 | `stl/g512_nuke_base.stl` | black | Skirt on the bed. This is the fixed housing. |
 | `stl/g512_nuke_button.stl` | red | Stem post on the bed. Only this part has the MX cross. |
 | `stl/g512_nuke_cover.stl` | yellow or clear | Cavity down, trefoil up |
@@ -47,11 +46,7 @@ Preview meshes: `assembly_closed`, `assembly_open`, and `assembly_pressed`.
 
 ## Fit the stem
 
-The default socket is **4.28 × 1.32 mm**.
-
-1. Print `g512_mx_stem_gauge.stl`.
-2. Press each post onto the pulled Esc switch.
-3. Use the socket that seats with firm thumb pressure.
+The button socket is **4.28 × 1.32 mm**. Press the red button onto the pulled Esc switch. It should seat with firm thumb pressure.
 
 Regenerate with:
 

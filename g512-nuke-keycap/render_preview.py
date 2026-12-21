@@ -138,7 +138,6 @@ def main():
     button = load("g512_nuke_button.stl")
     cover = load("g512_nuke_cover.stl")
     plate = load("g512_nuke_print_plate.stl")
-    gauge = load("g512_mx_stem_gauge.stl")
 
     black = (0.12, 0.12, 0.13)
     red = (0.78, 0.12, 0.10)
@@ -222,7 +221,6 @@ def main():
         combined=True,
     )
     render_scene(OUT / "print_plate.png", [(plate, steel, (0, 0, 0))], elev=55, azim=-60, title="Print plate")
-    render_scene(OUT / "stem_gauge.png", [(gauge, steel, (0, 0, 0))], elev=40, azim=-70, title="MX stem gauge")
 
     # Copy key views into artifacts for the walkthrough.
     for name in (

@@ -59,18 +59,18 @@ python3 make_keycap.py
 
 1. Pull Esc.
 2. Press the red button onto the GX stem.
-3. Drop the black housing over the switch until the skirt sits on the aluminium plate. The inner ribs should grip the switch body lightly.
+3. Press the black housing down over the switch until the skirt sits on the aluminium plate. The inner ribs should clamp the switch body so the housing does not wobble.
 4. Pin the yellow cover to the housing, hinge toward the **top** of the keyboard.
 5. Close the cover until the front lip clicks.
 
 To fire: flip the shield up, then press the red button. The housing and shield stay still. Only the button travels with the switch.
 
-If the housing is too tight on the switch, sand the inner ribs. If it rattles, add a tiny dab of tape on one inner wall.
+If the housing will not press on, sand the inner ribs lightly. It should take a firm push and then stay put.
 
 ## Fit numbers
 
 - 1u footprint **18.30 mm** on the G512 SE **19.05 mm** pitch
-- Housing inner **16.20 mm**, clears a 15.6 mm MX switch body
+- Housing inner **15.92 mm**, with ribs that clamp a 15.6 mm MX switch body
 - Button head **10.70 mm**, moves in a **12.10 mm** well
 - Button stands **2.50 mm** above the collar so a finger can catch it
 - Button travel **4.00 mm**, head still clears the switch at bottom-out

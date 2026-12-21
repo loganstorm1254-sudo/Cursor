@@ -47,9 +47,14 @@ CLEAR = 0.40
 # --- fixed outer housing ----------------------------------------------------
 BASE_XY = 18.30
 BASE_R = 1.60
-WALL = 1.05
-INNER_XY = BASE_XY - 2 * WALL  # 16.20, clears the 15.6 mm switch body
+INNER_XY = 15.92  # 0.16 mm clearance per side on a 15.60 mm switch body
+WALL = (BASE_XY - INNER_XY) / 2
 SKIRT_H = 8.70
+RIB_INTERFERENCE = 0.12  # ribs press into the switch so the housing holds
+RIB_W = 2.30
+RIB_H = 5.30
+RIB_Z = 0.80
+RIB_OFFSET = 3.55
 DECK_T = 1.70
 DECK_TOP = SKIRT_H + DECK_T  # 10.40
 
@@ -183,12 +188,23 @@ def make_housing():
     )
     body += collar
 
-    # Light crush ribs so the housing stays put on the switch body.
-    rib_inset = (INNER_XY - HOUSING_XY) / 2 - 0.18
+    # Crush ribs clamp the switch body. Two per side so the housing cannot rock.
+    # The north pair sits beside the LED window, which would otherwise cut a centre rib away.
+    rib_depth = INNER_XY / 2 - (HOUSING_XY / 2 - RIB_INTERFERENCE)
+    rib_y = INNER_XY / 2 - rib_depth / 2
     for ang in (0, 90, 180, 270):
-        body += Rot(0, 0, ang) * Pos(0, INNER_XY / 2 - rib_inset / 2, 1.4) * Box(
-            3.4, rib_inset, 4.6, align=(Align.CENTER, Align.CENTER, Align.MIN)
-        )
+        for x in (-RIB_OFFSET, RIB_OFFSET):
+            rib = Pos(x, rib_y, RIB_Z) * Box(
+                RIB_W, rib_depth, RIB_H, align=(Align.CENTER, Align.CENTER, Align.MIN)
+            )
+            # Lead-in so the housing can still be pressed down onto the switch.
+            rib -= Pos(x, rib_y - rib_depth / 2, RIB_Z - 0.02) * Box(
+                RIB_W + 0.2,
+                0.70,
+                0.85,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+            )
+            body += Rot(0, 0, ang) * rib
 
     body -= Pos(0, BASE_XY / 2 - LED_D / 2 + 0.04, 1.20) * Box(
         LED_W, LED_D, LED_H, align=(Align.CENTER, Align.CENTER, Align.MIN)
@@ -334,7 +350,10 @@ def main():
     export(plate, "g512_nuke_print_plate.stl")
 
     assert BASE_XY <= 18.50, "1u footprint would hit neighbouring G512 keys"
-    assert INNER_XY >= HOUSING_XY + 0.40, "housing must drop over the switch body"
+    assert INNER_XY >= HOUSING_XY + 0.24, "housing must drop over the switch body"
+    assert INNER_XY - 2 * (INNER_XY / 2 - (HOUSING_XY / 2 - RIB_INTERFERENCE)) < HOUSING_XY, (
+        "ribs must grip the switch body"
+    )
     assert COVER_INNER > COLLAR_OD + 0.25, "cover must clear the collar"
     assert HEAD_D < COLLAR_ID - 0.50, "button must move freely in the well"
     assert HEAD_BOTTOM - TRAVEL >= HOUSING_TOP + CLEAR, "button head must clear the switch at full travel"

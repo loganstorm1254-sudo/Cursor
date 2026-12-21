@@ -2,7 +2,7 @@
 
 ## G512 SE nuclear launch keycap
 
-Flip-cover 1u artisan for a Logitech G512 SE: open the shield, then press the button. Print files and fit notes: [`g512-nuke-keycap/`](g512-nuke-keycap/).
+Flip-cover 1u guard for a Logitech G512 SE: the outer housing stays still, you lift the shield, and only the inner button clicks. Print files and fit notes: [`g512-nuke-keycap/`](g512-nuke-keycap/).
 
 
 ## Nova — your own AI (Android, offline, trained from scratch)

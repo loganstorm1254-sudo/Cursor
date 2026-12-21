@@ -110,8 +110,8 @@ def main():
         OUT / "closed.png",
         [
             (base, black, (0, 0, 0)),
-            (button, red, (0, 0, 9.40 - 1.50)),
-            (cover, yellow, (0, 0, 9.40)),
+            (button, red, (0, 0, 6.50)),
+            (cover, yellow, (0, 0, 10.40)),
         ],
         title="Cover closed",
     )
@@ -119,7 +119,7 @@ def main():
         OUT / "closed_front.png",
         [
             (base, black, (0, 0, 0)),
-            (cover, yellow, (0, 0, 9.40)),
+            (cover, yellow, (0, 0, 10.40)),
         ],
         elev=12,
         azim=-90,
@@ -133,14 +133,32 @@ def main():
         azim=-40,
         title="Open shield, button exposed",
     )
-    render_scene(OUT / "base_underside.png", [(base, black, (0, 0, 0))], elev=-35, azim=-50, title="MX stem underside")
+    render_scene(OUT / "base_underside.png", [(base, black, (0, 0, 0))], elev=-35, azim=-50, title="Housing sits on the plate")
+    render_scene(OUT / "button_underside.png", [(button, red, (0, 0, 0))], elev=-40, azim=-50, title="Only the button has the MX stem")
+    pressed = load("g512_nuke_assembly_pressed.stl")
+    render_scene(
+        OUT / "pressed.png",
+        [(pressed, (0.85, 0.55, 0.12), (0, 0, 0))],
+        elev=28,
+        azim=-45,
+        title="Inner button pressed, housing stays put",
+    )
     render_scene(OUT / "print_plate.png", [(plate, steel, (0, 0, 0))], elev=55, azim=-60, title="Print plate")
     render_scene(OUT / "stem_gauge.png", [(gauge, steel, (0, 0, 0))], elev=40, azim=-70, title="MX stem gauge")
 
     # Copy key views into artifacts for the walkthrough.
-    for name in ("closed.png", "open.png", "open_iso.png", "parts.png", "base_underside.png", "print_plate.png"):
+    for name in (
+        "closed.png",
+        "open.png",
+        "open_iso.png",
+        "pressed.png",
+        "parts.png",
+        "base_underside.png",
+        "button_underside.png",
+        "print_plate.png",
+    ):
         data = (OUT / name).read_bytes()
-        (ART / f"g512_nuke_{name}").write_bytes(data)
+        (ART / f"g512_nuke_v2_{name}").write_bytes(data)
 
 
 if __name__ == "__main__":

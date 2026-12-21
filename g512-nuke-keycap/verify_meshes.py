@@ -28,6 +28,8 @@ def main():
     assert base.extents[0] <= 18.50, "base is too wide for G512 SE 1u pitch"
     cover = trimesh.load_mesh(STL / "g512_nuke_cover.stl", force="mesh")
     assert cover.extents[0] < 19.05, "cover would hit neighbouring keys when closed"
+    button = trimesh.load_mesh(STL / "g512_nuke_button.stl", force="mesh")
+    assert button.extents[0] < 12.10, "button must move inside the well"
     print("fit checks passed")
 
 

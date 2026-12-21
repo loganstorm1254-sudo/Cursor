@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """G512 SE nuclear-launch flip-cover keycap.
 
-Original 1u artisan for Logitech G512 SE GX switches:
-MX cross stem, north-facing LED, 19.05 mm pitch.
+The black housing and yellow shield sit on the plate and switch body, so they
+do not move. Only the red button is on the MX stem. Lift the shield, then
+press that button.
 
-Open the shield, then press the button.
-
-Units: millimetres. Running this file writes print STLs into ./stl/.
+Units: millimetres. Z=0 is the keyboard plate. Running this file writes STLs
+into ./stl/.
 """
 
 from __future__ import annotations
@@ -37,50 +37,56 @@ from build123d import (
 
 OUT = Path(__file__).resolve().parent / "stl"
 
-# --- G512 SE / MX fit -------------------------------------------------------
-BASE_XY = 18.36
-BASE_R = 1.60
-WALL = 1.12
-INNER_XY = BASE_XY - 2 * WALL  # 16.12, clears a 15.6 mm MX housing
-SKIRT_H = 7.20
-DECK_T = 2.20
-DECK_Z = SKIRT_H
-DECK_TOP = DECK_Z + DECK_T  # 9.40
+# --- G512 SE / MX switch, millimetres above the plate -----------------------
+HOUSING_XY = 15.60
+HOUSING_TOP = 6.60
+STEM_TOP = 10.20
+TRAVEL = 4.00
+CLEAR = 0.40
 
-STEM_OD = 5.70
-STEM_H = 4.20
-MX_SPAN = 4.28
-MX_ARM = 1.32
-MX_LEAD = 0.32
+# --- fixed outer housing ----------------------------------------------------
+BASE_XY = 18.30
+BASE_R = 1.60
+WALL = 1.05
+INNER_XY = BASE_XY - 2 * WALL  # 16.20, clears the 15.6 mm switch body
+SKIRT_H = 8.70
+DECK_T = 1.70
+DECK_TOP = SKIRT_H + DECK_T  # 10.40
 
 LED_W = 5.40
 LED_H = 2.50
-LED_D = WALL + 0.50
+LED_D = WALL + 0.55
 
-# --- launch hardware --------------------------------------------------------
-COLLAR_OD = 14.10
-COLLAR_ID = 12.00
-COLLAR_H = 3.10
+COLLAR_OD = 14.00
+COLLAR_ID = 12.10
+COLLAR_H = 2.80
+COLLAR_TOP = DECK_TOP + COLLAR_H  # 13.20
 
-BUTTON_D = 11.10
-BUTTON_H = 2.55
-BUTTON_PEG_D = 4.36
-BUTTON_PEG_H = 1.50
-BUTTON_HOLE_D = 4.22
-BUTTON_HOLE_DEPTH = 1.55
+# --- moving button, the only part on the stem -------------------------------
+STEM_OD = 5.60
+POST_H = 4.50
+HEAD_D = 10.70
+HEAD_H = 2.70
+MX_SPAN = 4.28
+MX_ARM = 1.32
+MX_LEAD = 0.32
+SOCKET_DEPTH = 3.70
+BUTTON_Z = STEM_TOP - SOCKET_DEPTH  # 6.50, post bottom at rest
+HEAD_BOTTOM = BUTTON_Z + POST_H  # 11.00
+HEAD_TOP = HEAD_BOTTOM + HEAD_H  # 13.70
 
+# --- shield -----------------------------------------------------------------
 COVER_XY = 17.05
 COVER_R = 1.75
-COVER_H = 7.05
+COVER_H = 7.20
 COVER_WALL = 1.16
-COVER_INNER = COVER_XY - 2 * COVER_WALL  # 14.73, clears collar
+COVER_INNER = COVER_XY - 2 * COVER_WALL
 
 PIN_D = 1.90
 KNUCKLE_OD = 4.30
-HINGE_Y = 8.55
+HINGE_Y = 8.50
 HINGE_Z_LOCAL = 2.15
 HINGE_Z = DECK_TOP + HINGE_Z_LOCAL
-
 CATCH_W = 4.60
 
 STL_TOL = 0.018
@@ -102,7 +108,6 @@ def mx_cross(span: float, arm: float, depth: float):
 
 
 def pin_hole(length: float):
-    """Printable horizontal hole: round bore plus a teardrop roof."""
     r = PIN_D / 2
     bore = Cylinder(radius=r, height=length, rotation=(0, 90, 0))
     roof = Pos(0, 0, r * 0.20) * Box(
@@ -150,12 +155,18 @@ def trefoil(radius: float, height: float):
     return solid
 
 
-def make_base():
+def make_housing():
+    """Fixed guard. Skirt rests on the plate; nothing touches the stem."""
     body = rounded_prism(BASE_XY, DECK_TOP, BASE_R)
-    cavity = Pos(0, 0, -0.05) * rounded_prism(
+    body -= Pos(0, 0, -0.05) * rounded_prism(
         INNER_XY, SKIRT_H + 0.08, max(BASE_R - WALL, 0.45)
     )
-    body -= cavity
+    # Open the deck so the button can travel through it.
+    body -= Pos(0, 0, SKIRT_H - 0.05) * Cylinder(
+        radius=COLLAR_ID / 2,
+        height=DECK_T + 0.20,
+        align=(Align.CENTER, Align.CENTER, Align.MIN),
+    )
 
     collar = Pos(0, 0, DECK_TOP) * (
         Cylinder(
@@ -172,31 +183,13 @@ def make_base():
     )
     body += collar
 
-    stem_z = DECK_Z - STEM_H
-    body += Pos(0, 0, stem_z) * Cylinder(
-        radius=STEM_OD / 2,
-        height=STEM_H + 0.20,
-        align=(Align.CENTER, Align.CENTER, Align.MIN),
-    )
-    # Four ribs so the stem post cannot snap off the deck.
-    for ang in (45, 135, 225, 315):
-        rib = Rot(0, 0, ang) * Pos(STEM_OD / 2 + 1.55, 0, stem_z + 0.6) * Box(
-            3.3, 1.05, STEM_H - 0.7, align=(Align.CENTER, Align.CENTER, Align.MIN)
+    # Light crush ribs so the housing stays put on the switch body.
+    rib_inset = (INNER_XY - HOUSING_XY) / 2 - 0.18
+    for ang in (0, 90, 180, 270):
+        body += Rot(0, 0, ang) * Pos(0, INNER_XY / 2 - rib_inset / 2, 1.4) * Box(
+            3.4, rib_inset, 4.6, align=(Align.CENTER, Align.CENTER, Align.MIN)
         )
-        body += rib
 
-    body -= Pos(0, 0, stem_z - 0.04) * mx_cross(MX_SPAN, MX_ARM, STEM_H - 0.55)
-    body -= Pos(0, 0, stem_z - 0.02) * mx_cross(
-        MX_SPAN + 2 * MX_LEAD, MX_ARM + MX_LEAD, MX_LEAD
-    )
-
-    body -= Pos(0, 0, DECK_TOP - BUTTON_HOLE_DEPTH) * Cylinder(
-        radius=BUTTON_HOLE_D / 2,
-        height=BUTTON_HOLE_DEPTH + 0.04,
-        align=(Align.CENTER, Align.CENTER, Align.MIN),
-    )
-
-    # North-facing GX LED window.
     body -= Pos(0, BASE_XY / 2 - LED_D / 2 + 0.04, 1.20) * Box(
         LED_W, LED_D, LED_H, align=(Align.CENTER, Align.CENTER, Align.MIN)
     )
@@ -206,17 +199,13 @@ def make_base():
             radius=KNUCKLE_OD / 2, height=3.20, rotation=(0, 90, 0)
         )
         body += Pos(x, HINGE_Y - 1.05, DECK_TOP) * Box(
-            3.20,
-            2.30,
-            HINGE_Z_LOCAL,
-            align=(Align.CENTER, Align.CENTER, Align.MIN),
+            3.20, 2.30, HINGE_Z_LOCAL, align=(Align.CENTER, Align.CENTER, Align.MIN)
         )
     body -= Pos(0, HINGE_Y, HINGE_Z) * pin_hole(16.6)
 
     body += Pos(0, -BASE_XY / 2 + 0.20, DECK_TOP) * Box(
         CATCH_W, 1.20, 1.10, align=(Align.CENTER, Align.CENTER, Align.MIN)
     )
-
     for x in (-5.6, -2.8, 0.0, 2.8, 5.6):
         body += Pos(x, -BASE_XY / 2 + 0.10, 2.15) * Box(
             1.05, 0.42, 2.70, align=(Align.CENTER, Align.CENTER, Align.MIN)
@@ -225,23 +214,26 @@ def make_base():
 
 
 def make_button():
-    peg = Cylinder(
-        radius=BUTTON_PEG_D / 2,
-        height=BUTTON_PEG_H,
+    """Print with the stem post on the bed. This is the only moving keycap."""
+    post = Cylinder(
+        radius=STEM_OD / 2,
+        height=POST_H,
         align=(Align.CENTER, Align.CENTER, Align.MIN),
     )
-    cap = Pos(0, 0, BUTTON_PEG_H) * Cylinder(
-        radius=BUTTON_D / 2,
-        height=BUTTON_H,
+    head = Pos(0, 0, POST_H) * Cylinder(
+        radius=HEAD_D / 2,
+        height=HEAD_H,
         align=(Align.CENTER, Align.CENTER, Align.MIN),
     )
-    button = peg + cap
-    button -= Pos(0, 0, BUTTON_PEG_H + BUTTON_H - 0.48) * Cylinder(
-        radius=BUTTON_D / 2 - 1.05,
+    button = post + head
+    button -= Pos(0, 0, -0.04) * mx_cross(MX_SPAN, MX_ARM, SOCKET_DEPTH)
+    button -= Pos(0, 0, -0.02) * mx_cross(MX_SPAN + 2 * MX_LEAD, MX_ARM + MX_LEAD, MX_LEAD)
+    button -= Pos(0, 0, POST_H + HEAD_H - 0.48) * Cylinder(
+        radius=HEAD_D / 2 - 1.05,
         height=0.60,
         align=(Align.CENTER, Align.CENTER, Align.MIN),
     )
-    button += Pos(0, 0, BUTTON_PEG_H + BUTTON_H - 0.48) * trefoil(3.45, 0.46)
+    button += Pos(0, 0, POST_H + HEAD_H - 0.48) * trefoil(3.40, 0.46)
     try:
         button = fillet(button.edges().group_by(Axis.Z)[-1], 0.28)
     except Exception:
@@ -254,7 +246,6 @@ def make_cover():
     cover -= Pos(0, 0, -0.04) * rounded_prism(
         COVER_INNER, COVER_H - COVER_WALL + 0.04, max(COVER_R - COVER_WALL, 0.40)
     )
-
     cover += Pos(0, HINGE_Y, HINGE_Z_LOCAL) * Cylinder(
         radius=KNUCKLE_OD / 2, height=5.40, rotation=(0, 90, 0)
     )
@@ -263,7 +254,6 @@ def make_cover():
     )
     cover -= Pos(0, HINGE_Y, HINGE_Z_LOCAL) * pin_hole(6.3)
 
-    # Front snap lip and fingernail tab.
     cover += Pos(0, -COVER_XY / 2 + 0.55, 0) * Box(
         CATCH_W + 0.8, 1.40, 1.20, align=(Align.CENTER, Align.CENTER, Align.MIN)
     )
@@ -273,7 +263,6 @@ def make_cover():
     cover += Pos(0, -COVER_XY / 2 - 0.95, 0) * Box(
         6.4, 2.15, 1.25, align=(Align.CENTER, Align.CENTER, Align.MIN)
     )
-
     cover += Pos(0, 0, COVER_H) * trefoil(5.05, 0.58)
     return cover
 
@@ -297,11 +286,13 @@ def make_stem_gauge():
         plate -= Pos(x, 0.4, 2.0) * mx_cross(MX_SPAN + extra, MX_ARM + extra, 4.8)
         for d in range(i + 1):
             plate += Pos(x - 1.6 + d * 0.8, -5.5, 2.2) * Cylinder(
-                radius=0.28,
-                height=0.45,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                radius=0.28, height=0.45, align=(Align.CENTER, Align.CENTER, Align.MIN)
             )
     return plate
+
+
+def placed_button(button, press: float = 0.0):
+    return Pos(0, 0, BUTTON_Z - press) * button
 
 
 def closed_cover(cover):
@@ -310,7 +301,6 @@ def closed_cover(cover):
 
 def open_cover(cover, degrees: float = 108.0):
     placed = closed_cover(cover)
-    # Negative X rotation lifts the front of the shield up and back.
     return (
         Pos(0, HINGE_Y, HINGE_Z)
         * Rot(-degrees, 0, 0)
@@ -319,13 +309,11 @@ def open_cover(cover, degrees: float = 108.0):
     )
 
 
-def placed_button(button):
-    return Pos(0, 0, DECK_TOP - BUTTON_PEG_H) * button
-
-
 def bbox(part):
     bb = part.bounding_box()
-    return tuple(round(v, 2) for v in (bb.min.X, bb.min.Y, bb.min.Z, bb.max.X, bb.max.Y, bb.max.Z))
+    return tuple(
+        round(v, 2) for v in (bb.min.X, bb.min.Y, bb.min.Z, bb.max.X, bb.max.Y, bb.max.Z)
+    )
 
 
 def export(part, name: str):
@@ -338,26 +326,27 @@ def export(part, name: str):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     print("building parts...")
-    base = make_base()
+    housing = make_housing()
     button = make_button()
     cover = make_cover()
     pin = make_pin()
     gauge = make_stem_gauge()
 
-    export(base, "g512_nuke_base.stl")
+    export(housing, "g512_nuke_base.stl")
     export(button, "g512_nuke_button.stl")
     export(cover, "g512_nuke_cover.stl")
     export(pin, "g512_nuke_pin.stl")
     export(gauge, "g512_mx_stem_gauge.stl")
 
-    closed = base + placed_button(button) + closed_cover(cover)
-    opened = base + placed_button(button) + open_cover(cover)
+    closed = housing + placed_button(button) + closed_cover(cover)
+    opened = housing + placed_button(button) + open_cover(cover)
+    pressed = housing + placed_button(button, TRAVEL) + open_cover(cover)
     export(closed, "g512_nuke_assembly_closed.stl")
     export(opened, "g512_nuke_assembly_open.stl")
+    export(pressed, "g512_nuke_assembly_pressed.stl")
 
-    # Print plate: each part already sits on Z=0 except the pin.
     plate = (
-        Pos(-24, 14, 0) * base
+        Pos(-24, 14, 0) * housing
         + Pos(0, 14, 0) * cover
         + Pos(22, 14, 0) * button
         + Pos(-22, -18, 1.40) * pin
@@ -365,12 +354,17 @@ def main():
     )
     export(plate, "g512_nuke_print_plate.stl")
 
-    # Fit checks used while designing.
     assert BASE_XY <= 18.50, "1u footprint would hit neighbouring G512 keys"
-    assert INNER_XY >= 15.90, "skirt must clear the MX top housing"
+    assert INNER_XY >= HOUSING_XY + 0.40, "housing must drop over the switch body"
     assert COVER_INNER > COLLAR_OD + 0.25, "cover must clear the collar"
-    assert BUTTON_D < COLLAR_ID - 0.40, "button must drop into the well"
+    assert HEAD_D < COLLAR_ID - 0.50, "button must move freely in the well"
+    assert HEAD_BOTTOM - TRAVEL >= HOUSING_TOP + CLEAR, "button head must clear the switch at full travel"
+    assert HEAD_TOP < DECK_TOP + COVER_H - COVER_WALL - 0.40, "closed shield must clear the button"
     print("fit checks passed")
+    print(
+        f"button rest z={HEAD_BOTTOM:.2f}..{HEAD_TOP:.2f}, "
+        f"pressed head bottom={HEAD_BOTTOM - TRAVEL:.2f}, housing top={HOUSING_TOP:.2f}"
+    )
 
 
 if __name__ == "__main__":

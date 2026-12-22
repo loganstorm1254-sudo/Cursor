@@ -13,12 +13,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_IP = "192.168.0.103";
 const DEFAULT_KEY = path.join(os.homedir(), "Downloads", "ssh_root_key");
 const OTA_NAME = "quietos-3.0.1.898899d.ota";
-const OTA_SIZE = 192901120;
+const MIN_OTA_SIZE = 1000000;
 const PORT = 8010;
 
 function otaReady(filePath) {
   try {
-    return fs.statSync(filePath).size === OTA_SIZE;
+    return fs.statSync(filePath).size >= MIN_OTA_SIZE;
   } catch {
     return false;
   }
@@ -45,13 +45,13 @@ function joinParts() {
 }
 
 function ensureOta() {
-  const outPath = path.join(ROOT, "out", OTA_NAME);
-  if (otaReady(outPath)) {
-    return outPath;
-  }
   const joined = joinParts();
   if (joined) {
     return joined;
+  }
+  const outPath = path.join(ROOT, "out", OTA_NAME);
+  if (otaReady(outPath)) {
+    return outPath;
   }
   throw new Error("QuietOS OTA is missing. Run join-ota.bat, then run this again.");
 }

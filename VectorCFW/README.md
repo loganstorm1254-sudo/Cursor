@@ -88,7 +88,7 @@ Choose the **quietos** stack, then `quietos-latest.ota`.
 
 Windows Command Prompt runs `.bat` files. Use the exact commands above.
 
-Put Vector on the charger. Double-tap the backpack button to pair. Triple-click the backpack button to turn speaker sound off or on. A small sound-off icon appears on the right of the face while the speaker is off. For recovery / custom OTA, hold the backpack button about 15 seconds.
+Put Vector on the charger. Double-click the backpack button to open the pairing screen, then move the lift up and down to open the customer care screens. Triple-click the backpack button to turn speaker sound off or on. A small sound-off icon appears on the right of the face while the speaker is off. For recovery / custom OTA, hold the backpack button about 15 seconds.
 
 Chrome is required because Vector Web Setup uses Web Bluetooth.
 

@@ -13,7 +13,7 @@ import { isWin } from "./lib-websetup.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OTA_NAME = "quietos-3.0.1.898899p.ota";
-const OTA_SIZE = 193239040;
+const MIN_OTA_SIZE = 1000000;
 
 function usage() {
   console.error("update-os IP KEY LINK");
@@ -22,7 +22,7 @@ function usage() {
 
 function otaReady(filePath) {
   try {
-    return fs.statSync(filePath).size === OTA_SIZE;
+    return fs.statSync(filePath).size >= MIN_OTA_SIZE;
   } catch {
     return false;
   }
@@ -97,9 +97,10 @@ function download(url, dest) {
           reject(new Error(`OTA download failed: HTTP ${res.statusCode}`));
           return;
         }
+        const expected = Number(res.headers["content-length"] || 0);
         const file = fs.createWriteStream(dest);
         res.pipe(file);
-        file.on("finish", () => file.close(resolve));
+        file.on("finish", () => file.close(() => resolve(expected)));
         file.on("error", reject);
       }).on("error", reject);
     };
@@ -109,17 +110,17 @@ function download(url, dest) {
 
 async function ensureRemoteOta(link) {
   const dest = path.join(ROOT, "out", OTA_NAME);
-  if (otaReady(dest)) return dest;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const partial = `${dest}.download`;
   console.log(`Downloading ${link}`);
-  await download(link, partial);
+  const expected = await download(link, partial);
   const size = fs.statSync(partial).size;
-  if (size !== OTA_SIZE) {
+  if (size < MIN_OTA_SIZE || (expected > 0 && size !== expected)) {
     fs.unlinkSync(partial);
-    throw new Error(`Downloaded OTA is ${size} bytes, expected ${OTA_SIZE}.`);
+    throw new Error(`Downloaded OTA is ${size} bytes, expected ${expected || "a full image"}.`);
   }
   fs.renameSync(partial, dest);
+  console.log(`Using OTA ${size} bytes`);
   return dest;
 }
 

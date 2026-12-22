@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vector control panel</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <p class="eyebrow">QuietOS</p>
+    <h1>Vector control panel</h1>
+
+    <section id="unlock" class="card">
+      <ol class="steps">
+        <li>Put Vector on the charger and double-click the backpack.</li>
+        <li>If the face still shows ######, connect over Bluetooth. The face then shows the PIN.</li>
+        <li>Type that PIN and click Connect.</li>
+      </ol>
+      <button id="bluetooth" type="button" class="secondary">Show PIN over Bluetooth</button>
+      <label for="pin">PIN from the face</label>
+      <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456">
+      <button id="open" type="button">Connect</button>
+      <p id="unlock-status" class="status" role="status"></p>
+    </section>
+
+    <section id="panel" class="card hidden">
+      <p id="who" class="status"></p>
+      <canvas id="face" width="184" height="96" aria-label="Vector screen"></canvas>
+      <p id="face-status" class="status">Waiting for Vector's screen…</p>
+      <form id="settings">
+        <label>Clock <select name="clock_24_hour"><option value="0">12 hour</option><option value="1">24 hour</option></select></label>
+        <label>Eye color
+          <select name="eye_color">
+            <option value="0">Tip Over Teal</option>
+            <option value="1">Overfit Orange</option>
+            <option value="2">Uncanny Yellow</option>
+            <option value="3">Non-Linear Lime</option>
+            <option value="4">Singularity Sapphire</option>
+            <option value="5">False Positive Purple</option>
+            <option value="6">Confusion Matrix Green</option>
+            <option value="7">Rainbow Eyes</option>
+            <option value="8">Robot Red</option>
+          </select>
+        </label>
+        <label>Custom eye color <select name="custom_enabled"><option value="0">Off</option><option value="1">On</option></select></label>
+        <label>Custom hue <input name="custom_hue" type="range" min="0" max="1" step="0.01"></label>
+        <label>Custom saturation <input name="custom_saturation" type="range" min="0" max="1" step="0.01"></label>
+        <label>Master volume
+          <select name="master_volume">
+            <option value="0">Mute</option>
+            <option value="1">Low</option>
+            <option value="2">Medium low</option>
+            <option value="3">Medium</option>
+            <option value="4">Medium high</option>
+            <option value="5">High</option>
+          </select>
+        </label>
+        <label>Button wake word
+          <select name="button_wakeword">
+            <option value="0">Hey Vector</option>
+            <option value="1">Alexa</option>
+          </select>
+        </label>
+        <label>Distance <select name="dist_is_metric"><option value="0">Miles</option><option value="1">Kilometers</option></select></label>
+        <label>Temperature <select name="temp_is_fahrenheit"><option value="0">Celsius</option><option value="1">Fahrenheit</option></select></label>
+        <label>Locale <input name="locale" maxlength="16"></label>
+        <label>App locale <input name="app_locale" maxlength="16"></label>
+        <label>Time zone <input name="time_zone" maxlength="64"></label>
+        <label>Default location <input name="default_location" maxlength="120"></label>
+        <label>Data collection <select name="data_collection"><option value="1">On</option><option value="0">Off</option></select></label>
+        <label>Kickstarter eyes <select name="kickstarter_eyes"><option value="0">Off</option><option value="1">On</option></select></label>
+        <button type="submit">Save every setting</button>
+      </form>
+      <p id="save-status" class="status" role="status"></p>
+    </section>
+  </main>
+  <script src="/panel-ble.js"></script>
+  <script src="/app.js?v=screen"></script>
+</body>
+</html>

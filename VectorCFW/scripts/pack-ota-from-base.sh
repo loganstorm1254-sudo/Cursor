@@ -65,6 +65,14 @@ mount -o loop,rw,sync "$WORKDIR/apq8009-robot-sysfs.img" "$WORKDIR/edits"
 rm -rf "$WORKDIR/edits/anki"
 mkdir -p "$WORKDIR/edits/anki"
 rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
+# Cloud panel agent, CA bundle, and site URL live outside the victor build.
+if [[ -x "$ROOT/panel/vector-panel" ]]; then
+  install -m 0755 "$ROOT/panel/vector-panel" "$WORKDIR/edits/anki/bin/vector-panel"
+  install -m 0644 "$ROOT/panel/vector-panel-ca.pem" "$WORKDIR/edits/anki/etc/vector-panel-ca.pem"
+  if [[ -f "$ROOT/panel/vector-panel.url" ]]; then
+    install -m 0644 "$ROOT/panel/vector-panel.url" "$WORKDIR/edits/anki/etc/vector-panel.url"
+  fi
+fi
 # Brand version files if present
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true

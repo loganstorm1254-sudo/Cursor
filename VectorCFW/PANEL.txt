@@ -1,0 +1,32 @@
+QuietOS cloud panel
+
+Site:
+https://vector-quietos-panel.goofy-knuckle.workers.dev
+
+Flash the new OTA so Vector checks in to that site. The previous panel firmware checks in to the old host, so this page says the PIN is not showing even when the face is showing it.
+
+Claim this temporary Cloudflare account before 9:37 PM London time:
+https://dash.cloudflare.com/claim-preview?claimToken=WCTPgGjxFDgsSczDigQ7zA8vOYYck2rR2d1-yldxzGM
+
+OTA on GitHub:
+https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cloud-panel-7b39/VectorCFW/hosted/quietos-3.0.1.898899p.ota
+
+Flash:
+cd /d C:\Users\Logan\Cursor
+git checkout cursor/vector-cloud-panel-7b39
+git pull
+cd VectorCFW
+git pull
+update-os 192.168.43.130 C:\Users\Logan\Downloads\ssh_root_key https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-cloud-panel-7b39/VectorCFW/hosted/quietos-3.0.1.898899p.ota
+That command downloads the OTA on this PC, serves it to Vector, and clears a leftover finished-update marker so the robot cannot reboot before the download.
+
+Unlock:
+1. Put Vector on the charger and double-click. If the face shows ######, connect over Bluetooth so the PIN appears.
+2. Type that PIN and click Connect. The arm does not need to be lifted.
+   Opening the site again starts back at these steps and asks for the PIN again.
+3. The control panel shows Vector's screen and every stored setting. Save waits until Vector
+   reports that it applied them. Flash this OTA again if an earlier panel
+   firmware is already on the robot:
+   clock, eye color, custom eye color, location, metric distance,
+   locale, volume, temperature units, time zone, button wake word,
+   data collection, app locale, and Kickstarter eyes.

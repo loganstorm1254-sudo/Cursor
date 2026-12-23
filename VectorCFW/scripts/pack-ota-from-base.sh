@@ -115,17 +115,12 @@ if [[ -f "$ROOT/resources/quietos-anki-lights.sh" ]]; then
   ln -sfn /usr/lib/systemd/system/quietos-anki-lights.service \
     "$WORKDIR/edits/etc/systemd/system/vic-robot.service.wants/quietos-anki-lights.service"
 fi
-# Restore original Vector charger-search movement and map timeouts.
-if [[ -f "$ROOT/resources/quietos-nav.sh" ]]; then
-  mkdir -p "$WORKDIR/edits/anki/bin" \
-    "$WORKDIR/edits/usr/lib/systemd/system" \
-    "$WORKDIR/edits/etc/systemd/system/vic-engine.service.wants"
-  cp -f "$ROOT/resources/quietos-nav.sh" "$WORKDIR/edits/anki/bin/quietos-nav.sh"
-  chmod 755 "$WORKDIR/edits/anki/bin/quietos-nav.sh"
-  cp -f "$ROOT/resources/quietos-nav.service" \
-    "$WORKDIR/edits/usr/lib/systemd/system/quietos-nav.service"
-  ln -sfn /usr/lib/systemd/system/quietos-nav.service \
-    "$WORKDIR/edits/etc/systemd/system/vic-engine.service.wants/quietos-nav.service"
+# Use the same charger search as the other QuietOS robots. Do not install the
+# DVT2-only navigation service, and remove it if an older image left it behind.
+rm -f "$WORKDIR/edits/anki/bin/quietos-nav.sh" \
+  "$WORKDIR/edits/usr/lib/systemd/system/quietos-nav.service" \
+  "$WORKDIR/edits/etc/systemd/system/vic-engine.service.wants/quietos-nav.service"
+if [[ -f "$ROOT/resources/nav/findHome.json" ]]; then
   HOME_JSON="$WORKDIR/edits/anki/data/assets/cozmo_resources/config/engine/behaviorComponent/behaviors/victorBehaviorTree/highLevelDelegates/getHomeBehaviors"
   cp -f "$ROOT/resources/nav/findHome.json" "$HOME_JSON/findHome.json"
   cp -f "$ROOT/resources/nav/findHomeInHabitat.json" "$HOME_JSON/findHomeInHabitat.json"

@@ -68,6 +68,9 @@ rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
 # Brand version files if present
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true
+# Zero free blocks so a rewritten sysfs still compresses.
+dd if=/dev/zero of="$WORKDIR/edits/quietos-zero" bs=1M status=none || true
+rm -f "$WORKDIR/edits/quietos-zero"
 sync
 umount "$WORKDIR/edits"
 

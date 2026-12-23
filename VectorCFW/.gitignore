@@ -1,0 +1,10 @@
+.work/
+out/*.ota
+out/**
+!out/.gitkeep
+websetup/vector-web-setup/node_modules/
+websetup/vector-web-setup/site/data/
+websetup/vector-web-setup/site/firmware/
+websetup/vector-web-setup/site/css/pterm.css
+websetup/vector-web-setup/site/js/rts.js
+*.log

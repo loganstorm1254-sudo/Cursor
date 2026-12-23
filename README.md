@@ -65,6 +65,44 @@ Project: [`WalkieTalkie/`](WalkieTalkie/) · Ready APK: [`releases/Walkie.apk`](
 
 ---
 
+## QuietOS — Vector CFW (ignore faults 898 & 899)
+
+Custom Anki Vector firmware based on WireOS that **stops errors 898 / 899**
+(`SPINE_SELECT_TIMEOUT` / `NO_BODY`), plus Digital Dream Labs
+[vector-web-setup](https://github.com/digital-dream-labs/vector-web-setup)
+packaged for flashing OTAs.
+
+Project: [`VectorCFW/`](VectorCFW/) · Docs: [`VectorCFW/README.md`](VectorCFW/README.md)
+
+Windows Command Prompt (after cloning this repo):
+
+```bat
+cd VectorCFW
+flash-ssh.bat
+```
+
+`flash-ssh.bat` uses `192.168.0.103` and `C:\Users\Logan\Downloads\ssh_root_key`, serves the OTA from this PC, and runs `update-os`.
+Web setup fallback:
+
+```bat
+cd VectorCFW
+join-ota.bat
+setup-websetup.bat --add-quietos-ota
+serve-websetup.bat
+```
+
+`join-ota.bat` only rebuilds the OTA. Keep `serve-websetup.bat` running, then open Chrome at `http://localhost:8000/`. One-shot starter: `START-QUIETOS.bat`. Full Windows steps: [`VectorCFW/WINDOWS.txt`](VectorCFW/WINDOWS.txt).
+
+Linux / macOS:
+
+```bash
+cd VectorCFW
+./scripts/setup-websetup.sh
+./scripts/build-ota.sh -v 898899
+./scripts/setup-websetup.sh --add-quietos-ota
+./scripts/serve-websetup.sh
+```
+
 ## `bot3.py` — Nova on Discord (your own AI as a bot)
 
 The **same from-scratch neural network** as the Android app, running as a

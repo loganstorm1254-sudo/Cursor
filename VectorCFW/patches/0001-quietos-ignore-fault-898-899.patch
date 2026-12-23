@@ -498,6 +498,41 @@ index 3a1a1393..a0b05b52 100644
  	file, err := os.OpenFile("/run/fault_code", os.O_RDWR|os.O_APPEND, 0777)
  	if err != nil {
  		return err
+diff --git a/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp b/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
+index 39c3d968..8515e9d8 100644
+--- a/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
++++ b/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
+@@ -117,6 +117,15 @@ void BackpackLightComponent::UpdateCriticalBackpackLightConfig(bool isCloudStrea
+   {
+     trigger = BackpackAnimationTrigger::Off;
+   }
++  // QuietOS: show the charging lights while he is on the charger.
++  // The offline pattern was replacing them, so the charging LEDs never came on.
++  else if(_isOnChargerContacts &&
++          _isBatteryCharging &&
++          !_isBatteryFull &&
++          !_isBatteryDisconnected)
++  {
++    trigger = BackpackAnimationTrigger::Charging;
++  }
+   // If we have been offline for long enough
+   else if(_offlineAtTime_ms > 0 &&
+           ((TimeStamp_t)curTime_ms - _offlineAtTime_ms > kOfflineTimeBeforeLights_ms))
+@@ -138,14 +147,6 @@ void BackpackLightComponent::UpdateCriticalBackpackLightConfig(bool isCloudStrea
+   {
+     trigger = BackpackAnimationTrigger::AlexaNotification;
+   }
+-  // If we are on the charger and charging
+-  else if(_isOnChargerContacts &&
+-          _isBatteryCharging &&
+-          !_isBatteryFull &&
+-          !_isBatteryDisconnected)
+-  {
+-    trigger = BackpackAnimationTrigger::Charging;
+-  }
+ 
+   if(trigger != _internalCriticalLightsTrigger)
+   {
 diff --git a/engine/components/sensors/touchSensorComponent.cpp b/engine/components/sensors/touchSensorComponent.cpp
 index 6f0e81d9..dfc9e2db 100644
 --- a/engine/components/sensors/touchSensorComponent.cpp

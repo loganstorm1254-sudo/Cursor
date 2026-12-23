@@ -100,7 +100,22 @@ if [[ -f "$ROOT/resources/quietos-eye-overlay.sh" ]]; then
   ln -sfn /usr/lib/systemd/system/quietos-eye-overlay.service \
     "$WORKDIR/edits/etc/systemd/system/vic-anim.service.wants/quietos-eye-overlay.service"
 fi
-# Forget distance-sensor walls quickly, and shorten the in-place charger search.
+# Turn on the original Vector backpack lights before the light processes start.
+if [[ -f "$ROOT/resources/quietos-anki-lights.sh" ]]; then
+  mkdir -p "$WORKDIR/edits/anki/bin" \
+    "$WORKDIR/edits/usr/lib/systemd/system" \
+    "$WORKDIR/edits/etc/systemd/system/vic-anim.service.wants" \
+    "$WORKDIR/edits/etc/systemd/system/vic-robot.service.wants"
+  cp -f "$ROOT/resources/quietos-anki-lights.sh" "$WORKDIR/edits/anki/bin/quietos-anki-lights.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-anki-lights.sh"
+  cp -f "$ROOT/resources/quietos-anki-lights.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/quietos-anki-lights.service"
+  ln -sfn /usr/lib/systemd/system/quietos-anki-lights.service \
+    "$WORKDIR/edits/etc/systemd/system/vic-anim.service.wants/quietos-anki-lights.service"
+  ln -sfn /usr/lib/systemd/system/quietos-anki-lights.service \
+    "$WORKDIR/edits/etc/systemd/system/vic-robot.service.wants/quietos-anki-lights.service"
+fi
+# Restore original Vector charger-search movement and map timeouts.
 if [[ -f "$ROOT/resources/quietos-nav.sh" ]]; then
   mkdir -p "$WORKDIR/edits/anki/bin" \
     "$WORKDIR/edits/usr/lib/systemd/system" \

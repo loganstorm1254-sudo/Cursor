@@ -499,64 +499,94 @@ index 3a1a1393..a0b05b52 100644
  	if err != nil {
  		return err
 diff --git a/engine/components/sensors/touchSensorComponent.cpp b/engine/components/sensors/touchSensorComponent.cpp
-index 6f0e81d9..6a7e48de 100644
+index 6f0e81d9..dfc9e2db 100644
 --- a/engine/components/sensors/touchSensorComponent.cpp
 +++ b/engine/components/sensors/touchSensorComponent.cpp
-@@ -68,6 +68,12 @@ namespace {
+@@ -68,6 +68,14 @@ namespace {
    // note: this is a filtering measure to prevent false touches from
    // firing (they tend to fluctuate wildly, and are less like to trip this)
    const int kMinConsecReadingsToConfirmPressState = 4;
 +
-+  // Nearby metal, including tinsel that is not touching him, can hold the
-+  // back sensor pressed. A press that never lifts is released.
-+  const float kStuckTouchMaxPress_sec = 20.0f;
-+  // Stay deaf to touch until the reading returns to the level from before that press.
++  // Paint around the gold pad, or tinsel that is not touching him, can hold
++  // the back reading up. A real stroke lifts. A held surroundings reading
++  // is taken as the new untouched level so the happy petting loop stops.
++  const float kHeldReadingAbsorb_sec = 2.0f;
++  // Leave that surroundings level only after the reading returns to the
++  // level from before the held reading.
 +  const int kTouchClearConsecReadings = 40;
    
    // --- charger mode check constants
    
-@@ -505,6 +511,48 @@ void TouchSensorComponent::NotifyOfRobotStateInternal(const RobotState& msg)
-         _confirmedPressState = _isPressed;
-       }
-     }
-+
-+    // QuietOS: tinsel near the robot can keep the back sensor pressed, and
-+    // the happy petting loop never ends. A press that does not lift is
-+    // released, and touch stays ignored until the reading returns to the
-+    // level from before that press.
-+    if (_touchSuppressed) {
-+      _confirmedPressState = false;
-+      _isPressed = false;
-+      _counterPressState = 0;
-+      const int clearLevel = static_cast<int>(std::floor(_pressBaseline)) + _undetectOffsetFromBase;
-+      if (std::round(boxFiltVal) < clearLevel) {
+@@ -484,6 +492,35 @@ void TouchSensorComponent::NotifyOfRobotStateInternal(const RobotState& msg)
+     _baselineCalibrator.UpdateBaseline(boxFiltVal, false);
+   } else {
+     bool lastPressed = _isPressed;
++    const int readingNow = static_cast<int>(std::round(boxFiltVal));
++    if (_envBaselineLocked) {
++      const int clearLevel = static_cast<int>(std::floor(_clearBaseline))
++        + _filterParams.dynamicThreshMininumUndetectOffset;
++      if (readingNow < clearLevel) {
 +        ++_touchClearCount;
 +        if (_touchClearCount >= kTouchClearConsecReadings) {
-+          _touchSuppressed = false;
++          _envBaselineLocked = false;
 +          _touchClearCount = 0;
-+          _pressBaseline = -1.0f;
-+          LOG_INFO("TouchSensorComponent.TouchSuppressionCleared",
++          _clearBaseline = -1.0f;
++          _lockedBaseline = -1.0f;
++          LOG_INFO("TouchSensorComponent.SurroundingsCleared",
 +                   "Back sensor returned to its clear reading");
 +        }
 +      } else {
 +        _touchClearCount = 0;
 +      }
-+    } else if (_confirmedPressState) {
++      if (_envBaselineLocked) {
++        // Follow the surroundings down when a hand lifts, and follow small
++        // drift. A new rise above this level is still a touch.
++        const int locked = static_cast<int>(std::floor(_lockedBaseline));
++        if (readingNow < locked) {
++          _lockedBaseline = 0.35f * boxFiltVal + 0.65f * _lockedBaseline;
++        } else if (readingNow <= locked + _undetectOffsetFromBase) {
++          _lockedBaseline = 0.05f * boxFiltVal + 0.95f * _lockedBaseline;
++        }
++        _baselineCalibrator.SetBaseline(_lockedBaseline);
++      }
++    }
+     if(!_baselineCalibrator.IsChargerModeCheckRunning()) {
+       _isPressed = ProcessWithDynamicThreshold(std::floor(_baselineCalibrator.GetBaseline()),
+                                                std::round(boxFiltVal));
+@@ -505,6 +542,40 @@ void TouchSensorComponent::NotifyOfRobotStateInternal(const RobotState& msg)
+         _confirmedPressState = _isPressed;
+       }
+     }
++
++    // QuietOS: painted plastic around the gold pad, or tinsel near him,
++    // can hold the back reading up with nothing on the sensor. A press
++    // that does not lift is released, and that reading becomes the new
++    // untouched level so the happy petting loop does not start again.
++    if (_confirmedPressState) {
 +      if (_confirmedPressStartSec < 0.0f) {
 +        _confirmedPressStartSec = now;
-+        _pressBaseline = _baselineCalibrator.GetBaseline();
 +      }
-+      if ((now - _confirmedPressStartSec) >= kStuckTouchMaxPress_sec) {
-+        LOG_WARNING("TouchSensorComponent.StuckTouchReleased",
-+                    "Back touch stayed pressed for %.1fs, releasing petting",
++      if ((now - _confirmedPressStartSec) >= kHeldReadingAbsorb_sec) {
++        if (!_envBaselineLocked) {
++          _clearBaseline = _baselineCalibrator.GetBaseline();
++        }
++        _lockedBaseline = boxFiltVal;
++        _envBaselineLocked = true;
++        _touchClearCount = 0;
++        _baselineCalibrator.SetBaseline(_lockedBaseline);
++        _detectOffsetFromBase = _filterParams.dynamicThreshMininumUndetectOffset
++          + _filterParams.dynamicThreshGap;
++        _undetectOffsetFromBase = _filterParams.dynamicThreshMininumUndetectOffset;
++        _countAboveDetectLevel = 0;
++        _countBelowUndetectLevel = 0;
++        LOG_WARNING("TouchSensorComponent.HeldReadingAbsorbed",
++                    "Back reading stayed up for %.1fs, treating it as the surroundings",
 +                    now - _confirmedPressStartSec);
 +        _confirmedPressState = false;
 +        _isPressed = false;
 +        _counterPressState = 0;
 +        _touchPressTime = std::numeric_limits<float>::max();
 +        _confirmedPressStartSec = -1.0f;
-+        _touchSuppressed = true;
-+        _touchClearCount = 0;
 +      }
 +    } else {
 +      _confirmedPressStartSec = -1.0f;
@@ -564,28 +594,46 @@ index 6f0e81d9..6a7e48de 100644
      
      // message any change in the confirmed press state
      if(lastConfirmedPressState != _confirmedPressState) {
-@@ -535,7 +583,7 @@ void TouchSensorComponent::NotifyOfRobotStateInternal(const RobotState& msg)
+@@ -535,7 +606,7 @@ void TouchSensorComponent::NotifyOfRobotStateInternal(const RobotState& msg)
      DEV_ASSERT( _baselineCalibrator.IsCalibrated(), "TouchSensorComponent.ClassifyingBeforeCalibration");
      // note: the baseline calibrator uses the raw touch detection, instead of the confirmed
      //  one instead, because we prefer it to be consevative in the values that it will accumulate
 -    _baselineCalibrator.UpdateBaseline(boxFiltVal, _isPressed);
-+    _baselineCalibrator.UpdateBaseline(boxFiltVal, _isPressed || _touchSuppressed);
++    _baselineCalibrator.UpdateBaseline(boxFiltVal, _isPressed || _envBaselineLocked);
    }
    
    // dev-only logging code for touch sensor debugging
 diff --git a/engine/components/sensors/touchSensorComponent.h b/engine/components/sensors/touchSensorComponent.h
-index 5fdb687b..a378167c 100644
+index 5fdb687b..f75b4f6c 100644
 --- a/engine/components/sensors/touchSensorComponent.h
 +++ b/engine/components/sensors/touchSensorComponent.h
-@@ -335,6 +335,12 @@ private:
+@@ -129,6 +129,15 @@ public:
+   }
+   
+   void UpdateBaseline(float reading, bool isPressed);
++
++  void SetBaseline(float baseline)
++  {
++    _baseline = baseline;
++    _isCalibrated = true;
++    _numConsecNoTouch = 0;
++    _durationForFastCalibration = 0;
++    ResetBaselineMonitoring();
++  }
+   
+   float GetBaseline() const
+   {
+@@ -335,6 +344,14 @@ private:
    // true, if pressed confirmed
    // false, if released confirmed
    bool _confirmedPressState;
 +
-+  // QuietOS: tinsel or a stuck sensor can hold the happy petting loop.
++  // QuietOS: paint around the gold pad, or metal near him, can hold
++  // the back reading up. That held level is treated as the surroundings.
 +  float _confirmedPressStartSec = -1.0f;
-+  float _pressBaseline = -1.0f;
-+  bool _touchSuppressed = false;
++  float _clearBaseline = -1.0f;
++  float _lockedBaseline = -1.0f;
++  bool _envBaselineLocked = false;
 +  int _touchClearCount = 0;
    
    // cache charger state of the robot, used to determine

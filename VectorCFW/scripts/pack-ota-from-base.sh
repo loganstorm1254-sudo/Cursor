@@ -199,6 +199,9 @@ path.write_text(text.replace(old, new, 1))
 PY
 fi
 
+# Zero free blocks so a rewritten sysfs still compresses.
+dd if=/dev/zero of="$WORKDIR/edits/quietos-zero" bs=1M status=none || true
+rm -f "$WORKDIR/edits/quietos-zero"
 sync
 umount "$WORKDIR/edits"
 

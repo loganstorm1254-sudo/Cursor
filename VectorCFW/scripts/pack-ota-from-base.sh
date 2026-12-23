@@ -69,6 +69,21 @@ rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true
 # Zero free blocks so a rewritten sysfs still compresses.
+# Turn on the original Vector backpack lights before the light processes start.
+if [[ -f "$ROOT/resources/quietos-anki-lights.sh" ]]; then
+  mkdir -p "$WORKDIR/edits/anki/bin" \
+    "$WORKDIR/edits/usr/lib/systemd/system" \
+    "$WORKDIR/edits/etc/systemd/system/vic-anim.service.wants" \
+    "$WORKDIR/edits/etc/systemd/system/vic-robot.service.wants"
+  cp -f "$ROOT/resources/quietos-anki-lights.sh" "$WORKDIR/edits/anki/bin/quietos-anki-lights.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-anki-lights.sh"
+  cp -f "$ROOT/resources/quietos-anki-lights.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/quietos-anki-lights.service"
+  ln -sfn /usr/lib/systemd/system/quietos-anki-lights.service \
+    "$WORKDIR/edits/etc/systemd/system/vic-anim.service.wants/quietos-anki-lights.service"
+  ln -sfn /usr/lib/systemd/system/quietos-anki-lights.service \
+    "$WORKDIR/edits/etc/systemd/system/vic-robot.service.wants/quietos-anki-lights.service"
+fi
 dd if=/dev/zero of="$WORKDIR/edits/quietos-zero" bs=1M status=none || true
 rm -f "$WORKDIR/edits/quietos-zero"
 sync

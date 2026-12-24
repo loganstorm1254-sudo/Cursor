@@ -34,7 +34,7 @@ Print `stl/side_release_print.stl`. It lays both parts flat on one plate, with a
 
 The separate files are `stl/side_release_housing.stl` and `stl/side_release_plug.stl`.
 
-PLA or PETG, 0.2 mm layers. The plug arms need to flex, so print the plug flat and do not glue the two halves together. If the plug is tight, sand the hook ramps. Rebuild with `python3 make_side_release.py`.
+PLA or PETG, 0.2 mm layers. Print flat, with no supports. The housing top is open, so there is no long roof to sag. Short side lips hold the plug down. The plug arms need to flex, so do not glue the two halves together. If the plug is tight, sand the hook ramps. Rebuild with `python3 make_side_release.py`.
 
 ## Fold clasp
 

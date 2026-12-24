@@ -5,7 +5,10 @@ The housing carries the female socket. The plug carries the male snap.
 Push the plug in until both side hooks click into the windows. Squeeze
 the two side pads to pull the plug back out.
 
-Units: millimetres. Both parts print flat on Z=0.
+The housing top is open, with short side lips that hold the plug down.
+That avoids the long roof bridge that sags without supports.
+
+Units: millimetres. Both parts print flat on Z=0, with no supports.
 """
 
 from __future__ import annotations
@@ -43,7 +46,8 @@ ARM_T = 1.15
 ARM_GAP = 1.25
 HOOK_OUT = 1.15
 HOOK_L = 3.2
-CLEAR = 0.35
+CLEAR = 0.45
+LIP = 1.2
 
 FEMALE_TX = -1.6
 MALE_TX = 18.4
@@ -89,17 +93,25 @@ def make_housing() -> trimesh.Trimesh:
     with BuildPart() as bp:
         with Locations((mid_x, 0.0, HOUSE_H / 2)):
             Box(length, HOUSE_W, HOUSE_H, align=(Align.CENTER, Align.CENTER, Align.CENTER))
-        # Open mouth and inner tunnel. Roof and floor stay on.
+        # Open mouth and open top. A closed roof bridges the cavity and sags.
         cavity_x0 = HOUSE_X0 + 2.2
         cavity_len = HOUSE_X1 - cavity_x0 + 0.4
-        with Locations((cavity_x0 + cavity_len / 2, 0.0, FLOOR + CAVITY_H / 2)):
+        cavity_cut_h = HOUSE_H - FLOOR + 0.4
+        with Locations((cavity_x0 + cavity_len / 2, 0.0, FLOOR + cavity_cut_h / 2)):
             Box(
                 cavity_len,
                 cavity_w,
-                CAVITY_H,
+                cavity_cut_h,
                 align=(Align.CENTER, Align.CENTER, Align.CENTER),
                 mode=Mode.SUBTRACT,
             )
+        # Short lips hold the plug down. Each lip overhangs only 1.2 mm.
+        lip_x0 = cavity_x0 + 3.2
+        lip_len = HOUSE_X1 - lip_x0
+        lip_z = HOUSE_H - 0.5
+        for side in (-1.0, 1.0):
+            with Locations((lip_x0 + lip_len / 2, side * (cavity_w / 2 - LIP / 2 + 0.2), lip_z)):
+                Box(lip_len, LIP + 0.4, 1.0, align=(Align.CENTER, Align.CENTER, Align.CENTER))
         for side in (-1.0, 1.0):
             with Locations((WINDOW_X, side * (HOUSE_W / 2 - WALL / 2), FLOOR + CAVITY_H / 2)):
                 Box(
@@ -148,6 +160,15 @@ def make_plug() -> trimesh.Trimesh:
     return fuse(b123(bp.part), male_connector(), "plug")
 
 
+def print_plate(housing: trimesh.Trimesh, plug: trimesh.Trimesh) -> trimesh.Trimesh:
+    left = housing.copy()
+    right = plug.copy()
+    left.apply_translation([-left.bounds[0, 0], -left.bounds[0, 1], -left.bounds[0, 2]])
+    right.apply_translation([-right.bounds[0, 0], -right.bounds[0, 1], -right.bounds[0, 2]])
+    right.apply_translation([0.0, left.extents[1] + 8.0, 0.0])
+    return trimesh.util.concatenate([left, right])
+
+
 def export_mesh(mesh: trimesh.Trimesh, name: str) -> None:
     path = STL / name
     mesh.export(path)
@@ -163,6 +184,7 @@ def main() -> None:
     plug = make_plug()
     export_mesh(housing, "side_release_housing.stl")
     export_mesh(plug, "side_release_plug.stl")
+    export_mesh(print_plate(housing, plug), "side_release_print.stl")
     overlap = housing.intersection(plug, engine="manifold")
     vol = 0.0 if overlap is None or overlap.is_empty else float(overlap.volume)
     print("closed overlap", round(vol, 3))

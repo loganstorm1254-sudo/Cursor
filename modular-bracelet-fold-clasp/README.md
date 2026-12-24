@@ -21,6 +21,14 @@ If the catch is tight, sand the ramp on the catch. If it will not stay shut, che
 
 Rebuild with `python3 make_box_clasp.py`.
 
+## Toggle clasp
+
+The toggle is a slim ring and bar. The ring carries the female snap. The bar carries the male snap.
+
+Turn the bar upright, pass it through the ring, then lay the bar into the saddles across the ring. The bar sits nearly flush with the ring. To open, turn the bar upright again and pull it back out. The bracelet links stay snapped on.
+
+`stl/toggle_ring.stl` and `stl/toggle_bar.stl` are the two parts. Print the ring flat. Print the bar with the snap pad on the bed, and support the crossbar and stem. Rebuild with `python3 make_toggle_clasp.py`.
+
 ## Fold clasp
 
 The three-leaf fold clasp is the other fitting.

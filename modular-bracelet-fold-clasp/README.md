@@ -23,11 +23,11 @@ Rebuild with `python3 make_box_clasp.py`.
 
 ## Toggle clasp
 
-The toggle is the next fitting to look at. The ring carries the female snap. The bar carries the male snap.
+The toggle is a slim ring and bar. The ring carries the female snap. The bar carries the male snap.
 
-Turn the bar upright, pass it through the ring, then lay the bar across the ring. To open, turn the bar upright again and pull it back out. The bracelet links stay snapped on.
+Turn the bar upright, pass it through the ring, then lay the bar into the saddles across the ring. The bar sits nearly flush with the ring. To open, turn the bar upright again and pull it back out. The bracelet links stay snapped on.
 
-`stl/toggle_ring.stl` and `stl/toggle_bar.stl` are the two parts. Both print flat. Rebuild with `python3 make_toggle_clasp.py`.
+`stl/toggle_ring.stl` and `stl/toggle_bar.stl` are the two parts. Print the ring flat. Print the bar with the snap pad on the bed, and support the crossbar and stem. Rebuild with `python3 make_toggle_clasp.py`.
 
 ## Fold clasp
 

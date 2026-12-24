@@ -9,13 +9,15 @@ Print these two STLs:
 - `stl/box_clasp_box.stl` — box with the female snap
 - `stl/box_clasp_tongue.stl` — tongue with the male snap and spring catch
 
-`stl/box_clasp_print.stl` lays both parts out on one plate. `stl/box_clasp_closed.stl` is the closed pair for checking the fit.
+`stl/box_clasp_print.stl` lays those two separate parts on one plate. Do not print `stl/box_clasp_closed.stl`; that file is only a picture of the closed clasp, with the tongue lifted into the box.
 
-Print flat, with no supports. PLA or PETG, 0.2 mm layers.
+Print flat. PLA or PETG, 0.2 mm layers. Turn on supports only in the pocket under the spring arm, then pull those supports out so the arm can flex. The box needs no supports.
+
+The tongue slides in with clearance around the plate. If a printed tongue still rubs, sand the sides of the tongue plate. Do not glue the two halves together.
 
 Snap one end of the bracelet into the female socket on the box, and the other end onto the male snap on the tongue. Push the tongue into the box until the catch pops up through the top slot. To open, press the catch down and pull the tongue out. The bracelet links stay snapped on.
 
-If the catch is tight, sand the ramp on the catch. If it will not stay shut, the slot edge may need a light scrape so the catch can rise fully.
+If the catch is tight, sand the ramp on the catch. If it will not stay shut, check that the spring slots are open and the arm can move, then scrape the slot edge so the catch can rise fully.
 
 Rebuild with `python3 make_box_clasp.py`.
 

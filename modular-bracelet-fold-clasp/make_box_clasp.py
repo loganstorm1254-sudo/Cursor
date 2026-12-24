@@ -24,12 +24,18 @@ STL = ROOT / "stl"
 STL.mkdir(exist_ok=True)
 
 # Closed pose: tongue plate sits in the box channel.
+# Snap connectors stay where the bracelet links already seat.
 CLOSED_X = 1.8
-TONGUE_Z = 1.52
-PLATE_T = 3.2
-CATCH_TOP = 5.20
+TONGUE_Z = 1.45
+PLATE_T = 2.8
+PLATE_W = 12.0
+CATCH_TOP = 4.75
+CHANNEL_FLOOR = 1.10
+CHANNEL_CEILING = 4.70
+CHANNEL_W = 13.1
+BOX_TOP = 5.8
 FEMALE_SEAT_X = -11.4
-MALE_SEAT_X = 35.4
+MALE_SEAT_X = 35.6
 
 
 def b123(part) -> trimesh.Trimesh:
@@ -65,32 +71,33 @@ def male_connector() -> trimesh.Trimesh:
 
 def make_box() -> trimesh.Trimesh:
     with BuildPart() as bp:
-        with Locations((9.0, 0.0, 3.1)):
-            Box(23.2, 18.4, 6.2, align=(Align.CENTER, Align.CENTER, Align.CENTER))
-        # Channel opens at the mouth so the tongue can slide in.
-        with Locations((13.3, 0.0, 3.18)):
+        with Locations((9.0, 0.0, BOX_TOP / 2)):
+            Box(23.2, 18.4, BOX_TOP, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+        # Channel opens at the mouth. Side, floor, and roof gaps are print clearance.
+        channel_h = CHANNEL_CEILING - CHANNEL_FLOOR
+        with Locations((13.3, 0.0, CHANNEL_FLOOR + channel_h / 2)):
             Box(
-                16.0,
-                12.7,
-                3.55,
+                16.2,
+                CHANNEL_W,
+                channel_h,
                 align=(Align.CENTER, Align.CENTER, Align.CENTER),
                 mode=Mode.SUBTRACT,
             )
         # Top slot lets the catch rise and gives a finger a place to press it.
-        with Locations((15.35, 0.0, 5.5)):
+        with Locations((15.15, 0.0, (CHANNEL_CEILING + BOX_TOP) / 2 + 0.4)):
             Box(
-                4.1,
-                5.6,
-                2.2,
+                4.0,
+                6.0,
+                BOX_TOP - CHANNEL_CEILING + 1.2,
                 align=(Align.CENTER, Align.CENTER, Align.CENTER),
                 mode=Mode.SUBTRACT,
             )
         # Short mouth lead-in. The roof between this and the slot presses the catch down.
-        with Locations((19.7, 0.0, 5.15)):
+        with Locations((19.8, 0.0, CHANNEL_CEILING + 0.35)):
             Box(
-                2.0,
-                5.6,
-                1.5,
+                2.2,
+                6.0,
+                1.3,
                 align=(Align.CENTER, Align.CENTER, Align.CENTER),
                 mode=Mode.SUBTRACT,
             )
@@ -100,46 +107,49 @@ def make_box() -> trimesh.Trimesh:
 def make_tongue() -> trimesh.Trimesh:
     with BuildPart() as bp:
         with Locations((11.6, 0.0, PLATE_T / 2)):
-            Box(15.6, 12.0, PLATE_T, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+            Box(15.6, PLATE_W, PLATE_T, align=(Align.CENTER, Align.CENTER, Align.CENTER))
         # Shoulder stops the tongue at the box mouth.
-        with Locations((20.6, 0.0, 2.4)):
-            Box(3.0, 16.2, 4.8, align=(Align.CENTER, Align.CENTER, Align.CENTER))
-        # Free the spring arm, leaving its root attached toward the tip.
-        for y in (-2.85, 2.85):
-            with Locations((10.4, y, 1.6)):
+        with Locations((20.6, 0.0, 2.2)):
+            Box(3.0, 16.2, 4.4, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+        # Free the spring arm. Slots are wide enough to stay open after printing.
+        arm_half = 2.2
+        slot = 1.15
+        slot_y = arm_half + slot / 2
+        for y in (-slot_y, slot_y):
+            with Locations((10.7, y, PLATE_T / 2)):
                 Box(
-                    8.4,
-                    0.7,
-                    3.6,
+                    8.0,
+                    slot,
+                    PLATE_T + 0.6,
                     align=(Align.CENTER, Align.CENTER, Align.CENTER),
                     mode=Mode.SUBTRACT,
                 )
-        with Locations((15.6, 0.0, 1.6)):
+        with Locations((14.9, 0.0, PLATE_T / 2)):
             Box(
-                0.8,
-                6.4,
-                3.6,
+                1.15,
+                arm_half * 2 + slot * 2,
+                PLATE_T + 0.6,
                 align=(Align.CENTER, Align.CENTER, Align.CENTER),
                 mode=Mode.SUBTRACT,
             )
-        # Relief under the arm so the catch can flex down.
-        with Locations((11.2, 0.0, 0.75)):
+        # Relief under the free arm so the catch can flex down. The root stays on the bed.
+        with Locations((10.4, 0.0, 0.7)):
             Box(
-                6.6,
-                4.9,
-                2.4,
+                7.6,
+                arm_half * 2 - 0.2,
+                1.9,
                 align=(Align.CENTER, Align.CENTER, Align.CENTER),
                 mode=Mode.SUBTRACT,
             )
         # Catch rides up through the box slot and stands above the top.
-        catch_h = CATCH_TOP - (PLATE_T - 0.35)
-        with Locations((13.2, 0.0, PLATE_T - 0.35 + catch_h / 2)):
-            Box(2.3, 4.4, catch_h, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+        catch_h = CATCH_TOP - (PLATE_T - 0.3)
+        with Locations((12.6, 0.0, PLATE_T - 0.3 + catch_h / 2)):
+            Box(2.4, 4.0, catch_h, align=(Align.CENTER, Align.CENTER, Align.CENTER))
         # Ramp on the insertion face so the catch cams down under the roof.
-        with Locations((14.7, 0.0, PLATE_T)):
+        with Locations((14.2, 0.0, PLATE_T)):
             Wedge(
-                xsize=1.6,
-                ysize=4.4,
+                xsize=1.8,
+                ysize=4.0,
                 zsize=CATCH_TOP - PLATE_T,
                 xmin=0.0,
                 zmin=0.0,
@@ -183,14 +193,13 @@ def main() -> None:
     print("female seat", round(clasp.intersection_volume(box, female_mate), 3))
     print("male seat", round(clasp.intersection_volume(closed, male_mate), 3))
 
+    # Preview only. The tongue is lifted into the channel, so this file is not for printing.
     assembly = trimesh.util.concatenate([box, closed])
     export_mesh(assembly, "box_clasp_closed.stl")
 
-    plate_box = box.copy()
-    plate_box.apply_translation([0.0, 0.0, 0.0])
     plate_tongue = tongue.copy()
-    plate_tongue.apply_translation([0.0, 24.0, 0.0])
-    export_mesh(trimesh.util.concatenate([plate_box, plate_tongue]), "box_clasp_print.stl")
+    plate_tongue.apply_translation([0.0, 28.0, 0.0])
+    export_mesh(trimesh.util.concatenate([box, plate_tongue]), "box_clasp_print.stl")
 
 
 if __name__ == "__main__":

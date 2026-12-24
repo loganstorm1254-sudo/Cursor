@@ -1,10 +1,31 @@
-# Modular bracelet fold clasp
+# Modular bracelet clasps
 
-This replaces the clip on the single-color modular snap bracelet with a three-leaf fold clasp. The clasp keeps the bracelet's own male tongue and female socket, so the existing links still snap in.
+This folder has two fittings that replace the clip on the single-color modular snap bracelet. Both keep the bracelet's own male tongue and female socket, so the existing links still snap in.
+
+## Box clasp
+
+Print these two STLs:
+
+- `stl/box_clasp_box.stl` — box with the female snap
+- `stl/box_clasp_tongue.stl` — tongue with the male snap and spring catch
+
+`stl/box_clasp_print.stl` lays both parts out on one plate. `stl/box_clasp_closed.stl` is the closed pair for checking the fit.
+
+Print flat, with no supports. PLA or PETG, 0.2 mm layers.
+
+Snap one end of the bracelet into the female socket on the box, and the other end onto the male snap on the tongue. Push the tongue into the box until the catch pops up through the top slot. To open, press the catch down and pull the tongue out. The bracelet links stay snapped on.
+
+If the catch is tight, sand the ramp on the catch. If it will not stay shut, the slot edge may need a light scrape so the catch can rise fully.
+
+Rebuild with `python3 make_box_clasp.py`.
+
+## Fold clasp
+
+The three-leaf fold clasp is the other fitting.
 
 Open the clasp and the bracelet gets longer, enough to pass over the hand. Close it and the leaves fold into the frame. The snap links stay coupled.
 
-## Print
+### Print
 
 Open `modular_bracelet_fold_clasp.3mf`, or the STLs in `stl/`.
 
@@ -18,13 +39,13 @@ Print flat, with no supports:
 
 PLA or PETG, 0.2 mm layers. The hinge holes are 2.32 mm for the 2.0 mm printed pins.
 
-## Assemble
+### Assemble
 
 1. Snap the bracelet links together as usual.
 2. Snap one end of the chain into the female socket on the base, and the other end onto the male tongue on the end leaf.
 3. Line up the hinge barrels and push a pin through each joint. The pin should turn freely and stay put.
 
-## Close
+### Close
 
 1. Swing the middle leaf and end leaf up together, about a quarter turn, so the end leaf clears the frame.
 2. Fold the end leaf onto the middle leaf.
@@ -34,10 +55,11 @@ To open, lift the middle leaf out of the grooves and unfold the leaves. The brac
 
 If the click is tight, sand the beads on the middle leaf. If a pin is loose, print it a little slower or replace it with a 2 mm metal pin.
 
-## Rebuild
+### Rebuild
 
 ```bash
 python3 make_clasp.py
+python3 make_box_clasp.py
 python3 render_preview.py
 python3 export_3mf.py
 python3 verify.py

@@ -1,6 +1,6 @@
 # Modular bracelet clasps
 
-This folder has two fittings that replace the clip on the single-color modular snap bracelet. Both keep the bracelet's own male tongue and female socket, so the existing links still snap in.
+This folder has fittings that replace the clip on the single-color modular snap bracelet. Each one keeps the bracelet's own male tongue and female socket, so the existing links still snap in.
 
 ## Box clasp
 
@@ -20,6 +20,21 @@ Snap one end of the bracelet into the female socket on the box, and the other en
 If the catch is tight, sand the ramp on the catch. If it will not stay shut, check that the spring slots are open and the arm can move, then scrape the slot edge so the catch can rise fully.
 
 Rebuild with `python3 make_box_clasp.py`.
+
+## Side-release buckle
+
+The housing carries the female snap. The plug carries the male snap.
+
+Push the plug into the housing until both side hooks click into the windows. To open, squeeze the two side pads and pull the plug out. The bracelet links stay snapped on.
+
+Print `stl/side_release_print.stl`. It lays both parts flat on one plate, with a gap between them:
+
+- housing with the female snap
+- plug with the male snap and flexing side arms
+
+The separate files are `stl/side_release_housing.stl` and `stl/side_release_plug.stl`.
+
+PLA or PETG, 0.2 mm layers. Print flat, with no supports. The housing top is open, so there is no long roof to sag. Short side lips hold the plug down. The plug arms need to flex, so do not glue the two halves together. If the plug is tight, sand the hook ramps. Rebuild with `python3 make_side_release.py`.
 
 ## Fold clasp
 

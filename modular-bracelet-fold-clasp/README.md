@@ -27,10 +27,12 @@ The housing carries the female snap. The plug carries the male snap.
 
 Push the plug into the housing until both side hooks click into the windows. To open, squeeze the two side pads and pull the plug out. The bracelet links stay snapped on.
 
-Print these two STLs flat:
+Print `stl/side_release_print.stl`. It lays both parts flat on one plate, with a gap between them:
 
-- `stl/side_release_housing.stl` — housing with the female snap
-- `stl/side_release_plug.stl` — plug with the male snap and flexing side arms
+- housing with the female snap
+- plug with the male snap and flexing side arms
+
+The separate files are `stl/side_release_housing.stl` and `stl/side_release_plug.stl`.
 
 PLA or PETG, 0.2 mm layers. The plug arms need to flex, so print the plug flat and do not glue the two halves together. If the plug is tight, sand the hook ramps. Rebuild with `python3 make_side_release.py`.
 

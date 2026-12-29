@@ -180,7 +180,8 @@ if [[ -f "$ROOT/voice/build-arm.sh" ]]; then
     "$WORKDIR/edits/etc/ssl/certs/local/root.crt"
   chmod 600 "$WORKDIR/edits/anki/etc/quietos-chipper.key"
 fi
-# Controller dashboard on https://ROBOT-IP:8214
+# Controller dashboard on http://ROBOT-IP:8214. The robot firewall drops every
+# inbound port that is not listed, so open 8214 before the dashboard can load.
 if [[ -f "$ROOT/drive/build-arm.sh" ]]; then
   bash "$ROOT/drive/build-arm.sh"
   mkdir -p "$WORKDIR/edits/anki/bin" \
@@ -194,6 +195,20 @@ if [[ -f "$ROOT/drive/build-arm.sh" ]]; then
     "$WORKDIR/edits/usr/lib/systemd/system/quietos-drive.service"
   ln -sfn /usr/lib/systemd/system/quietos-drive.service \
     "$WORKDIR/edits/etc/systemd/system/anki-robot.target.wants/quietos-drive.service"
+  python3 - "$WORKDIR/edits/etc/iptables/iptables.rules" "$WORKDIR/edits/etc/iptables/ip6tables.rules" <<'PY'
+import sys
+from pathlib import Path
+rule = "-A INPUT -p tcp -m tcp --dport 8214 -j ACCEPT\n"
+for name in sys.argv[1:]:
+    path = Path(name)
+    text = path.read_text()
+    if "--dport 8214" in text:
+        continue
+    needle = "# ssh\n"
+    if needle not in text:
+        raise SystemExit(f"{path} is missing the ssh firewall section")
+    path.write_text(text.replace(needle, rule + needle, 1))
+PY
 fi
 if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"

@@ -78,9 +78,7 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 }
 
 func main() {
-	cert := flag.String("cert", "", "TLS certificate")
-	key := flag.String("key", "", "TLS key")
-	httpsAddr := flag.String("https", ":8214", "HTTPS listen address")
+	httpAddr := flag.String("http", ":8214", "HTTP listen address")
 	engine := flag.String("engine", "127.0.0.1:8216", "engine drive socket")
 	flag.Parse()
 
@@ -138,6 +136,6 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
-	log.Printf("controller dashboard on https://0.0.0.0%s", *httpsAddr)
-	log.Fatal(http.ListenAndServeTLS(*httpsAddr, *cert, *key, mux))
+	log.Printf("controller dashboard on http://0.0.0.0%s", *httpAddr)
+	log.Fatal(http.ListenAndServe(*httpAddr, mux))
 }

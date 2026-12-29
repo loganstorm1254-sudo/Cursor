@@ -1,6 +1,6 @@
 [Unit]
 Description=QuietOS controller dashboard
-After=vic-engine.service
+After=mount-data.service vic-engine.service
 Wants=vic-engine.service
 
 [Service]

@@ -36,7 +36,7 @@
 <body>
   <main>
     <h1>Vector controller</h1>
-    <p>Pair opens Chrome's device menu. Pick the Xbox controller, then use the left stick. He drives at the slider speed until Stop.</p>
+    <p>Pair opens Chrome's device menu. Pick the Xbox controller, then use the left stick. He drives at the slider speed until Stop. If the controller is missing from the Bluetooth menu, pair it with this computer first, then click Pair again.</p>
     <button id="pair">Pair controller</button>
     <button id="stop">Stop</button>
     <label for="speed">Speed <span id="speedValue">Max</span></label>
@@ -122,15 +122,24 @@
           throw new Error('Open this page with https so Chrome can show the pair menu.');
         }
         setStatus('Choose the controller in the Chrome menu.');
+        let selected = false;
         if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
-          await navigator.bluetooth.requestDevice({
-            acceptAllDevices: true,
-            optionalServices: [0x1812, 'battery_service']
-          });
-        } else if (navigator.hid && navigator.hid.requestDevice) {
+          try {
+            await navigator.bluetooth.requestDevice({
+              acceptAllDevices: true,
+              optionalServices: [0x1812, 'battery_service']
+            });
+            selected = true;
+          } catch (err) {
+            if (!navigator.hid || !navigator.hid.requestDevice) throw err;
+          }
+        }
+        if (!selected && navigator.hid && navigator.hid.requestDevice) {
           const devices = await navigator.hid.requestDevice({ filters: [] });
           if (!devices.length) throw new Error('No controller selected.');
-        } else {
+          selected = true;
+        }
+        if (!selected && !stick()) {
           throw new Error('This browser cannot open the controller menu. Use Chrome.');
         }
         await post('/api/start');

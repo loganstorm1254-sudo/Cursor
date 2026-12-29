@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vector controller</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: sans-serif;
+      background: #111;
+      color: #f2f2f2;
+      display: flex;
+      justify-content: center;
+    }
+    main { width: min(440px, 92vw); padding: 28px 0 40px; }
+    h1 { font-size: 28px; margin: 0 0 8px; }
+    p { line-height: 1.4; color: #c8c8c8; }
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 16px;
+      font-size: 20px;
+      margin: 8px 0;
+    }
+    #pair { background: #3d8bfd; color: white; }
+    #stop { background: #c0392b; color: white; }
+    label { display: block; margin-top: 18px; font-size: 18px; }
+    input[type=range] { width: 100%; margin-top: 8px; }
+    #status { min-height: 3em; color: #fff; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Vector controller</h1>
+    <p>Pair opens Chrome's device menu. Pick the Xbox controller, then use the left stick. He drives at the slider speed until Stop.</p>
+    <button id="pair">Pair controller</button>
+    <button id="stop">Stop</button>
+    <label for="speed">Speed <span id="speedValue">Max</span></label>
+    <input id="speed" type="range" min="0" max="100" value="100">
+    <p id="status">Stopped.</p>
+  </main>
+  <script>
+    const MAX_MMPS = 170;
+    const pairBtn = document.getElementById('pair');
+    const stopBtn = document.getElementById('stop');
+    const speed = document.getElementById('speed');
+    const speedValue = document.getElementById('speedValue');
+    const status = document.getElementById('status');
+    let driving = false;
+    let loopTimer = 0;
+
+    function setStatus(text) { status.textContent = text; }
+
+    function speedLabel() {
+      speedValue.textContent = speed.value === '100' ? 'Max' : speed.value + '%';
+    }
+    speed.addEventListener('input', speedLabel);
+    speedLabel();
+
+    function stick() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const pad of pads) {
+        if (!pad) continue;
+        let x = pad.axes[0] || 0;
+        let y = pad.axes[1] || 0;
+        if (pad.buttons[12] && pad.buttons[12].pressed) y = -1;
+        if (pad.buttons[13] && pad.buttons[13].pressed) y = 1;
+        if (pad.buttons[14] && pad.buttons[14].pressed) x = -1;
+        if (pad.buttons[15] && pad.buttons[15].pressed) x = 1;
+        if (Math.abs(x) < 0.15) x = 0;
+        if (Math.abs(y) < 0.15) y = 0;
+        return { x, y, name: pad.id || 'controller' };
+      }
+      return null;
+    }
+
+    async function post(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : '{}'
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    async function tick() {
+      if (!driving) return;
+      const pad = stick();
+      const scale = (Number(speed.value) / 100) * MAX_MMPS;
+      let left = 0;
+      let right = 0;
+      if (pad) {
+        const forward = -pad.y;
+        const turn = pad.x;
+        left = (forward - turn) * scale;
+        right = (forward + turn) * scale;
+        const peak = Math.max(Math.abs(left), Math.abs(right), scale);
+        if (peak > scale && peak > 0) {
+          left *= scale / peak;
+          right *= scale / peak;
+        }
+        setStatus('Driving with ' + pad.name);
+      } else {
+        setStatus('Controller paired. Press a button on it, then use the left stick.');
+      }
+      try {
+        await post('/api/drive', { left, right });
+      } catch (err) {
+        setStatus('Drive link lost: ' + err.message);
+      }
+      loopTimer = window.setTimeout(tick, 50);
+    }
+
+    pairBtn.addEventListener('click', async () => {
+      try {
+        if (!window.isSecureContext) {
+          throw new Error('Open this page with https so Chrome can show the pair menu.');
+        }
+        setStatus('Choose the controller in the Chrome menu.');
+        if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
+          await navigator.bluetooth.requestDevice({
+            acceptAllDevices: true,
+            optionalServices: [0x1812, 'battery_service']
+          });
+        } else if (navigator.hid && navigator.hid.requestDevice) {
+          const devices = await navigator.hid.requestDevice({ filters: [] });
+          if (!devices.length) throw new Error('No controller selected.');
+        } else {
+          throw new Error('This browser cannot open the controller menu. Use Chrome.');
+        }
+        await post('/api/start');
+        driving = true;
+        window.clearTimeout(loopTimer);
+        setStatus('Controller selected. Use the left stick.');
+        tick();
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') {
+          setStatus('Pair cancelled.');
+          return;
+        }
+        setStatus(err.message || String(err));
+      }
+    });
+
+    stopBtn.addEventListener('click', async () => {
+      driving = false;
+      window.clearTimeout(loopTimer);
+      try {
+        await post('/api/stop');
+        setStatus('Stopped.');
+      } catch (err) {
+        setStatus('Stopped. ' + (err.message || ''));
+      }
+    });
+  </script>
+</body>
+</html>

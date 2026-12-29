@@ -180,6 +180,21 @@ if [[ -f "$ROOT/voice/build-arm.sh" ]]; then
     "$WORKDIR/edits/etc/ssl/certs/local/root.crt"
   chmod 600 "$WORKDIR/edits/anki/etc/quietos-chipper.key"
 fi
+# Controller dashboard on https://ROBOT-IP:8214
+if [[ -f "$ROOT/drive/build-arm.sh" ]]; then
+  bash "$ROOT/drive/build-arm.sh"
+  mkdir -p "$WORKDIR/edits/anki/bin" \
+    "$WORKDIR/edits/usr/lib/systemd/system" \
+    "$WORKDIR/edits/etc/systemd/system/anki-robot.target.wants"
+  cp -f "$ROOT/.work/drive-out/quietos-drive" "$WORKDIR/edits/anki/bin/quietos-drive"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-drive"
+  cp -f "$ROOT/resources/quietos-drive.sh" "$WORKDIR/edits/anki/bin/quietos-drive.sh"
+  chmod 755 "$WORKDIR/edits/anki/bin/quietos-drive.sh"
+  cp -f "$ROOT/resources/quietos-drive.service" \
+    "$WORKDIR/edits/usr/lib/systemd/system/quietos-drive.service"
+  ln -sfn /usr/lib/systemd/system/quietos-drive.service \
+    "$WORKDIR/edits/etc/systemd/system/anki-robot.target.wants/quietos-drive.service"
+fi
 if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
   cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
   mkdir -p "$WORKDIR/edits/anki/bin"

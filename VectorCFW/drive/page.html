@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vector controller</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: sans-serif;
+      background: #111;
+      color: #f2f2f2;
+      display: flex;
+      justify-content: center;
+    }
+    main { width: min(440px, 92vw); padding: 28px 0 40px; }
+    h1 { font-size: 28px; margin: 0 0 8px; }
+    p { line-height: 1.4; color: #c8c8c8; }
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 16px;
+      font-size: 20px;
+      margin: 8px 0;
+    }
+    #use { background: #3d8bfd; color: white; }
+    #stop { background: #c0392b; color: white; }
+    label { display: block; margin-top: 18px; font-size: 18px; }
+    input[type=range] { width: 100%; margin-top: 8px; }
+    #status { min-height: 3em; color: #fff; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Vector controller</h1>
+    <p>Plug the Xbox controller into this computer with its USB cable. Right trigger drives, left trigger reverses, right stick turns, and the left stick adds some steering. Click Use controller, then drive until Stop.</p>
+    <button id="use">Use controller</button>
+    <button id="stop">Stop</button>
+    <label for="speed">Speed <span id="speedValue">Max</span></label>
+    <input id="speed" type="range" min="0" max="100" value="100">
+    <p id="status">Stopped.</p>
+  </main>
+  <script>
+    const MAX_MMPS = 170;
+    const useBtn = document.getElementById('use');
+    const stopBtn = document.getElementById('stop');
+    const speed = document.getElementById('speed');
+    const speedValue = document.getElementById('speedValue');
+    const status = document.getElementById('status');
+    let driving = false;
+    let loopTimer = 0;
+
+    function setStatus(text) { status.textContent = text; }
+
+    function speedLabel() {
+      speedValue.textContent = speed.value === '100' ? 'Max' : speed.value + '%';
+    }
+    speed.addEventListener('input', speedLabel);
+    speedLabel();
+
+    function dead(value) {
+      return Math.abs(value) < 0.15 ? 0 : value;
+    }
+
+    function buttonValue(pad, index) {
+      const button = pad.buttons[index];
+      if (!button) return 0;
+      if (typeof button === 'object') return button.value || (button.pressed ? 1 : 0);
+      return button ? 1 : 0;
+    }
+
+    function axisTrigger(value) {
+      if (value === undefined) return 0;
+      if (value < 0) return (value + 1) / 2;
+      return value;
+    }
+
+    function stick() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const pad of pads) {
+        if (!pad) continue;
+        let leftTrigger = buttonValue(pad, 6);
+        let rightTrigger = buttonValue(pad, 7);
+        if (leftTrigger === 0 && rightTrigger === 0 && pad.axes.length >= 6) {
+          leftTrigger = axisTrigger(pad.axes[4]);
+          rightTrigger = axisTrigger(pad.axes[5]);
+        }
+        let steer = dead(pad.axes[0] || 0);
+        let turn = dead(pad.axes[2] || 0);
+        if (pad.mapping !== 'standard' && pad.axes.length >= 4 && turn === 0) {
+          turn = dead(pad.axes[3] || 0);
+        }
+        return {
+          throttle: rightTrigger - leftTrigger,
+          turn,
+          steer,
+          name: pad.id || 'controller'
+        };
+      }
+      return null;
+    }
+
+    async function post(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : '{}'
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    async function tick() {
+      if (!driving) return;
+      const pad = stick();
+      const scale = (Number(speed.value) / 100) * MAX_MMPS;
+      let left = 0;
+      let right = 0;
+      if (pad) {
+        const turn = pad.turn + (pad.steer * 0.45);
+        left = (pad.throttle - turn) * scale;
+        right = (pad.throttle + turn) * scale;
+        const peak = Math.max(Math.abs(left), Math.abs(right));
+        if (peak > scale && peak > 0) {
+          left *= scale / peak;
+          right *= scale / peak;
+        }
+        setStatus(
+          'Drive ' + pad.throttle.toFixed(2) +
+          '  turn ' + pad.turn.toFixed(2) +
+          '  steer ' + pad.steer.toFixed(2)
+        );
+      } else {
+        setStatus('Press a button on the wired controller.');
+      }
+      try {
+        await post('/api/drive', { left, right });
+      } catch (err) {
+        setStatus('Drive link lost: ' + err.message);
+      }
+      loopTimer = window.setTimeout(tick, 50);
+    }
+
+    useBtn.addEventListener('click', async () => {
+      try {
+        if (!navigator.getGamepads) {
+          throw new Error('This browser cannot read a controller. Use Chrome.');
+        }
+        await post('/api/start');
+        driving = true;
+        window.clearTimeout(loopTimer);
+        setStatus('Press a button on the wired controller.');
+        tick();
+      } catch (err) {
+        setStatus(err.message || String(err));
+      }
+    });
+
+    stopBtn.addEventListener('click', async () => {
+      driving = false;
+      window.clearTimeout(loopTimer);
+      try {
+        await post('/api/stop');
+        setStatus('Stopped.');
+      } catch (err) {
+        setStatus('Stopped. ' + (err.message || ''));
+      }
+    });
+  </script>
+</body>
+</html>

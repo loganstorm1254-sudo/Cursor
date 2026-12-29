@@ -1,0 +1,13 @@
+[Unit]
+Description=QuietOS controller dashboard
+After=mount-data.service vic-engine.service
+Wants=vic-engine.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sh /anki/bin/quietos-drive.sh
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=anki-robot.target

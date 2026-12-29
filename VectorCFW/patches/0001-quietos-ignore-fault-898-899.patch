@@ -143,6 +143,41 @@ index 07f22371..0a752ea4 100644
  #ifdef STANDALONE_SIM
    // Used to slave the anim clock to sim-time
    static uint32_t GetLastRobotStateTimestamp_ms();
+diff --git a/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp b/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
+index 39c3d968..8515e9d8 100644
+--- a/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
++++ b/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
+@@ -117,6 +117,15 @@ void BackpackLightComponent::UpdateCriticalBackpackLightConfig(bool isCloudStrea
+   {
+     trigger = BackpackAnimationTrigger::Off;
+   }
++  // QuietOS: show the charging lights while he is on the charger.
++  // The offline pattern was replacing them, so the charging LEDs never came on.
++  else if(_isOnChargerContacts &&
++          _isBatteryCharging &&
++          !_isBatteryFull &&
++          !_isBatteryDisconnected)
++  {
++    trigger = BackpackAnimationTrigger::Charging;
++  }
+   // If we have been offline for long enough
+   else if(_offlineAtTime_ms > 0 &&
+           ((TimeStamp_t)curTime_ms - _offlineAtTime_ms > kOfflineTimeBeforeLights_ms))
+@@ -138,14 +147,6 @@ void BackpackLightComponent::UpdateCriticalBackpackLightConfig(bool isCloudStrea
+   {
+     trigger = BackpackAnimationTrigger::AlexaNotification;
+   }
+-  // If we are on the charger and charging
+-  else if(_isOnChargerContacts &&
+-          _isBatteryCharging &&
+-          !_isBatteryFull &&
+-          !_isBatteryDisconnected)
+-  {
+-    trigger = BackpackAnimationTrigger::Charging;
+-  }
+ 
+   if(trigger != _internalCriticalLightsTrigger)
+   {
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
 index 471d0a74..8d3c8e15 100755
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
@@ -498,41 +533,178 @@ index 3a1a1393..a0b05b52 100644
  	file, err := os.OpenFile("/run/fault_code", os.O_RDWR|os.O_APPEND, 0777)
  	if err != nil {
  		return err
-diff --git a/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp b/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
-index 39c3d968..8515e9d8 100644
---- a/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
-+++ b/animProcess/src/cozmoAnim/backpackLights/animBackpackLightComponent.cpp
-@@ -117,6 +117,15 @@ void BackpackLightComponent::UpdateCriticalBackpackLightConfig(bool isCloudStrea
-   {
-     trigger = BackpackAnimationTrigger::Off;
-   }
-+  // QuietOS: show the charging lights while he is on the charger.
-+  // The offline pattern was replacing them, so the charging LEDs never came on.
-+  else if(_isOnChargerContacts &&
-+          _isBatteryCharging &&
-+          !_isBatteryFull &&
-+          !_isBatteryDisconnected)
-+  {
-+    trigger = BackpackAnimationTrigger::Charging;
-+  }
-   // If we have been offline for long enough
-   else if(_offlineAtTime_ms > 0 &&
-           ((TimeStamp_t)curTime_ms - _offlineAtTime_ms > kOfflineTimeBeforeLights_ms))
-@@ -138,14 +147,6 @@ void BackpackLightComponent::UpdateCriticalBackpackLightConfig(bool isCloudStrea
-   {
-     trigger = BackpackAnimationTrigger::AlexaNotification;
-   }
--  // If we are on the charger and charging
--  else if(_isOnChargerContacts &&
--          _isBatteryCharging &&
--          !_isBatteryFull &&
--          !_isBatteryDisconnected)
--  {
--    trigger = BackpackAnimationTrigger::Charging;
--  }
+diff --git a/engine/components/sdkComponent.cpp b/engine/components/sdkComponent.cpp
+index a147e2cd..5035e5f0 100644
+--- a/engine/components/sdkComponent.cpp
++++ b/engine/components/sdkComponent.cpp
+@@ -42,6 +42,16 @@
  
-   if(trigger != _internalCriticalLightsTrigger)
-   {
+ #include "util/logging/logging.h"
+ 
++#include "anki/cozmo/shared/cozmoConfig.h"
++#include "coretech/common/engine/utils/timer.h"
++#include "engine/components/movementComponent.h"
++
++#include <arpa/inet.h>
++#include <cstdio>
++#include <fcntl.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
+ #define LOG_CHANNEL "SdkComponent"
+ 
+ namespace Anki {
+@@ -242,8 +252,150 @@ void SDKComponent::HandleStreamStatusEvent(SDKAudioStreamingState streamStatusId
+ // @TODO: JMRivas - Delete this static and replace with a better way to store whether the audio processing mode on the
+ // robot/animProcess is considered to be under SDK control.
+ static bool _SDK_WANTS_AUDIO = false;
++namespace {
++
++const uint64_t kQuietOSDriveConnId = 0x51554945ULL;
++const uint16_t kQuietOSDrivePort = 8216;
++const float kQuietOSDriveWatchdogSec = 0.4f;
++
++int gQuietOSDriveSock = -1;
++bool gQuietOSDriveWanted = false;
++bool gQuietOSDriveActive = false;
++float gQuietOSDriveLeft = 0.f;
++float gQuietOSDriveRight = 0.f;
++float gQuietOSDriveLastPacketSec = 0.f;
++float gQuietOSDriveLastRequestSec = 0.f;
++
++float QuietOSDriveNowSec()
++{
++  return BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
++}
++
++float QuietOSDriveClamp(float speed)
++{
++  if (speed > MAX_SAFE_WHEEL_SPEED_MMPS) {
++    return MAX_SAFE_WHEEL_SPEED_MMPS;
++  }
++  if (speed < -MAX_SAFE_WHEEL_SPEED_MMPS) {
++    return -MAX_SAFE_WHEEL_SPEED_MMPS;
++  }
++  return speed;
++}
++
++void QuietOSDriveEnsureSocket()
++{
++  if (gQuietOSDriveSock >= 0) {
++    return;
++  }
++  const int sock = socket(AF_INET, SOCK_DGRAM, 0);
++  if (sock < 0) {
++    return;
++  }
++  const int flags = fcntl(sock, F_GETFL, 0);
++  fcntl(sock, F_SETFL, flags | O_NONBLOCK);
++  sockaddr_in addr{};
++  addr.sin_family = AF_INET;
++  addr.sin_port = htons(kQuietOSDrivePort);
++  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++  if (bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
++    close(sock);
++    return;
++  }
++  gQuietOSDriveSock = sock;
++}
++
++void QuietOSDriveSendControl(SDKComponent* sdk, bool release)
++{
++  external_interface::GatewayWrapper msg;
++  msg.set_connection_id(kQuietOSDriveConnId);
++  if (release) {
++    msg.mutable_control_release();
++  } else {
++    msg.mutable_control_request()->set_priority(external_interface::ControlRequest::OVERRIDE_BEHAVIORS);
++  }
++  const uint32_t tag = release
++    ? static_cast<uint32_t>(external_interface::GatewayWrapperTag::kControlRelease)
++    : static_cast<uint32_t>(external_interface::GatewayWrapperTag::kControlRequest);
++  AnkiEvent<external_interface::GatewayWrapper> event(tag, msg);
++  sdk->HandleProtoMessage(event);
++}
++
++void QuietOSDriveReply(const sockaddr_in& peer, socklen_t peerLen, bool activated)
++{
++  if (gQuietOSDriveSock < 0) {
++    return;
++  }
++  char reply[32];
++  const int n = snprintf(reply, sizeof(reply), "OK %d\n", activated ? 1 : 0);
++  sendto(gQuietOSDriveSock, reply, n, 0, reinterpret_cast<const sockaddr*>(&peer), peerLen);
++}
++
++} // namespace
++
+ void SDKComponent::UpdateDependent(const RobotCompMap& dependentComps)
+ {
++  QuietOSDriveEnsureSocket();
++  if (gQuietOSDriveSock >= 0 && _robot != nullptr) {
++    const float nowSec = QuietOSDriveNowSec();
++    char buf[128];
++    sockaddr_in peer{};
++    socklen_t peerLen = sizeof(peer);
++    while (true) {
++      const ssize_t n = recvfrom(gQuietOSDriveSock, buf, sizeof(buf) - 1, 0,
++                                 reinterpret_cast<sockaddr*>(&peer), &peerLen);
++      if (n <= 0) {
++        break;
++      }
++      buf[n] = 0;
++      gQuietOSDriveLastPacketSec = nowSec;
++      if (buf[0] == 'C') {
++        gQuietOSDriveWanted = true;
++        if (!_sdkBehaviorActivated) {
++          QuietOSDriveSendControl(this, false);
++          gQuietOSDriveLastRequestSec = nowSec;
++        }
++        QuietOSDriveReply(peer, peerLen, _sdkBehaviorActivated);
++      } else if (buf[0] == 'D') {
++        float left = 0.f;
++        float right = 0.f;
++        if (sscanf(buf + 1, "%f %f", &left, &right) == 2) {
++          gQuietOSDriveLeft = QuietOSDriveClamp(left);
++          gQuietOSDriveRight = QuietOSDriveClamp(right);
++          gQuietOSDriveWanted = true;
++        }
++        QuietOSDriveReply(peer, peerLen, _sdkBehaviorActivated);
++      } else if (buf[0] == 'S') {
++        gQuietOSDriveWanted = false;
++        gQuietOSDriveActive = false;
++        gQuietOSDriveLeft = 0.f;
++        gQuietOSDriveRight = 0.f;
++        _robot->GetMoveComponent().DriveWheels(0.f, 0.f, 0.f, 0.f);
++        QuietOSDriveSendControl(this, true);
++        QuietOSDriveReply(peer, peerLen, false);
++      }
++    }
++
++    if (gQuietOSDriveWanted && !_sdkBehaviorActivated &&
++        (nowSec - gQuietOSDriveLastRequestSec) > 0.4f) {
++      QuietOSDriveSendControl(this, false);
++      gQuietOSDriveLastRequestSec = nowSec;
++    }
++
++    if (gQuietOSDriveWanted && _sdkBehaviorActivated) {
++      gQuietOSDriveActive = true;
++      float left = gQuietOSDriveLeft;
++      float right = gQuietOSDriveRight;
++      if ((nowSec - gQuietOSDriveLastPacketSec) > kQuietOSDriveWatchdogSec) {
++        left = 0.f;
++        right = 0.f;
++      }
++      _robot->GetMoveComponent().DriveWheels(left, right, 0.f, 0.f);
++    } else if (gQuietOSDriveActive && !_sdkBehaviorActivated) {
++      gQuietOSDriveActive = false;
++      _robot->GetMoveComponent().DriveWheels(0.f, 0.f, 0.f, 0.f);
++    }
++  }
++
+   // @TODO: JMRivas - Remove all of this code and replace with a subscription to the true audio feed.
+   //        Should be similarly formatted into chunks of SAMPLE_COUNTS_PER_SDK_MESSAGE samples, with
+   //        audio metadata redundantly submitted with each packet.
 diff --git a/engine/components/sensors/touchSensorComponent.cpp b/engine/components/sensors/touchSensorComponent.cpp
 index 6f0e81d9..dfc9e2db 100644
 --- a/engine/components/sensors/touchSensorComponent.cpp

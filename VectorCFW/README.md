@@ -50,7 +50,8 @@ VectorCFW/
 If the robot already has SSH and you have the root key, flash QuietOS over the network:
 
 ```bat
-update-os 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
+cd /d C:\Users\Logan\Cursor\VectorCFW
+update-os.bat 192.168.43.3 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-xbox-drive-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota?v=d8c5f34"
 ```
 
 That one command serves the OTA and runs `update-os` on the robot.
@@ -151,7 +152,7 @@ After a successful pack, the flashable image is:
 
 `VectorCFW/out/quietos-3.0.1.898899d.ota` (also `quietos-latest.ota`)
 
-On boot, the opening frame stays up while Vector checks himself, then the slow zoom and the first minute of the track play together until he is up. The overnight RAM reboot stays quiet. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Eyes stay the normal Vector eyes. Drive speeds are the original Anki ones. Charger search and map memory match the other QuietOS robots. Go to sleep, fist bump, and go home are heard on the robot. Go home drives him onto the charger. On the charger, a double-click of the backpack button opens the pairing screen, and moving the lift opens the customer care screens. Four backpack clicks play the song clip on his face with sound, then his eyes and voice come back. Triple-click speaker mute is restored after reboot.
+On boot, the opening frame stays up while Vector checks himself, then the slow zoom and the first minute of the track play together until he is up. The overnight RAM reboot stays quiet. The boot sound stops when the boot animation stops, so sleep can still dim the screen. Eyes stay the normal Vector eyes. Drive speeds are the original Anki ones. Charger search and map memory match the other QuietOS robots. The controller dashboard is at `http://192.168.43.3:8214` on the DVT2 robot, or `http://ROBOT-IP:8214` if his address is different. Plug the Xbox controller into the computer with USB. Right trigger drives, left trigger reverses, right stick turns, and left stick adds some steering. The speed slider starts at max, and Stop gives him back to his normal behavior. Go to sleep, fist bump, and go home are heard on the robot. Go home drives him onto the charger. On the charger, a double-click of the backpack button opens the pairing screen, and moving the lift opens the customer care screens. Four backpack clicks play the song clip on his face with sound, then his eyes and voice come back. Triple-click speaker mute is restored after reboot.
 
 The finished `.ota` is gitignored. The same image is stored as 40 MB parts in
 `ota-parts/` so a Windows clone can rebuild it with `join-ota.bat`.

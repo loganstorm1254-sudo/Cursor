@@ -50,7 +50,8 @@ VectorCFW/
 If the robot already has SSH and you have the root key, flash QuietOS over the network:
 
 ```bat
-update-os 192.168.0.103 C:\Users\Logan\Downloads\ssh_root_key http://192.168.0.24:8010/quietos-3.0.1.898899d.ota
+cd /d C:\Users\Logan\Cursor\VectorCFW
+update-os.bat 192.168.43.3 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-xbox-drive-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota?v=d8c5f34"
 ```
 
 That one command serves the OTA and runs `update-os` on the robot.

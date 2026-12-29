@@ -534,7 +534,7 @@ index 3a1a1393..a0b05b52 100644
  	if err != nil {
  		return err
 diff --git a/engine/components/sdkComponent.cpp b/engine/components/sdkComponent.cpp
-index a147e2cd..6c0d2236 100644
+index a147e2cd..5035e5f0 100644
 --- a/engine/components/sdkComponent.cpp
 +++ b/engine/components/sdkComponent.cpp
 @@ -42,6 +42,16 @@
@@ -617,7 +617,7 @@ index a147e2cd..6c0d2236 100644
 +  if (release) {
 +    msg.mutable_control_release();
 +  } else {
-+    msg.mutable_control_request()->set_priority(external_interface::ControlRequest::DEFAULT);
++    msg.mutable_control_request()->set_priority(external_interface::ControlRequest::OVERRIDE_BEHAVIORS);
 +  }
 +  const uint32_t tag = release
 +    ? static_cast<uint32_t>(external_interface::GatewayWrapperTag::kControlRelease)

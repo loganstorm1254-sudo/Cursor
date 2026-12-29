@@ -36,7 +36,7 @@
 <body>
   <main>
     <h1>Vector controller</h1>
-    <p>Plug the Xbox controller into this computer with its USB cable. Open this page in Chrome on that computer, click Use controller, press a button on the controller, then drive with the left stick until Stop.</p>
+    <p>Plug the Xbox controller into this computer with its USB cable. Right trigger drives, left trigger reverses, right stick turns, and the left stick adds some steering. Click Use controller, then drive until Stop.</p>
     <button id="use">Use controller</button>
     <button id="stop">Stop</button>
     <label for="speed">Speed <span id="speedValue">Max</span></label>
@@ -61,19 +61,44 @@
     speed.addEventListener('input', speedLabel);
     speedLabel();
 
+    function dead(value) {
+      return Math.abs(value) < 0.15 ? 0 : value;
+    }
+
+    function buttonValue(pad, index) {
+      const button = pad.buttons[index];
+      if (!button) return 0;
+      if (typeof button === 'object') return button.value || (button.pressed ? 1 : 0);
+      return button ? 1 : 0;
+    }
+
+    function axisTrigger(value) {
+      if (value === undefined) return 0;
+      if (value < 0) return (value + 1) / 2;
+      return value;
+    }
+
     function stick() {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       for (const pad of pads) {
         if (!pad) continue;
-        let x = pad.axes[0] || 0;
-        let y = pad.axes[1] || 0;
-        if (pad.buttons[12] && pad.buttons[12].pressed) y = -1;
-        if (pad.buttons[13] && pad.buttons[13].pressed) y = 1;
-        if (pad.buttons[14] && pad.buttons[14].pressed) x = -1;
-        if (pad.buttons[15] && pad.buttons[15].pressed) x = 1;
-        if (Math.abs(x) < 0.15) x = 0;
-        if (Math.abs(y) < 0.15) y = 0;
-        return { x, y, name: pad.id || 'controller' };
+        let leftTrigger = buttonValue(pad, 6);
+        let rightTrigger = buttonValue(pad, 7);
+        if (leftTrigger === 0 && rightTrigger === 0 && pad.axes.length >= 6) {
+          leftTrigger = axisTrigger(pad.axes[4]);
+          rightTrigger = axisTrigger(pad.axes[5]);
+        }
+        let steer = dead(pad.axes[0] || 0);
+        let turn = dead(pad.axes[2] || 0);
+        if (pad.mapping !== 'standard' && pad.axes.length >= 4 && turn === 0) {
+          turn = dead(pad.axes[3] || 0);
+        }
+        return {
+          throttle: rightTrigger - leftTrigger,
+          turn,
+          steer,
+          name: pad.id || 'controller'
+        };
       }
       return null;
     }
@@ -95,18 +120,21 @@
       let left = 0;
       let right = 0;
       if (pad) {
-        const forward = -pad.y;
-        const turn = pad.x;
-        left = (forward - turn) * scale;
-        right = (forward + turn) * scale;
-        const peak = Math.max(Math.abs(left), Math.abs(right), scale);
+        const turn = pad.turn + (pad.steer * 0.45);
+        left = (pad.throttle - turn) * scale;
+        right = (pad.throttle + turn) * scale;
+        const peak = Math.max(Math.abs(left), Math.abs(right));
         if (peak > scale && peak > 0) {
           left *= scale / peak;
           right *= scale / peak;
         }
-        setStatus('Driving with ' + pad.name);
+        setStatus(
+          'Drive ' + pad.throttle.toFixed(2) +
+          '  turn ' + pad.turn.toFixed(2) +
+          '  steer ' + pad.steer.toFixed(2)
+        );
       } else {
-        setStatus('Press a button on the wired controller, then use the left stick.');
+        setStatus('Press a button on the wired controller.');
       }
       try {
         await post('/api/drive', { left, right });
@@ -124,7 +152,7 @@
         await post('/api/start');
         driving = true;
         window.clearTimeout(loopTimer);
-        setStatus('Press a button on the wired controller, then use the left stick.');
+        setStatus('Press a button on the wired controller.');
         tick();
       } catch (err) {
         setStatus(err.message || String(err));

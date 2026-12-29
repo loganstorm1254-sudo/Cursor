@@ -54,7 +54,7 @@ On boot, Vector plays a slow zoom on the photo with the first minute of the trac
 The track plays when you turn him on. The overnight RAM reboot stays quiet.
 Charger search and driving match the other QuietOS robots.
 Controller dashboard: https://192.168.43.3:8214
-Accept the certificate warning, click Pair controller, pick the Xbox controller, and drive until Stop.
+Plug the Xbox controller into this computer with USB. Accept the certificate warning, click Use controller, press a button on the controller, and drive until Stop.
 Eyes stay the normal Vector eyes.
 Triple-click speaker mute stays off across reboots.
 A small sound-off icon stays on the right of the face while the speaker is off.

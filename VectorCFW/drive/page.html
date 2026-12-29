@@ -26,7 +26,7 @@
       font-size: 20px;
       margin: 8px 0;
     }
-    #pair { background: #3d8bfd; color: white; }
+    #use { background: #3d8bfd; color: white; }
     #stop { background: #c0392b; color: white; }
     label { display: block; margin-top: 18px; font-size: 18px; }
     input[type=range] { width: 100%; margin-top: 8px; }
@@ -36,8 +36,8 @@
 <body>
   <main>
     <h1>Vector controller</h1>
-    <p>Pair opens Chrome's device menu. Pick the Xbox controller, then use the left stick. He drives at the slider speed until Stop. If the controller is missing from the Bluetooth menu, pair it with this computer first, then click Pair again.</p>
-    <button id="pair">Pair controller</button>
+    <p>Plug the Xbox controller into this computer with its USB cable. Open this page in Chrome on that computer, click Use controller, press a button on the controller, then drive with the left stick until Stop.</p>
+    <button id="use">Use controller</button>
     <button id="stop">Stop</button>
     <label for="speed">Speed <span id="speedValue">Max</span></label>
     <input id="speed" type="range" min="0" max="100" value="100">
@@ -45,7 +45,7 @@
   </main>
   <script>
     const MAX_MMPS = 170;
-    const pairBtn = document.getElementById('pair');
+    const useBtn = document.getElementById('use');
     const stopBtn = document.getElementById('stop');
     const speed = document.getElementById('speed');
     const speedValue = document.getElementById('speedValue');
@@ -106,7 +106,7 @@
         }
         setStatus('Driving with ' + pad.name);
       } else {
-        setStatus('Controller paired. Press a button on it, then use the left stick.');
+        setStatus('Press a button on the wired controller, then use the left stick.');
       }
       try {
         await post('/api/drive', { left, right });
@@ -116,42 +116,17 @@
       loopTimer = window.setTimeout(tick, 50);
     }
 
-    pairBtn.addEventListener('click', async () => {
+    useBtn.addEventListener('click', async () => {
       try {
-        if (!window.isSecureContext) {
-          throw new Error('Open this page with https so Chrome can show the pair menu.');
-        }
-        setStatus('Choose the controller in the Chrome menu.');
-        let selected = false;
-        if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
-          try {
-            await navigator.bluetooth.requestDevice({
-              acceptAllDevices: true,
-              optionalServices: [0x1812, 'battery_service']
-            });
-            selected = true;
-          } catch (err) {
-            if (!navigator.hid || !navigator.hid.requestDevice) throw err;
-          }
-        }
-        if (!selected && navigator.hid && navigator.hid.requestDevice) {
-          const devices = await navigator.hid.requestDevice({ filters: [] });
-          if (!devices.length) throw new Error('No controller selected.');
-          selected = true;
-        }
-        if (!selected && !stick()) {
-          throw new Error('This browser cannot open the controller menu. Use Chrome.');
+        if (!navigator.getGamepads) {
+          throw new Error('This browser cannot read a controller. Use Chrome.');
         }
         await post('/api/start');
         driving = true;
         window.clearTimeout(loopTimer);
-        setStatus('Controller selected. Use the left stick.');
+        setStatus('Press a button on the wired controller, then use the left stick.');
         tick();
       } catch (err) {
-        if (err && err.name === 'NotFoundError') {
-          setStatus('Pair cancelled.');
-          return;
-        }
         setStatus(err.message || String(err));
       }
     });

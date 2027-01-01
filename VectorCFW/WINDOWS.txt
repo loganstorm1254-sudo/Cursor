@@ -59,6 +59,8 @@ Plug the Xbox controller into this computer with USB. Right trigger drives, left
 Eyes stay the normal Vector eyes, with the red square in the top-left corner.
 Triple-click speaker mute stays off across reboots.
 The sound-off icon shows for 3 seconds, then goes away. He stays muted.
+On the charger, the backpack lights climb green while he charges, then go out when the battery is full.
+Print VectorCFW\print\front-number-sticker-sheet.pdf at actual size for the front number.
 Hold the backpack button about 15 seconds for recovery / custom OTA.
 Holding the backpack button for 3 seconds still powers Vector off.
 

@@ -605,6 +605,22 @@ index 3a1a1393..a0b05b52 100644
  	file, err := os.OpenFile("/run/fault_code", os.O_RDWR|os.O_APPEND, 0777)
  	if err != nil {
  		return err
+diff --git a/engine/components/lightsConfig.h b/engine/components/lightsConfig.h
+index b7154e66..71323246 100644
+--- a/engine/components/lightsConfig.h
++++ b/engine/components/lightsConfig.h
+@@ -21,8 +21,9 @@ namespace Vector {
+     static bool value = false;
+     
+     if (!initialized) {
+-      struct stat buffer;
+-      value = (stat("/data/data/enableankilights", &buffer) == 0);
++      // QuietOS: always use the original Vector backpack lights.
++      // Charging is the stock green climb, the same pattern a DVT uses.
++      value = true;
+       initialized = true;
+     }
+     
 diff --git a/engine/components/sdkComponent.cpp b/engine/components/sdkComponent.cpp
 index a147e2cd..5035e5f0 100644
 --- a/engine/components/sdkComponent.cpp

@@ -1054,32 +1054,65 @@ index f7c4f284..cad69c82 100644
    tracepoint(anki_ust, anki_fault_code, code);
    int fifo = open(FaultCode::kFaultCodeFifoName, O_WRONLY);
 diff --git a/robot/supervisor/src/cozmoBot.cpp b/robot/supervisor/src/cozmoBot.cpp
-index 381a1d24..7cd51db1 100755
+index 381a1d24..36c7a8ef 100755
 --- a/robot/supervisor/src/cozmoBot.cpp
 +++ b/robot/supervisor/src/cozmoBot.cpp
-@@ -288,6 +288,9 @@ namespace Anki {
+@@ -288,7 +288,35 @@ namespace Anki {
            lowBattOnStart_ = false;
          }
  
-+        // QuietOS: a one-frame spine glitch can set the battery shutdown flag.
-+        // Only power off if that flag, or a real low-battery start, is still true
-+        // when the delay expires.
++        // QuietOS: charger contacts clear the battery shutdown flag, but the
++        // engine has already been told to shut down if that message went out
++        // on the first flagged frame. The engine then exits and comes back,
++        // which looks like a restart as soon as he is put on the charger.
++        // Stock firmware also reboots here once the delay expires. Stay on.
++        static const u32 QUIETOS_SHUTDOWN_CONFIRM_MS = 2000;
++        static TimeStamp_t imminentSince_ms = 0;
++        const bool chargerPresent = HAL::BatteryIsOnCharger() || (HAL::ChargerGetVoltage() >= 4.3f);
++        if (chargerPresent) {
++          if (shutdownTime_ms > 0 || imminentSince_ms > 0 || shutdownInProgress_) {
++            AnkiInfo("CozmoBot.CheckForCriticalBattery.QuietOSChargerCancel",
++                     "Charger contacts are live; leaving him on");
++          }
++          shutdownTime_ms = 0;
++          imminentSince_ms = 0;
++          shutdownInProgress_ = false;
++          return;
++        }
++
++        // A one-frame spine glitch can set the battery shutdown flag.
++        // Do not tell the engine to shut down until that flag stays set.
++        // A low-battery start already waited through rampost.
          if (HAL::IsShutdownImminent() || lowBattOnStart_) {
++          if (imminentSince_ms == 0) {
++            imminentSince_ms = now_ms;
++          }
++          if (!lowBattOnStart_ && (now_ms - imminentSince_ms) < QUIETOS_SHUTDOWN_CONFIRM_MS) {
++            return;
++          }
            if (shutdownTime_ms == 0) {
              AnkiInfo("CozmoBot.CheckForCriticalBattery.PrepForShutdown", "");
-@@ -298,6 +301,11 @@ namespace Anki {
+             SendPrepForShutdown(ShutdownReason::SHUTDOWN_BATTERY_CRITICAL_VOLT);
+@@ -298,13 +326,12 @@ namespace Anki {
              AnkiInfo("CozmoBot.CheckForCriticalBattery.HALShutdown","");
              HAL::Shutdown();
            }
-+        } else if (shutdownTime_ms > 0) {
+-        } else if (shutdownTime_ms > 0 && now_ms > shutdownTime_ms) {
+-          // "Imminent" shutdown aborted because placed back on charger
+-          // Reboot instead of shutting down so the robot doesn't stay
+-          // "dead" while on charger.
+-          AnkiInfo("CozmoBot.CheckForCriticalBattery.RebootingInstead", "");
++        } else if (shutdownTime_ms > 0 || imminentSince_ms > 0) {
 +          AnkiInfo("CozmoBot.CheckForCriticalBattery.QuietOSCancelGlitch",
 +                   "Battery shutdown flag cleared before the delay expired");
-+          shutdownTime_ms = 0;
+           shutdownTime_ms = 0;
+-          Reboot();
++          imminentSince_ms = 0;
 +          shutdownInProgress_ = false;
-         } else if (shutdownTime_ms > 0 && now_ms > shutdownTime_ms) {
-           // "Imminent" shutdown aborted because placed back on charger
-           // Reboot instead of shutting down so the robot doesn't stay
-@@ -445,12 +453,12 @@ namespace Anki {
+         }
+       }  
+ 
+@@ -445,12 +472,12 @@ namespace Anki {
              } else {
                const TimeStamp_t timeDif_ms = HAL::GetTimeStamp() - syncReceivedTime_ms;
                if (timeDif_ms > GYRO_NOT_CALIB_PREP_FOR_SHUTDOWN_MS) {

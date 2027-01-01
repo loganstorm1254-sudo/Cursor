@@ -19,9 +19,10 @@ QuietOS:
 5. Triple-click the backpack button to turn speaker sound off, and triple-click
    again to turn it back on. A small sound-off icon shows for 3 seconds, then
    goes away. He stays muted.
-6. Stays on if gyro calibration stalls, and cancels a battery shutdown when
-   the critical-battery flag clears before the delay expires. Holding the
-   backpack button for 3 seconds still powers the robot off.
+6. Stays on if gyro calibration stalls. A critical-battery flag has to stay
+   set before the face is told to shut down, and putting him on the charger
+   leaves him on instead of restarting. Holding the backpack button for 3
+   seconds still powers the robot off.
 
 > **Hardware note:** if the head↔body cable is actually disconnected, motors
 > and body sensors still cannot work. QuietOS stops the *error screen /

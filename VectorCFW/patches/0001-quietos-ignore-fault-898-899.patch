@@ -1054,22 +1054,22 @@ index f7c4f284..cad69c82 100644
    tracepoint(anki_ust, anki_fault_code, code);
    int fifo = open(FaultCode::kFaultCodeFifoName, O_WRONLY);
 diff --git a/robot/supervisor/src/cozmoBot.cpp b/robot/supervisor/src/cozmoBot.cpp
-index 381a1d24..69815c75 100755
+index 381a1d24..897f0816 100755
 --- a/robot/supervisor/src/cozmoBot.cpp
 +++ b/robot/supervisor/src/cozmoBot.cpp
-@@ -288,7 +288,49 @@ namespace Anki {
+@@ -288,7 +288,54 @@ namespace Anki {
            lowBattOnStart_ = false;
          }
  
-+        // QuietOS: the body clears the shutdown flag while he is on the charger,
-+        // but a low battery resumes that flag as soon as he is lifted off.
-+        // Telling the engine to shut down kills the face. Putting him back on
-+        // the charger then wakes the head, which looks like a crash and restart.
-+        // Stay on while the contacts are live, and give a reseat window after
-+        // he is lifted so putting him back cancels the shutdown before the face
-+        // is told to stop.
++        // QuietOS: taking him off the charger has to leave him running, the
++        // same as a stock Vector. Contact bounce at undock can drop the
++        // battery reading for a moment and set the shutdown flag. Telling the
++        // engine to shut down then kills the face. Ignore that flag while the
++        // charger contacts are live, while the undock reading settles, and
++        // whenever the battery voltage is still healthy.
 +        static const u32 QUIETOS_SHUTDOWN_CONFIRM_MS = 2000;
-+        static const u32 QUIETOS_CHARGER_RESEAT_MS = 10000;
++        static const u32 QUIETOS_UNDOCK_SETTLE_MS = 3000;
++        static const f32 QUIETOS_HEALTHY_BATTERY_VOLTS = 3.62f;
 +        static TimeStamp_t imminentSince_ms = 0;
 +        static TimeStamp_t lastChargerSeen_ms = 0;
 +        const bool chargerPresent = HAL::BatteryIsOnCharger() || (HAL::ChargerGetVoltage() >= 4.3f);
@@ -1085,12 +1085,17 @@ index 381a1d24..69815c75 100755
 +          return;
 +        }
 +
-+        const bool inReseatWindow = (lastChargerSeen_ms > 0) &&
-+                                    ((now_ms - lastChargerSeen_ms) < QUIETOS_CHARGER_RESEAT_MS);
-+        if (inReseatWindow) {
-+          if (!(HAL::IsShutdownImminent() || lowBattOnStart_)) {
-+            imminentSince_ms = 0;
++        const bool undockSettling = (lastChargerSeen_ms > 0) &&
++                                    ((now_ms - lastChargerSeen_ms) < QUIETOS_UNDOCK_SETTLE_MS);
++        const bool batteryStillHealthy = HAL::BatteryGetVoltage() >= QUIETOS_HEALTHY_BATTERY_VOLTS;
++        if (undockSettling || (!lowBattOnStart_ && batteryStillHealthy)) {
++          if (shutdownTime_ms > 0 || imminentSince_ms > 0) {
++            AnkiInfo("CozmoBot.CheckForCriticalBattery.QuietOSUndockStayOn",
++                     "Taken off the charger; leaving him on");
 +          }
++          shutdownTime_ms = 0;
++          imminentSince_ms = 0;
++          shutdownInProgress_ = false;
 +          return;
 +        }
 +
@@ -1107,7 +1112,7 @@ index 381a1d24..69815c75 100755
            if (shutdownTime_ms == 0) {
              AnkiInfo("CozmoBot.CheckForCriticalBattery.PrepForShutdown", "");
              SendPrepForShutdown(ShutdownReason::SHUTDOWN_BATTERY_CRITICAL_VOLT);
-@@ -298,13 +340,12 @@ namespace Anki {
+@@ -298,13 +345,12 @@ namespace Anki {
              AnkiInfo("CozmoBot.CheckForCriticalBattery.HALShutdown","");
              HAL::Shutdown();
            }
@@ -1126,7 +1131,7 @@ index 381a1d24..69815c75 100755
          }
        }  
  
-@@ -445,12 +486,12 @@ namespace Anki {
+@@ -445,12 +491,12 @@ namespace Anki {
              } else {
                const TimeStamp_t timeDif_ms = HAL::GetTimeStamp() - syncReceivedTime_ms;
                if (timeDif_ms > GYRO_NOT_CALIB_PREP_FOR_SHUTDOWN_MS) {

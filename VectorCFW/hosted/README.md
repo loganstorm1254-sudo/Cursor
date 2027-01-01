@@ -7,5 +7,5 @@ This image is for the robot at 192.168.42.111. Boot shows the engineering PROPER
 Robot download URL:
 
 ```text
-https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-charger-stay-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota?v=aa920cb
+https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-charger-stay-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota?v=c2d0101
 ```

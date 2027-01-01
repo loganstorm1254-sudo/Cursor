@@ -50,15 +50,15 @@ Put Vector on the charger.
 Double-tap the backpack button to pair.
 Triple-click the backpack button to turn speaker sound off or on.
 
-On boot, the face is black with the DVT1 red square in the upper left, and the boot track plays.
-The overnight RAM reboot stays quiet.
-Double-click the backpack button, then open the OS info screen. It shows DVT1, the red square, and his serial, OS, version, Wi-Fi, and IP.
+On boot, the face shows the engineering screen: PROPERTY OF ANKI, NOT FOR SALE, CONFIDENTIAL TEST UNIT, IF FOUND, CONTACT security@anki.com. Boot is silent.
+After boot, the normal Vector eyes come back with the red square in the top-left corner.
+Double-click the backpack button for the customer care screens. The red square is not on those screens.
 Charger search and driving match the other QuietOS robots.
 Controller dashboard: http://192.168.42.111:8214
 Plug the Xbox controller into this computer with USB. Right trigger drives, left trigger reverses, right stick turns, left stick adds some steering. Click Use controller and drive until Stop.
-Eyes stay the normal Vector eyes.
+Eyes stay the normal Vector eyes, with the red square in the top-left corner.
 Triple-click speaker mute stays off across reboots.
-A small sound-off icon stays on the right of the face while the speaker is off.
+The sound-off icon shows for 3 seconds, then goes away. He stays muted.
 Hold the backpack button about 15 seconds for recovery / custom OTA.
 Holding the backpack button for 3 seconds still powers Vector off.
 

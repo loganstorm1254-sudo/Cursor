@@ -69,7 +69,7 @@ rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true
 
-# QuietOS boot screen: the DVT1 red square. The first frame is also the rampost splash.
+# Engineering Vector boot screen. The first frame is also the rampost splash. Boot stays silent.
 ANIM_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/config/engine/animations"
 SOUND_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/sound"
 mkdir -p "$ANIM_DIR" "$SOUND_DIR"
@@ -210,34 +210,11 @@ for name in sys.argv[1:]:
     path.write_text(text.replace(needle, rule + needle, 1))
 PY
 fi
-if [[ -f "$ROOT/boot/boot_sound.wav" ]]; then
-  cp -f "$ROOT/boot/boot_sound.wav" "$SOUND_DIR/boot_sound.wav"
-  mkdir -p "$WORKDIR/edits/anki/bin"
-  cp -f "$ROOT/resources/quietos-boot-sound.sh" "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
-  chmod 755 "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh"
-  cp -f "$ROOT/resources/quietos-boot-sound.service" \
-    "$WORKDIR/edits/usr/lib/systemd/system/quietos-boot-sound.service"
-  mkdir -p "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants"
-  ln -sfn /usr/lib/systemd/system/quietos-boot-sound.service \
-    "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants/quietos-boot-sound.service"
-  python3 - "$WORKDIR/edits/usr/sbin/rebooter.sh" <<'PY'
-import sys
-from pathlib import Path
-path = Path(sys.argv[1])
-text = path.read_text()
-old = "  status /data/maintenance_reboot 1\n  /sbin/reboot\n"
-new = """  if mount -o remount,rw / >/dev/null 2>&1; then
-    echo 1 > /etc/quietos-maintenance-reboot
-    mount -o remount,ro / >/dev/null 2>&1 || true
-  fi
-  status /data/maintenance_reboot 1
-  /sbin/reboot
-"""
-if old not in text:
-    raise SystemExit("rebooter.sh is missing the maintenance reboot lines")
-path.write_text(text.replace(old, new, 1))
-PY
-fi
+# Boot is silent. Drop a leftover boot track and its service from the base image.
+rm -f "$SOUND_DIR/boot_sound.wav" \
+  "$WORKDIR/edits/anki/bin/quietos-boot-sound.sh" \
+  "$WORKDIR/edits/usr/lib/systemd/system/quietos-boot-sound.service" \
+  "$WORKDIR/edits/etc/systemd/system/sysinit.target.wants/quietos-boot-sound.service"
 
 # Zero free blocks so a rewritten sysfs still compresses.
 dd if=/dev/zero of="$WORKDIR/edits/quietos-zero" bs=1M status=none || true

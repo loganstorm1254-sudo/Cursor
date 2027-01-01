@@ -17,8 +17,8 @@ QuietOS:
 4. Makes `vic-faultCodeDisplay`, rescue face draw, cloud face-error writer,
    and `vic-on-exit` no-op those codes if they somehow still appear
 5. Triple-click the backpack button to turn speaker sound off, and triple-click
-   again to turn it back on. A small sound-off icon stays on the right of the
-   face while the speaker is off.
+   again to turn it back on. A small sound-off icon shows for 3 seconds, then
+   goes away. He stays muted.
 6. Stays on if gyro calibration stalls, and cancels a battery shutdown when
    the critical-battery flag clears before the delay expires. Holding the
    backpack button for 3 seconds still powers the robot off.
@@ -51,7 +51,7 @@ If the robot already has SSH and you have the root key, flash QuietOS over the n
 
 ```bat
 cd /d C:\Users\Logan\Cursor\VectorCFW
-update-os.bat 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-dvt1-look-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota?v=fcfd404"
+update-os.bat 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-dvt1-look-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota?v=943350d"
 ```
 
 That one command serves the OTA and runs `update-os` on the robot.

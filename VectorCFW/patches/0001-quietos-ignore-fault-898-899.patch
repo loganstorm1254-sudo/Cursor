@@ -1054,22 +1054,27 @@ index f7c4f284..cad69c82 100644
    tracepoint(anki_ust, anki_fault_code, code);
    int fifo = open(FaultCode::kFaultCodeFifoName, O_WRONLY);
 diff --git a/robot/supervisor/src/cozmoBot.cpp b/robot/supervisor/src/cozmoBot.cpp
-index 381a1d24..36c7a8ef 100755
+index 381a1d24..69815c75 100755
 --- a/robot/supervisor/src/cozmoBot.cpp
 +++ b/robot/supervisor/src/cozmoBot.cpp
-@@ -288,7 +288,35 @@ namespace Anki {
+@@ -288,7 +288,49 @@ namespace Anki {
            lowBattOnStart_ = false;
          }
  
-+        // QuietOS: charger contacts clear the battery shutdown flag, but the
-+        // engine has already been told to shut down if that message went out
-+        // on the first flagged frame. The engine then exits and comes back,
-+        // which looks like a restart as soon as he is put on the charger.
-+        // Stock firmware also reboots here once the delay expires. Stay on.
++        // QuietOS: the body clears the shutdown flag while he is on the charger,
++        // but a low battery resumes that flag as soon as he is lifted off.
++        // Telling the engine to shut down kills the face. Putting him back on
++        // the charger then wakes the head, which looks like a crash and restart.
++        // Stay on while the contacts are live, and give a reseat window after
++        // he is lifted so putting him back cancels the shutdown before the face
++        // is told to stop.
 +        static const u32 QUIETOS_SHUTDOWN_CONFIRM_MS = 2000;
++        static const u32 QUIETOS_CHARGER_RESEAT_MS = 10000;
 +        static TimeStamp_t imminentSince_ms = 0;
++        static TimeStamp_t lastChargerSeen_ms = 0;
 +        const bool chargerPresent = HAL::BatteryIsOnCharger() || (HAL::ChargerGetVoltage() >= 4.3f);
 +        if (chargerPresent) {
++          lastChargerSeen_ms = now_ms;
 +          if (shutdownTime_ms > 0 || imminentSince_ms > 0 || shutdownInProgress_) {
 +            AnkiInfo("CozmoBot.CheckForCriticalBattery.QuietOSChargerCancel",
 +                     "Charger contacts are live; leaving him on");
@@ -1077,6 +1082,15 @@ index 381a1d24..36c7a8ef 100755
 +          shutdownTime_ms = 0;
 +          imminentSince_ms = 0;
 +          shutdownInProgress_ = false;
++          return;
++        }
++
++        const bool inReseatWindow = (lastChargerSeen_ms > 0) &&
++                                    ((now_ms - lastChargerSeen_ms) < QUIETOS_CHARGER_RESEAT_MS);
++        if (inReseatWindow) {
++          if (!(HAL::IsShutdownImminent() || lowBattOnStart_)) {
++            imminentSince_ms = 0;
++          }
 +          return;
 +        }
 +
@@ -1093,7 +1107,7 @@ index 381a1d24..36c7a8ef 100755
            if (shutdownTime_ms == 0) {
              AnkiInfo("CozmoBot.CheckForCriticalBattery.PrepForShutdown", "");
              SendPrepForShutdown(ShutdownReason::SHUTDOWN_BATTERY_CRITICAL_VOLT);
-@@ -298,13 +326,12 @@ namespace Anki {
+@@ -298,13 +340,12 @@ namespace Anki {
              AnkiInfo("CozmoBot.CheckForCriticalBattery.HALShutdown","");
              HAL::Shutdown();
            }
@@ -1112,7 +1126,7 @@ index 381a1d24..36c7a8ef 100755
          }
        }  
  
-@@ -445,12 +472,12 @@ namespace Anki {
+@@ -445,12 +486,12 @@ namespace Anki {
              } else {
                const TimeStamp_t timeDif_ms = HAL::GetTimeStamp() - syncReceivedTime_ms;
                if (timeDif_ms > GYRO_NOT_CALIB_PREP_FOR_SHUTDOWN_MS) {

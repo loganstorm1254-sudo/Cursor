@@ -655,7 +655,7 @@ index ce68ba84..98da7165 100644
    // Returns true if screenName is one of the screens that allow the user to enter pairing when
    // double pressing the backpack and on the charger
 diff --git a/cannedAnimLib/proceduralFace/proceduralFace.cpp b/cannedAnimLib/proceduralFace/proceduralFace.cpp
-index 19319ca1..8438a1bb 100644
+index 19319ca1..e494147c 100644
 --- a/cannedAnimLib/proceduralFace/proceduralFace.cpp
 +++ b/cannedAnimLib/proceduralFace/proceduralFace.cpp
 @@ -24,8 +24,8 @@ namespace Vector {
@@ -664,86 +664,11 @@ index 19319ca1..8438a1bb 100644
  const int ProceduralFace::HEIGHT = FACE_DISPLAY_HEIGHT;
 -const int ProceduralFace::NominalEyeHeight = IsXray() ? 50 : 57;
 -const int ProceduralFace::NominalEyeWidth = IsXray() ? 38 : 43;
-+const int ProceduralFace::NominalEyeHeight = IsXray() ? 50 : 50;
-+const int ProceduralFace::NominalEyeWidth = IsXray() ? 38 : 50;
++const int ProceduralFace::NominalEyeHeight = IsXray() ? 50 : 53;
++const int ProceduralFace::NominalEyeWidth = IsXray() ? 38 : 40;
  // const int ProceduralFace::NominalEyeHeight = 57;
  // const int ProceduralFace::NominalEyeWidth = 43;
  
-diff --git a/cannedAnimLib/proceduralFace/proceduralFace.h b/cannedAnimLib/proceduralFace/proceduralFace.h
-index 014e3fa5..99c0e970 100644
---- a/cannedAnimLib/proceduralFace/proceduralFace.h
-+++ b/cannedAnimLib/proceduralFace/proceduralFace.h
-@@ -74,7 +74,8 @@ public:
-   static const s32 NominalEyeHeight;   //    V2:  57;  V1: 40;
-   static const s32 NominalEyeWidth;    //    V2:  43;  V1: 30;
- 
--  static constexpr f32 DefaultHue = 0.45f;
-+  // VicDVT1 eyes are a bright cyan square, sampled from the DVT1 face photo.
-+  static constexpr f32 DefaultHue = 0.553f;
-   static constexpr f32 DefaultSaturation = 1.0f;
- 
-   using Value = f32;
-diff --git a/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp b/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp
-index b9e9a1de..1ece7e42 100644
---- a/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp
-+++ b/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp
-@@ -43,7 +43,7 @@ namespace Vector {
-   CONSOLE_VAR_RANGED(s32,   kProcFace_EllipseDelta,               CONSOLE_GROUP, IsXray() ? 15 : 10, 1, 90);
-   CONSOLE_VAR_RANGED(f32,   kProcFace_EyeLightnessMultiplier,     CONSOLE_GROUP, 1.f, 0.f, 2.f);
- 
--  CONSOLE_VAR(bool,         kProcFace_HotspotRender,              CONSOLE_GROUP, true); // Render glow
-+  CONSOLE_VAR(bool,         kProcFace_HotspotRender,              CONSOLE_GROUP, false); // Flat DVT1 eyes, no center glow
-   CONSOLE_VAR_RANGED(f32,   kProcFace_HotspotFalloff,             CONSOLE_GROUP, 0.48f, 0.05f, 1.f);
-  
-   CONSOLE_VAR(bool,         kProcFace_EnableAntiAliasing,         CONSOLE_GROUP, true);
-@@ -74,7 +74,7 @@ namespace Vector {
- #if PROCEDURALFACE_NOISE_FEATURE
-   static const s32 kNumNoiseImages = 7;
- 
--  CONSOLE_VAR_RANGED(s32, kProcFace_NoiseNumFrames,              CONSOLE_GROUP, 5, 0, kNumNoiseImages);
-+  CONSOLE_VAR_RANGED(s32, kProcFace_NoiseNumFrames,              CONSOLE_GROUP, 0, 0, kNumNoiseImages);
-   CONSOLE_VAR_RANGED(f32, kProcFace_NoiseMinLightness,           CONSOLE_GROUP, IsXray() ? 0.98f : 0.92f, 0.f, 2.f); // replaces kProcFace_NoiseFraction
-   CONSOLE_VAR_RANGED(f32, kProcFace_NoiseMaxLightness,           CONSOLE_GROUP, IsXray() ? 1.05f : 1.14f, 0.f, 2.f);
- 
-@@ -331,15 +331,19 @@ void ProceduralFaceDrawer::LoadCustomEyePNG()
- 
-     // Left/right here will be in terms of the left eye. We will mirror to get
-     // the right eye. So
--    const f32 upLeftRadX  = faceData.GetParameter(whichEye, Parameter::UpperOuterRadiusX)*halfEyeWidth;
--    const f32 upLeftRadY  = faceData.GetParameter(whichEye, Parameter::UpperOuterRadiusY)*halfEyeHeight;
--    const f32 lowLeftRadX = faceData.GetParameter(whichEye, Parameter::LowerOuterRadiusX)*halfEyeWidth;
--    const f32 lowLeftRadY = faceData.GetParameter(whichEye, Parameter::LowerOuterRadiusY)*halfEyeHeight;
--
--    const f32 upRightRadX  = faceData.GetParameter(whichEye, Parameter::UpperInnerRadiusX)*halfEyeWidth;
--    const f32 upRightRadY  = faceData.GetParameter(whichEye, Parameter::UpperInnerRadiusY)*halfEyeHeight;
--    const f32 lowRightRadX = faceData.GetParameter(whichEye, Parameter::LowerInnerRadiusX)*halfEyeWidth;
--    const f32 lowRightRadY = faceData.GetParameter(whichEye, Parameter::LowerInnerRadiusY)*halfEyeHeight;
-+    // VicDVT1 eyes are plain cyan squares with a small corner radius.
-+    // Keep lids, look direction, and blinks from the animation.
-+    const f32 dvtCornerX = 0.22f * halfEyeWidth;
-+    const f32 dvtCornerY = 0.22f * halfEyeHeight;
-+    const f32 upLeftRadX  = dvtCornerX;
-+    const f32 upLeftRadY  = dvtCornerY;
-+    const f32 lowLeftRadX = dvtCornerX;
-+    const f32 lowLeftRadY = dvtCornerY;
-+
-+    const f32 upRightRadX  = dvtCornerX;
-+    const f32 upRightRadY  = dvtCornerY;
-+    const f32 lowRightRadX = dvtCornerX;
-+    const f32 lowRightRadY = dvtCornerY;
- 
-     //
-     // Compute eye and lid polygons:
-@@ -988,7 +992,8 @@ bool ProceduralFaceDrawer::ConvertColorspace(const ProceduralFace& faceData,
-     _faceCache.faceData.SetHue(faceData.GetHue());
-     _faceCache.faceData.SetSaturation(faceData.GetSaturation());
- 
--    const u8 drawHue = ROUND(255.f*faceData.GetHue());
-+    // Keep the DVT1 cyan even if an animation or the app asks for another hue.
-+    const u8 drawHue = ROUND(255.f*ProceduralFace::DefaultHue);
- 
-     f32 satF = 1.f;
- #if PROCEDURALFACE_ANIMATED_SATURATION
 diff --git a/cloud/internal/robot/error.go b/cloud/internal/robot/error.go
 index 3a1a1393..a0b05b52 100644
 --- a/cloud/internal/robot/error.go

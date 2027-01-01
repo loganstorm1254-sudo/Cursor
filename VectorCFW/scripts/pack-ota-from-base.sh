@@ -6,7 +6,7 @@
 #   ./scripts/pack-ota-from-base.sh \
 #       --base /path/to/wireos-dev.ota \
 #       --anki /path/to/built/anki \
-#       -v 3.0.1.898899d
+#       -v 3.0.1.898899
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,7 +14,7 @@ OUT="$ROOT/out"
 PAS="$ROOT/resources/ota.pas"
 BASE=""
 ANKI=""
-VERSION="3.0.1.898899d"
+VERSION="3.0.1.898899"
 WORKDIR="${TMPDIR:-/tmp}/quietos-ota-pack-$$"
 
 while [[ $# -gt 0 ]]; do
@@ -69,7 +69,7 @@ rsync -a "$ANKI"/ "$WORKDIR/edits/anki"/
 echo "${VERSION%d}" > "$WORKDIR/edits/anki/etc/version" 2>/dev/null || true
 echo "$VERSION" > "$WORKDIR/edits/etc/os-version" 2>/dev/null || true
 
-# QuietOS boot clip: the fish video, no static splash hold.
+# QuietOS boot screen: the DVT1 red square. The first frame is also the rampost splash.
 ANIM_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/config/engine/animations"
 SOUND_DIR="$WORKDIR/edits/anki/data/assets/cozmo_resources/sound"
 mkdir -p "$ANIM_DIR" "$SOUND_DIR"

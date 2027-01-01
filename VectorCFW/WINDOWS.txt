@@ -33,11 +33,11 @@ Full first-time path:
 SSH flash (skip the web spinner):
 
   cd /d C:\Users\Logan\Cursor
-  git fetch origin cursor/vector-xbox-drive-7b39
-  git checkout cursor/vector-xbox-drive-7b39
+  git fetch origin cursor/vector-dvt1-look-7b39
+  git checkout cursor/vector-dvt1-look-7b39
   git pull
   cd VectorCFW
-  update-os.bat 192.168.43.3 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-xbox-drive-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota?v=ab343bf"
+  update-os.bat 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-dvt1-look-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota"
 
 That command downloads the OTA on this PC, serves it to Vector, and clears a leftover finished-update marker so the robot cannot reboot before the download. A real install prints a percent line.
 The window shows the normal update-os output, including the percent.
@@ -50,10 +50,11 @@ Put Vector on the charger.
 Double-tap the backpack button to pair.
 Triple-click the backpack button to turn speaker sound off or on.
 
-On boot, Vector plays a slow zoom on the photo with the first minute of the track.
-The track plays when you turn him on. The overnight RAM reboot stays quiet.
+On boot, the face is black with the DVT1 red square in the upper left, and the boot track plays.
+The overnight RAM reboot stays quiet.
+Double-click the backpack button, then open the OS info screen. It shows DVT1, the red square, and his serial, OS, version, Wi-Fi, and IP.
 Charger search and driving match the other QuietOS robots.
-Controller dashboard: http://192.168.43.3:8214
+Controller dashboard: http://192.168.42.111:8214
 Plug the Xbox controller into this computer with USB. Right trigger drives, left trigger reverses, right stick turns, left stick adds some steering. Click Use controller and drive until Stop.
 Eyes stay the normal Vector eyes.
 Triple-click speaker mute stays off across reboots.

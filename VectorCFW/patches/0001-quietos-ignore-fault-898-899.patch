@@ -274,7 +274,7 @@ index 5a6ae189..83c4e59d 100755
    void DrawFaceLoop();
    void UpdateNextImgPtr();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-index 7ea15b82..a1a09626 100644
+index 7ea15b82..100b6f3e 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 @@ -54,6 +54,7 @@
@@ -501,6 +501,59 @@ index 7ea15b82..a1a09626 100644
 +  FaceDisplay::getInstance()->SetShowSoundOffIcon(AnimProcessMessages::IsSpeakerSoundOff());
  
    const auto currScreenName = GetCurrScreenName();
+ 
+@@ -1323,10 +1387,12 @@ void FaceInfoScreenManager::DrawMain()
+ 
+   // ESN/serialNo and the HW version are drawn on the same line with serialNo default left aligned and
+   // HW version right aligned.
+-  ColoredTextLines lines = { { {serialNo}, {hwVer, NamedColors::WHITE, false} },
++  // Shift right so the DVT1 red square stays visible in the upper left.
++  ColoredTextLines lines = { {std::string("DVT1")},
++                             { {serialNo}, {hwVer, NamedColors::WHITE, false} },
+                              {osProject},
+                              {osVer},
+-                             {ssid}, 
++                             {ssid},
+ #if FACTORY_TEST
+                              {"IP: " + ip},
+ #else
+@@ -1334,7 +1400,7 @@ void FaceInfoScreenManager::DrawMain()
+ #endif
+                            };
+ 
+-  DrawTextOnScreen(lines);
++  DrawTextOnScreen(lines, NamedColors::BLACK, Point2f(24.f, 10.f));
+ }
+ 
+ void FaceInfoScreenManager::DrawNetwork()
+@@ -1482,7 +1548,10 @@ void FaceInfoScreenManager::DrawBuildInfo() {
+   const std::string sha = "SHA: " + osstate->GetBuildSha();
+   const std::string creator = Creator;
+   const std::string creatorWebsite = CreatorWebsite;
+-  DrawTextOnScreen({osProject, branch, osVer, sha, creator, creatorWebsite});
++  DrawTextOnScreen({osProject, branch, osVer, sha, creator, creatorWebsite},
++                   NamedColors::WHITE,
++                   NamedColors::BLACK,
++                   Point2f(24.f, 10.f));
+ }
+ 
+ void FaceInfoScreenManager::DrawIMUInfo(const RobotState& state)
+@@ -2004,6 +2073,16 @@ void FaceInfoScreenManager::DrawScratch()
+     _scratchDrawingImg->DrawFilledRect(rect, NamedColors::WHITE);
+   }
+ 
++  // DVT1 OS info mark. The boot screen uses the same red square.
++  // Normal eyes are unchanged: this is only drawn on the OS info screens.
++  const auto screen = GetCurrScreenName();
++  if (screen == ScreenName::Main || screen == ScreenName::BuildInfo) {
++    const f32 scaleX = static_cast<f32>(FACE_DISPLAY_WIDTH) / 184.f;
++    const f32 scaleY = static_cast<f32>(FACE_DISPLAY_HEIGHT) / 96.f;
++    Rectangle<f32> square(14.f * scaleX, 12.f * scaleY, 16.f * scaleX, 16.f * scaleY);
++    _scratchDrawingImg->DrawFilledRect(square, NamedColors::RED);
++  }
++
+   FaceDisplay::getInstance()->DrawToFaceDebug(*_scratchDrawingImg);
+ }
  
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
 index ce68ba84..98da7165 100644

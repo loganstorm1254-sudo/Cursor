@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { isWin } from "./lib-websetup.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OTA_NAME = "quietos-3.0.1.898899d.ota";
+const OTA_NAME = "quietos-3.0.1.898899.ota";
 // QuietOS images change size when the song clip changes. A fixed byte count
 // made the flasher reuse an older image that was still sitting in out/.
 const MIN_OTA_SIZE = 1000000;

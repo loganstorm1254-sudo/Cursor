@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Serves the QuietOS OTA, then runs only:
-//   update-os http://THIS-PC:8010/quietos-3.0.1.898899d.ota
+//   update-os http://THIS-PC:8010/quietos-3.0.1.898899.ota
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -12,7 +12,7 @@ import { isWin } from "./lib-websetup.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_IP = "192.168.0.103";
 const DEFAULT_KEY = path.join(os.homedir(), "Downloads", "ssh_root_key");
-const OTA_NAME = "quietos-3.0.1.898899d.ota";
+const OTA_NAME = "quietos-3.0.1.898899.ota";
 const MIN_OTA_SIZE = 1000000;
 const PORT = 8010;
 

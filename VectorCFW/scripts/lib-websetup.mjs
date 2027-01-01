@@ -102,7 +102,7 @@ export function fileIsUsableOta(filePath) {
 export function resolveQuietOsOta() {
   const candidates = [
     path.join(OUT, "quietos-latest.ota"),
-    path.join(OUT, "quietos-3.0.1.898899d.ota"),
+    path.join(OUT, "quietos-3.0.1.898899.ota"),
   ];
   for (const candidate of candidates) {
     if (fileIsUsableOta(candidate)) {

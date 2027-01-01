@@ -33,11 +33,11 @@ Full first-time path:
 SSH flash (skip the web spinner):
 
   cd /d C:\Users\Logan\Cursor
-  git fetch origin cursor/vector-xbox-drive-7b39
-  git checkout cursor/vector-xbox-drive-7b39
+  git fetch origin cursor/vector-dvt1-look-7b39
+  git checkout cursor/vector-dvt1-look-7b39
   git pull
   cd VectorCFW
-  update-os.bat 192.168.43.3 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-xbox-drive-7b39/VectorCFW/hosted/quietos-3.0.1.898899d.ota?v=ab343bf"
+  update-os.bat 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-dvt1-look-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota?v=afbb275"
 
 That command downloads the OTA on this PC, serves it to Vector, and clears a leftover finished-update marker so the robot cannot reboot before the download. A real install prints a percent line.
 The window shows the normal update-os output, including the percent.
@@ -50,14 +50,17 @@ Put Vector on the charger.
 Double-tap the backpack button to pair.
 Triple-click the backpack button to turn speaker sound off or on.
 
-On boot, Vector plays a slow zoom on the photo with the first minute of the track.
-The track plays when you turn him on. The overnight RAM reboot stays quiet.
+On boot, the face shows the engineering screen: PROPERTY OF ANKI, NOT FOR SALE, CONFIDENTIAL TEST UNIT, IF FOUND, CONTACT security@anki.com. Boot is silent.
+After boot, the normal Vector eyes come back with the red square in the top-left corner.
+Double-click the backpack button for the customer care screens. The red square is not on those screens.
 Charger search and driving match the other QuietOS robots.
-Controller dashboard: http://192.168.43.3:8214
+Controller dashboard: http://192.168.42.111:8214
 Plug the Xbox controller into this computer with USB. Right trigger drives, left trigger reverses, right stick turns, left stick adds some steering. Click Use controller and drive until Stop.
-Eyes stay the normal Vector eyes.
+Eyes stay the normal Vector eyes, with the red square in the top-left corner.
 Triple-click speaker mute stays off across reboots.
-A small sound-off icon stays on the right of the face while the speaker is off.
+The sound-off icon shows for 3 seconds, then goes away. He stays muted.
+On the charger, the backpack lights climb green while he charges, then go out when the battery is full.
+Print VectorCFW\print\front-number-sticker-sheet.pdf at actual size for the front number.
 Hold the backpack button about 15 seconds for recovery / custom OTA.
 Holding the backpack button for 3 seconds still powers Vector off.
 

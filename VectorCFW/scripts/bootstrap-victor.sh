@@ -31,7 +31,7 @@ git -C "$VICTOR" apply "$PATCH" || {
     "$VICTOR/robot/include/anki/cozmo/shared/factory/faultCodes.h"
 }
 
-echo "==> Installing the funky town fish boot animation"
+echo "==> Installing the engineering Vector boot screen"
 ANIM_DIR="$VICTOR/resources/config/engine/animations"
 cp -f "$ROOT/boot/boot_anim.raw" "$ANIM_DIR/boot_anim.raw"
 cp -f "$ROOT/boot/boot_anim_20.raw" "$ANIM_DIR/boot_anim_20.raw"

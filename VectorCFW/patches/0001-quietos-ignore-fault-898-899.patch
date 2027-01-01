@@ -179,34 +179,74 @@ index 39c3d968..8515e9d8 100644
    if(trigger != _internalCriticalLightsTrigger)
    {
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
-index 471d0a74..8d3c8e15 100755
+index 471d0a74..1d94920a 100755
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
-@@ -20,6 +20,9 @@
+@@ -20,6 +20,11 @@
  #include "util/cpuProfiler/cpuProfiler.h"
  #include "util/threading/threadPriority.h"
  #include "cozmoAnim/execCommand/exec_command.h"
 +#include "coretech/common/engine/colorRGBA.h"
 +#include "coretech/common/shared/math/rect.h"
 +#include "anki/cozmo/shared/cozmoConfig.h"
++
++#include <chrono>
  
  #define LOG_CHANNEL "FaceDisplay"
  
-@@ -63,6 +66,7 @@ FaceDisplay::FaceDisplay()
+@@ -63,6 +68,8 @@ FaceDisplay::FaceDisplay()
  : _stopDrawFace(false)
  , _readyFace(false)
  , _stopBootAnim(false)
 +, _showSoundOffIcon(false)
++, _soundOffIconUntilMs(0)
  {
    // Don't try to stop the boot anim in sim
    // or if we are not supposed to manunually stop it
-@@ -144,6 +148,40 @@ void FaceDisplay::DrawToFace(const Vision::ImageRGB565& img)
-   DrawToFaceInternal(img);
+@@ -123,7 +130,7 @@ void FaceDisplay::DrawToFaceDebug(const Vision::ImageRGB565& img)
+     return;
+   }
+ 
+-  DrawToFaceInternal(img);
++  DrawToFaceInternal(img, false);
  }
  
+ void FaceDisplay::SetFaceBrightness(LCDBrightness level)
+@@ -141,10 +148,67 @@ void FaceDisplay::DrawToFace(const Vision::ImageRGB565& img)
+     return;
+   }
+ 
+-  DrawToFaceInternal(img);
++  DrawToFaceInternal(img, true);
++}
++
++static int64_t SteadyMs()
++{
++  return std::chrono::duration_cast<std::chrono::milliseconds>(
++           std::chrono::steady_clock::now().time_since_epoch())
++    .count();
++}
++
 +void FaceDisplay::SetShowSoundOffIcon(bool show)
 +{
++  const bool wasShowing = _showSoundOffIcon.load();
++  if (show && !wasShowing) {
++    _soundOffIconUntilMs.store(SteadyMs() + 3000);
++  }
++  if (!show) {
++    _soundOffIconUntilMs.store(0);
++  }
 +  _showSoundOffIcon.store(show);
+ }
+ 
+-void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
++static void DrawDvt1Mark(Vision::ImageRGB565& img)
++{
++  // Red square in the top-left of the face, beside the eyes, as on VicDVT1.
++  const s32 size = std::max<s32>(8, FACE_DISPLAY_WIDTH * 12 / 184);
++  const s32 x = std::max<s32>(2, FACE_DISPLAY_WIDTH * 6 / 184);
++  const s32 y = std::max<s32>(2, FACE_DISPLAY_HEIGHT * 4 / 96);
++  img.DrawFilledRect(Rectangle<s32>(x, y, size, size), NamedColors::RED);
 +}
 +
 +static void DrawSoundOffIcon(Vision::ImageRGB565& img)
@@ -238,24 +278,36 @@ index 471d0a74..8d3c8e15 100755
 +               2);
 +}
 +
- void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
++void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img, bool drawDvt1Mark)
  {
    // Don't update images and pointers while the boot animation is still playing
-@@ -156,6 +194,9 @@ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
+   if(!_stopBootAnim)
+@@ -156,6 +220,12 @@ void FaceDisplay::DrawToFaceInternal(const Vision::ImageRGB565& img)
      std::lock_guard<std::mutex> lock(_faceDrawMutex);
      UpdateNextImgPtr();
      img.CopyTo(*_faceDrawNextImg);
-+    if (_showSoundOffIcon.load()) {
++    if (drawDvt1Mark) {
++      DrawDvt1Mark(*_faceDrawNextImg);
++    }
++    if (_showSoundOffIcon.load() && SteadyMs() < _soundOffIconUntilMs.load()) {
 +      DrawSoundOffIcon(*_faceDrawNextImg);
 +    }
    }
  
    // Notify the face-drawing thread that there is a face to draw
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
-index 5a6ae189..83c4e59d 100755
+index 5a6ae189..e933ae5d 100755
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.h
-@@ -46,6 +46,9 @@ public:
+@@ -21,6 +21,7 @@
+ 
+ #include <thread>
+ #include <atomic>
++#include <cstdint>
+ 
+ namespace Anki {
+ 
+@@ -46,6 +47,9 @@ public:
  
    void SetFaceBrightness(LCDBrightness level);
  
@@ -265,16 +317,27 @@ index 5a6ae189..83c4e59d 100755
    // Stops the boot animation process if it is running
    void StopBootAnim();
    
-@@ -73,6 +76,7 @@ private:
+@@ -53,7 +57,7 @@ protected:
+   FaceDisplay();
+   virtual ~FaceDisplay();
+ 
+-  void DrawToFaceInternal(const Vision::ImageRGB565& img);
++  void DrawToFaceInternal(const Vision::ImageRGB565& img, bool drawDvt1Mark);
+ 
+ private:
+   std::unique_ptr<FaceDisplayImpl>  _displayImpl;
+@@ -73,6 +77,9 @@ private:
    // Whether or not the boot animation process has been stopped
    // Atomic because it is checked by the face drawing thread
    std::atomic<bool> _stopBootAnim;
 +  std::atomic<bool> _showSoundOffIcon;
++  // Steady-clock milliseconds. The mute badge hides after this time.
++  std::atomic<int64_t> _soundOffIconUntilMs;
    
    void DrawFaceLoop();
    void UpdateNextImgPtr();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-index 7ea15b82..a1a09626 100644
+index 7ea15b82..35c56eee 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 @@ -54,6 +54,7 @@
@@ -502,6 +565,15 @@ index 7ea15b82..a1a09626 100644
  
    const auto currScreenName = GetCurrScreenName();
  
+@@ -1326,7 +1390,7 @@ void FaceInfoScreenManager::DrawMain()
+   ColoredTextLines lines = { { {serialNo}, {hwVer, NamedColors::WHITE, false} },
+                              {osProject},
+                              {osVer},
+-                             {ssid}, 
++                             {ssid},
+ #if FACTORY_TEST
+                              {"IP: " + ip},
+ #else
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
 index ce68ba84..98da7165 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
@@ -533,6 +605,22 @@ index 3a1a1393..a0b05b52 100644
  	file, err := os.OpenFile("/run/fault_code", os.O_RDWR|os.O_APPEND, 0777)
  	if err != nil {
  		return err
+diff --git a/engine/components/lightsConfig.h b/engine/components/lightsConfig.h
+index b7154e66..71323246 100644
+--- a/engine/components/lightsConfig.h
++++ b/engine/components/lightsConfig.h
+@@ -21,8 +21,9 @@ namespace Vector {
+     static bool value = false;
+     
+     if (!initialized) {
+-      struct stat buffer;
+-      value = (stat("/data/data/enableankilights", &buffer) == 0);
++      // QuietOS: always use the original Vector backpack lights.
++      // Charging is the stock green climb, the same pattern a DVT uses.
++      value = true;
+       initialized = true;
+     }
+     
 diff --git a/engine/components/sdkComponent.cpp b/engine/components/sdkComponent.cpp
 index a147e2cd..5035e5f0 100644
 --- a/engine/components/sdkComponent.cpp

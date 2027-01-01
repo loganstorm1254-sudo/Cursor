@@ -53,7 +53,7 @@ runVws([
 const dest = installQuietOsOta();
 if (addQuietOs && !dest) {
   console.error(
-    "No QuietOS OTA found in VectorCFW/out. Copy quietos-3.0.1.898899d.ota there, then re-run."
+    "No QuietOS OTA found in VectorCFW/out. Copy quietos-3.0.1.898899.ota there, then re-run."
   );
   process.exit(1);
 }

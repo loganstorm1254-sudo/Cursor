@@ -51,7 +51,7 @@ If the robot already has SSH and you have the root key, flash QuietOS over the n
 
 ```bat
 cd /d C:\Users\Logan\Cursor\VectorCFW
-update-os.bat 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-dvt1-look-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota"
+update-os.bat 192.168.42.111 C:\Users\Logan\Downloads\ssh_root_key "https://media.githubusercontent.com/media/loganstorm1254-sudo/Cursor/cursor/vector-dvt1-look-7b39/VectorCFW/hosted/quietos-3.0.1.898899.ota?v=fcfd404"
 ```
 
 That one command serves the OTA and runs `update-os` on the robot.

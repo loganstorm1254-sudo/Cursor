@@ -179,7 +179,7 @@ index 39c3d968..8515e9d8 100644
    if(trigger != _internalCriticalLightsTrigger)
    {
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
-index 471d0a74..1d94920a 100755
+index 471d0a74..32e1c572 100755
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceDisplay.cpp
 @@ -20,6 +20,11 @@
@@ -208,7 +208,7 @@ index 471d0a74..1d94920a 100755
    }
  
 -  DrawToFaceInternal(img);
-+  DrawToFaceInternal(img, false);
++  DrawToFaceInternal(img, true);
  }
  
  void FaceDisplay::SetFaceBrightness(LCDBrightness level)
@@ -336,8 +336,46 @@ index 5a6ae189..e933ae5d 100755
    
    void DrawFaceLoop();
    void UpdateNextImgPtr();
+diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreen.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreen.cpp
+index fa5a9a74..1cc35952 100644
+--- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreen.cpp
++++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreen.cpp
+@@ -104,13 +104,13 @@ void FaceInfoScreen::DrawMenuVertical(Vision::ImageRGB565& img) const
+ {
+   const ColorRGBA& menuBgColor = NamedColors::BLACK;
+   const ColorRGBA& menuItemColor = NamedColors::WHITE;
+-  const f32 locX = 10;
++  const f32 locX = 22;
+   const f32 stepY = 11;
+   const f32 textScale = 0.4f;
+ 
+   f32 locY = stepY;
+   for (auto& text : _staticText) {
+-    img.DrawText({0,locY}, text, menuItemColor, textScale);
++    img.DrawText({20,locY}, text, menuItemColor, textScale);
+     locY += stepY;
+   }
+   
+@@ -121,7 +121,7 @@ void FaceInfoScreen::DrawMenuVertical(Vision::ImageRGB565& img) const
+       
+       if (_menuCursor == i) {
+         // Draw cursor
+-        img.DrawText({0,locY}, ">", menuItemColor, textScale);
++        img.DrawText({12,locY}, ">", menuItemColor, textScale);
+       } else {
+         const Rectangle<f32> rect( 0.f, locY-stepY, FACE_DISPLAY_WIDTH, stepY);
+         img.DrawFilledRect(rect, menuBgColor);
+@@ -143,7 +143,7 @@ void FaceInfoScreen::DrawMenuHorizontal(Vision::ImageRGB565& img) const
+ 
+   f32 locY = stepY;
+   for (auto& text : _staticText) {
+-    img.DrawText({0,locY}, text, menuItemColor, textScale);
++    img.DrawText({20,locY}, text, menuItemColor, textScale);
+     locY += stepY;
+   }
+   
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
-index 7ea15b82..35c56eee 100644
+index 7ea15b82..92e68af4 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 +++ b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.cpp
 @@ -54,6 +54,7 @@
@@ -355,12 +393,21 @@ index 7ea15b82..35c56eee 100644
 -const std::string OSProject = "WireOS";
 -const std::string Creator = "By Wire/kercre123";
 -const std::string CreatorWebsite = "kerigan.dev";
-+const std::string OSProject = "QuietOS";
-+const std::string Creator = "By Logan / QuietOS";
-+const std::string CreatorWebsite = "github.com/loganstorm1254-sudo/Cursor";
++const std::string OSProject = "DVT1";
++const std::string Creator = "CONFIDENTIAL TEST UNIT";
++const std::string CreatorWebsite = "PROPERTY OF ANKI";
  
  // Log options
  #define LOG_CHANNEL    "FaceInfoScreenManager"
+@@ -92,7 +93,7 @@ namespace Anki {
+ namespace Vector {
+ 
+ // Default values for text rendering
+-const Point2f FaceInfoScreenManager::kDefaultTextStartingLoc_pix = {0,10};
++const Point2f FaceInfoScreenManager::kDefaultTextStartingLoc_pix = {20,10};
+ const u32 FaceInfoScreenManager::kDefaultTextSpacing_pix = 11;
+ const f32 FaceInfoScreenManager::kDefaultTextScale = 0.4f;
+ 
 @@ -933,12 +934,15 @@ void FaceInfoScreenManager::CheckForButtonEvent(const bool buttonPressed,
                                                  bool& buttonPressedEvent,
                                                  bool& buttonReleasedEvent,
@@ -565,6 +612,15 @@ index 7ea15b82..35c56eee 100644
  
    const auto currScreenName = GetCurrScreenName();
  
+@@ -1305,7 +1369,7 @@ void FaceInfoScreenManager::DrawMain()
+ 
+   const std::string hwVer    = "HW: "   + std::to_string(IsXray() ? 8 : Factory::GetEMR()->fields.HW_VER);
+ 
+-  const std::string osProject    = "OS: " + OSProject;
++  const std::string osProject    = "DVT1 TEST UNIT";
+ 
+   // osVer will be sha if deployed build
+   std::string osVer = "VER: " + osstate->GetOSBuildVersion();
 @@ -1326,7 +1390,7 @@ void FaceInfoScreenManager::DrawMain()
    ColoredTextLines lines = { { {serialNo}, {hwVer, NamedColors::WHITE, false} },
                               {osProject},
@@ -574,6 +630,15 @@ index 7ea15b82..35c56eee 100644
  #if FACTORY_TEST
                               {"IP: " + ip},
  #else
+@@ -1476,7 +1540,7 @@ void FaceInfoScreenManager::DrawSensorInfo(const RobotState& state)
+ 
+ void FaceInfoScreenManager::DrawBuildInfo() {
+   auto *osstate = OSState::getInstance();
+-  const std::string osProject = "OS: " + OSProject;
++  const std::string osProject = "DVT1 TEST UNIT";
+   const std::string branch = "BRANCH: " + osstate->GetBuildBranch();
+   const std::string osVer = "VER: " + osstate->GetOSBuildVersion();
+   const std::string sha = "SHA: " + osstate->GetBuildSha();
 diff --git a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h b/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
 index ce68ba84..98da7165 100644
 --- a/animProcess/src/cozmoAnim/faceDisplay/faceInfoScreenManager.h
@@ -589,6 +654,96 @@ index ce68ba84..98da7165 100644
    
    // Returns true if screenName is one of the screens that allow the user to enter pairing when
    // double pressing the backpack and on the charger
+diff --git a/cannedAnimLib/proceduralFace/proceduralFace.cpp b/cannedAnimLib/proceduralFace/proceduralFace.cpp
+index 19319ca1..8438a1bb 100644
+--- a/cannedAnimLib/proceduralFace/proceduralFace.cpp
++++ b/cannedAnimLib/proceduralFace/proceduralFace.cpp
+@@ -24,8 +24,8 @@ namespace Vector {
+ 
+ const int ProceduralFace::WIDTH = FACE_DISPLAY_WIDTH;
+ const int ProceduralFace::HEIGHT = FACE_DISPLAY_HEIGHT;
+-const int ProceduralFace::NominalEyeHeight = IsXray() ? 50 : 57;
+-const int ProceduralFace::NominalEyeWidth = IsXray() ? 38 : 43;
++const int ProceduralFace::NominalEyeHeight = IsXray() ? 50 : 50;
++const int ProceduralFace::NominalEyeWidth = IsXray() ? 38 : 50;
+ // const int ProceduralFace::NominalEyeHeight = 57;
+ // const int ProceduralFace::NominalEyeWidth = 43;
+ 
+diff --git a/cannedAnimLib/proceduralFace/proceduralFace.h b/cannedAnimLib/proceduralFace/proceduralFace.h
+index 014e3fa5..99c0e970 100644
+--- a/cannedAnimLib/proceduralFace/proceduralFace.h
++++ b/cannedAnimLib/proceduralFace/proceduralFace.h
+@@ -74,7 +74,8 @@ public:
+   static const s32 NominalEyeHeight;   //    V2:  57;  V1: 40;
+   static const s32 NominalEyeWidth;    //    V2:  43;  V1: 30;
+ 
+-  static constexpr f32 DefaultHue = 0.45f;
++  // VicDVT1 eyes are a bright cyan square, sampled from the DVT1 face photo.
++  static constexpr f32 DefaultHue = 0.553f;
+   static constexpr f32 DefaultSaturation = 1.0f;
+ 
+   using Value = f32;
+diff --git a/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp b/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp
+index b9e9a1de..1ece7e42 100644
+--- a/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp
++++ b/cannedAnimLib/proceduralFace/proceduralFaceDrawer.cpp
+@@ -43,7 +43,7 @@ namespace Vector {
+   CONSOLE_VAR_RANGED(s32,   kProcFace_EllipseDelta,               CONSOLE_GROUP, IsXray() ? 15 : 10, 1, 90);
+   CONSOLE_VAR_RANGED(f32,   kProcFace_EyeLightnessMultiplier,     CONSOLE_GROUP, 1.f, 0.f, 2.f);
+ 
+-  CONSOLE_VAR(bool,         kProcFace_HotspotRender,              CONSOLE_GROUP, true); // Render glow
++  CONSOLE_VAR(bool,         kProcFace_HotspotRender,              CONSOLE_GROUP, false); // Flat DVT1 eyes, no center glow
+   CONSOLE_VAR_RANGED(f32,   kProcFace_HotspotFalloff,             CONSOLE_GROUP, 0.48f, 0.05f, 1.f);
+  
+   CONSOLE_VAR(bool,         kProcFace_EnableAntiAliasing,         CONSOLE_GROUP, true);
+@@ -74,7 +74,7 @@ namespace Vector {
+ #if PROCEDURALFACE_NOISE_FEATURE
+   static const s32 kNumNoiseImages = 7;
+ 
+-  CONSOLE_VAR_RANGED(s32, kProcFace_NoiseNumFrames,              CONSOLE_GROUP, 5, 0, kNumNoiseImages);
++  CONSOLE_VAR_RANGED(s32, kProcFace_NoiseNumFrames,              CONSOLE_GROUP, 0, 0, kNumNoiseImages);
+   CONSOLE_VAR_RANGED(f32, kProcFace_NoiseMinLightness,           CONSOLE_GROUP, IsXray() ? 0.98f : 0.92f, 0.f, 2.f); // replaces kProcFace_NoiseFraction
+   CONSOLE_VAR_RANGED(f32, kProcFace_NoiseMaxLightness,           CONSOLE_GROUP, IsXray() ? 1.05f : 1.14f, 0.f, 2.f);
+ 
+@@ -331,15 +331,19 @@ void ProceduralFaceDrawer::LoadCustomEyePNG()
+ 
+     // Left/right here will be in terms of the left eye. We will mirror to get
+     // the right eye. So
+-    const f32 upLeftRadX  = faceData.GetParameter(whichEye, Parameter::UpperOuterRadiusX)*halfEyeWidth;
+-    const f32 upLeftRadY  = faceData.GetParameter(whichEye, Parameter::UpperOuterRadiusY)*halfEyeHeight;
+-    const f32 lowLeftRadX = faceData.GetParameter(whichEye, Parameter::LowerOuterRadiusX)*halfEyeWidth;
+-    const f32 lowLeftRadY = faceData.GetParameter(whichEye, Parameter::LowerOuterRadiusY)*halfEyeHeight;
+-
+-    const f32 upRightRadX  = faceData.GetParameter(whichEye, Parameter::UpperInnerRadiusX)*halfEyeWidth;
+-    const f32 upRightRadY  = faceData.GetParameter(whichEye, Parameter::UpperInnerRadiusY)*halfEyeHeight;
+-    const f32 lowRightRadX = faceData.GetParameter(whichEye, Parameter::LowerInnerRadiusX)*halfEyeWidth;
+-    const f32 lowRightRadY = faceData.GetParameter(whichEye, Parameter::LowerInnerRadiusY)*halfEyeHeight;
++    // VicDVT1 eyes are plain cyan squares with a small corner radius.
++    // Keep lids, look direction, and blinks from the animation.
++    const f32 dvtCornerX = 0.22f * halfEyeWidth;
++    const f32 dvtCornerY = 0.22f * halfEyeHeight;
++    const f32 upLeftRadX  = dvtCornerX;
++    const f32 upLeftRadY  = dvtCornerY;
++    const f32 lowLeftRadX = dvtCornerX;
++    const f32 lowLeftRadY = dvtCornerY;
++
++    const f32 upRightRadX  = dvtCornerX;
++    const f32 upRightRadY  = dvtCornerY;
++    const f32 lowRightRadX = dvtCornerX;
++    const f32 lowRightRadY = dvtCornerY;
+ 
+     //
+     // Compute eye and lid polygons:
+@@ -988,7 +992,8 @@ bool ProceduralFaceDrawer::ConvertColorspace(const ProceduralFace& faceData,
+     _faceCache.faceData.SetHue(faceData.GetHue());
+     _faceCache.faceData.SetSaturation(faceData.GetSaturation());
+ 
+-    const u8 drawHue = ROUND(255.f*faceData.GetHue());
++    // Keep the DVT1 cyan even if an animation or the app asks for another hue.
++    const u8 drawHue = ROUND(255.f*ProceduralFace::DefaultHue);
+ 
+     f32 satF = 1.f;
+ #if PROCEDURALFACE_ANIMATED_SATURATION
 diff --git a/cloud/internal/robot/error.go b/cloud/internal/robot/error.go
 index 3a1a1393..a0b05b52 100644
 --- a/cloud/internal/robot/error.go
